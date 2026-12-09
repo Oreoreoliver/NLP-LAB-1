@@ -50,10 +50,12 @@ def publisher_identity_evidence(items, name, affiliation, lab):
     return evidence
 
 
-def follow_identity(initial, hints, name, resolver, openalex, http, candidate_limit, events, http_error):
+def follow_identity(initial, hints, name, resolver, openalex, http, candidate_limit, events, http_error,
+                    candidate_orcid=None):
     event = {
         "stage": "identity", "trigger": "ambiguous_identity",
-        "action": "verify_homepage_affiliation_with_publisher_records",
+        "action": ("verify_candidate_orcid_in_publisher_records" if candidate_orcid else
+                   "verify_homepage_affiliation_with_publisher_records"),
         "before": {"candidate_count": len(initial.candidates), "reasons": initial.reasons},
         "homepage": hints.homepage,
     }
@@ -79,6 +81,8 @@ def follow_identity(initial, hints, name, resolver, openalex, http, candidate_li
         lab = labs.pop()
         params = {"query.author": name, "query.affiliation": f"{lab} Lab {hints.affiliation}",
                   "filter": "has-orcid:true", "rows": 30, "select": "DOI,title,author"}
+        if candidate_orcid:
+            params["filter"] = f"orcid:{candidate_orcid}"
         event.update({"lab": lab, "publisher_query": {"url": CROSSREF_WORKS, "params": params}})
         data = http.get_json(CROSSREF_WORKS, params=params)
         found = publisher_identity_evidence(data["message"]["items"], name, hints.affiliation, lab)
@@ -88,6 +92,8 @@ def follow_identity(initial, hints, name, resolver, openalex, http, candidate_li
         orcid, works = next(iter(found.items()))
         if len(works) < 2:
             return stop("fewer_than_two_independent_publications")
+        if candidate_orcid and candidate_orcid.upper() != orcid:
+            return stop("publisher_orcid_conflicts_with_candidate")
         if hints.orcid and identifier(hints.orcid).upper() != orcid:
             return stop("publisher_orcid_conflicts_with_input")
         author_url = f"{openalex.BASE_URL}/authors/https://orcid.org/{orcid}"

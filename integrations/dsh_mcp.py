@@ -1,17 +1,23 @@
 """Expose the course retrieval pipeline over MCP stdio."""
 
 import asyncio
+from dataclasses import asdict, is_dataclass
+from enum import Enum
 import json
 import os
 from pathlib import Path
 import re
 import sys
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP
+from pydantic import BaseModel, Field
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from staged_retrieval import StagedRun
 RUNS = ROOT / "runs" / "dsh"
 MCP = FastMCP("nlp-lab")
 
@@ -22,7 +28,7 @@ def read_json(path):
 
 def run_summary(run_id):
     if not re.fullmatch(r"[0-9a-f]{32}", run_id):
-        raise ValueError("run_id must come from run_scholar_retrieval")
+        raise ValueError("run_id must come from a retrieval tool")
     run_dir = RUNS / run_id
     result = run_dir / "result"
     state = read_json(run_dir / "status.json")
@@ -140,6 +146,141 @@ async def run_scholar_retrieval(
 @MCP.tool()
 def get_retrieval_summary(run_id: str) -> dict:
     """Read the summary and artifact locations for an existing retrieval run."""
+    return run_summary(run_id)
+
+
+class RepresentativeChoice(BaseModel):
+    work_id: Annotated[str, Field(pattern=r"^W[0-9]+$")]
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+def domain_json(value):
+    if is_dataclass(value) and not isinstance(value, type):
+        return asdict(value)
+    if isinstance(value, Enum):
+        return value.value
+    raise TypeError(f"{type(value).__name__} is not serializable")
+
+
+def write_run_json(path, data):
+    pending = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        pending.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=domain_json) + "\n", encoding="utf-8")
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def staged_run(run_id):
+    if not re.fullmatch(r"[0-9a-f]{32}", run_id):
+        raise ValueError("use a run_id issued by resolve_identity")
+    directory = RUNS / run_id
+    upstream = Path(os.environ.get("NLP_PROFILES_REPO") or ROOT.parent / "Scholars-Profiles").resolve()
+    if not (upstream / "xlab/skills/scholar_profile_v2/scripts/scholar_profile_v2").is_dir():
+        raise ValueError("set NLP_PROFILES_REPO to the Scholars-Profiles checkout")
+    return StagedRun(directory, upstream, Path(os.environ.get("NLP_RETRIEVAL_CACHE")
+                                                or ROOT / "runs/.cache"), write_run_json)
+
+
+def run_stage(run_id, operation, *args):
+    run = staged_run(run_id)
+    if not run.state_path.is_file():
+        raise ValueError("use a run_id issued by resolve_identity")
+    with run.exclusive():
+        return getattr(run, operation)(*args)
+
+
+def decision_reason(reason):
+    if not reason.strip() or len(reason) > 500:
+        raise ValueError("provide a brief decision reason of up to 500 characters")
+    return reason.strip()
+
+
+@MCP.tool()
+async def resolve_identity(
+    input_config: str = "",
+    scholar_name: str = "",
+    affiliation: str = "",
+    homepage: str = "",
+    representative_limit: int | None = None,
+    citation_limit: int | None = None,
+    min_citation_candidates: int | None = None,
+    research_focus: str = "",
+) -> dict:
+    """Start a staged investigation; return identity evidence, ambiguities and next actions."""
+    if input_config and any((scholar_name, affiliation, homepage)):
+        raise ValueError("use either input_config or inline scholar information")
+    if input_config:
+        path = (ROOT / input_config).resolve()
+        if not path.is_relative_to(ROOT) or path.suffix.lower() != ".json" or not path.is_file():
+            raise ValueError("input_config must be an existing JSON file inside the project")
+        config, input_dir = read_json(path), path.parent
+    else:
+        if not all((scholar_name.strip(), affiliation.strip(), homepage.strip())):
+            raise ValueError("provide input_config or a scholar name, institution, and homepage")
+        if not homepage.startswith(("https://", "http://")):
+            raise ValueError("homepage must be a public HTTP(S) URL")
+        config, input_dir = {
+            "name": scholar_name, "hints": {"affiliation": affiliation, "homepage": homepage}
+        }, ROOT
+    for key, override, default in (
+        ("representative_limit", representative_limit, 3), ("citation_limit", citation_limit, 5),
+        ("min_citation_candidates", min_citation_candidates, 0),
+    ):
+        config[key] = config.get(key, default) if override is None else override
+    if any(type(config[key]) is not int or not 1 <= config[key] <= 100
+           for key in ("representative_limit", "citation_limit")):
+        raise ValueError("representative_limit and citation_limit must be from 1 to 100")
+    minimum = config["min_citation_candidates"]
+    if type(minimum) is not int or not 0 <= minimum <= config["citation_limit"]:
+        raise ValueError("min_citation_candidates must be between zero and citation_limit")
+    if research_focus:
+        config["research_focus"] = decision_reason(research_focus)
+    run = staged_run(uuid4().hex)
+    return await asyncio.to_thread(run.start, config, input_dir)
+
+
+@MCP.tool()
+async def check_identity(run_id: str, strategy: Literal["homepage_publications", "candidate_orcid"],
+                         reason: str, candidate_id: str = "") -> dict:
+    """Choose one follow-up for an ambiguous scholar. candidate_orcid needs a returned candidate_id."""
+    if strategy == "homepage_publications" and candidate_id:
+        raise ValueError("candidate_id is only used with candidate_orcid")
+    return await asyncio.to_thread(run_stage, run_id, "check_identity", strategy,
+                                   decision_reason(reason), candidate_id)
+
+
+@MCP.tool()
+async def list_representative_candidates(run_id: str) -> dict:
+    """Get a shortlist of attributed works, scores, years and abstracts for a confirmed scholar."""
+    return await asyncio.to_thread(run_stage, run_id, "list_representative_candidates")
+
+
+@MCP.tool()
+async def select_representatives(run_id: str, choices: list[RepresentativeChoice]) -> dict:
+    """Commit model-selected representative works with a reason for each returned work ID."""
+    selected = [{"work_id": choice.work_id, "reason": decision_reason(choice.reason)} for choice in choices]
+    return await asyncio.to_thread(run_stage, run_id, "select", selected)
+
+
+@MCP.tool()
+async def search_citing_works(run_id: str) -> dict:
+    """Fetch and initially rank citing works; return optional author and source choices for follow-up."""
+    return await asyncio.to_thread(run_stage, run_id, "search")
+
+
+@MCP.tool()
+async def verify_citing_author(run_id: str, target_work_id: str, author_id: str,
+                              source_id: str, reason: str) -> dict:
+    """Check one returned author and official-source option, then rerank using verified evidence."""
+    return await asyncio.to_thread(run_stage, run_id, "verify_honor", target_work_id,
+                                   author_id, source_id, decision_reason(reason))
+
+
+@MCP.tool()
+async def finish_scholar_retrieval(run_id: str, reason: str) -> dict:
+    """Record why no further follow-up is needed or possible and return the persisted artifacts."""
+    await asyncio.to_thread(run_stage, run_id, "finish", decision_reason(reason))
     return run_summary(run_id)
 
 

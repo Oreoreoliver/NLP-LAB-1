@@ -75,8 +75,33 @@ def openalex_json(url, params=None):
         return json.load(response), public_url
 
 
+def rank_candidate_pool(candidates, target_metadata, honors, limit, previous=()):
+    ranked, version_merges, pending_authors = rank_candidates(
+        candidates, target_metadata, honors, limit, identifier(target_metadata.get("author_id")),
+    )
+    before = {work["citing_work_id"]: work["screening"] for work in previous}
+    changes = []
+    for work in ranked:
+        key = work["citing_work_id"]
+        after = work["screening"]
+        if key in before and before[key]["priority_score"] != after["priority_score"]:
+            fields = ("rank", "priority_score", "status")
+            changes.append({
+                "citing_work_id": key, "title": work["title"],
+                "before": {field: before[key][field] for field in fields},
+                "after": {field: after[field] for field in fields},
+            })
+    return {
+        "unique_count": len(ranked), "returned_count": min(limit, len(ranked)),
+        "candidates": ranked[:limit], "outside_budget": ranked[limit:],
+        "version_merges": version_merges, "authors_needing_review": pending_authors,
+        "honor_rank_changes": changes,
+    }
+
+
 def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
-                     from_year=None, to_year=None, work_types=(), honors=(), honor_lookup=None):
+                     from_year=None, to_year=None, work_types=(), honors=(), honor_lookup=None,
+                     include_pool=False):
     target = work_id(target)
     if target_metadata is None:
         record, _ = openalex_json(
@@ -115,27 +140,14 @@ def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
 
     target_id = f"https://openalex.org/{target}"
     candidates = [summarize_work(record) for record in pool]
-    target_author = identifier(target_metadata.get("author_id"))
-    ranked, version_merges, pending_authors = rank_candidates(
-        candidates, target_metadata, honors, limit, target_author,
-    )
-    honor_rank_changes = []
-    if honor_lookup and pending_authors:
-        discovered = honor_lookup(target_id, pending_authors)
+    ranking = rank_candidate_pool(candidates, target_metadata, honors, limit)
+    if honor_lookup and ranking["authors_needing_review"]:
+        discovered = honor_lookup(target_id, ranking["authors_needing_review"])
         if discovered:
-            before = {work["citing_work_id"]: work["screening"] for work in ranked}
-            ranked, version_merges, pending_authors = rank_candidates(
-                candidates, target_metadata, [*honors, *discovered], limit, target_author,
+            ranking = rank_candidate_pool(
+                candidates, target_metadata, [*honors, *discovered], limit,
+                previous=ranking["candidates"] + ranking["outside_budget"],
             )
-            for work in ranked:
-                key = work["citing_work_id"]
-                after = work["screening"]
-                if before[key]["priority_score"] != after["priority_score"]:
-                    honor_rank_changes.append({
-                        "citing_work_id": key, "title": work["title"],
-                        "before": {field: before[key][field] for field in ("rank", "priority_score", "status")},
-                        "after": {field: after[field] for field in ("rank", "priority_score", "status")},
-                    })
     return {
         "target_work_id": f"https://openalex.org/{target}",
         "target_title": target_metadata.get("title"),
@@ -146,14 +158,9 @@ def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
         "matched_count": matched,
         "pool_limit": pool_limit,
         "pool_count": len(pool),
-        "unique_count": len(ranked),
         "requested_limit": limit,
-        "returned_count": min(limit, len(ranked)),
-        "candidates": ranked[:limit],
-        "outside_budget": ranked[limit:],
-        "version_merges": version_merges,
-        "authors_needing_review": pending_authors,
-        "honor_rank_changes": honor_rank_changes,
+        **ranking,
+        **({"candidate_pool": candidates} if include_pool else {}),
     }
 
 

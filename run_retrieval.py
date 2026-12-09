@@ -5,6 +5,7 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 from urllib.error import URLError
 
 from fetch_citing_works import fetch_candidates
@@ -53,9 +54,11 @@ def orcid_dois(payload, source_url, normalize_doi):
     return records
 
 
-def run(args):
+def open_context(args):
     # Reuse the upstream components from the supplied checkout.
-    sys.path.insert(0, str(args.profiles_repo.resolve() / "xlab/skills/scholar_profile_v2/scripts"))
+    scripts = str(args.profiles_repo.resolve() / "xlab/skills/scholar_profile_v2/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
     from scholar_profile_v2.config import PipelineConfig
     from scholar_profile_v2.http_client import CachedHttpClient, HttpError
     from scholar_profile_v2.identity import IdentityResolver
@@ -64,36 +67,28 @@ def run(args):
     from scholar_profile_v2.providers.openalex import OpenAlexProvider
     from scholar_profile_v2.store import StateStore
     from scholar_profile_v2.utils import normalize_doi, normalize_orcid, write_json
+    from scholar_profile_v2.serde import identity_decision
     from scholar_profile_v2.works import WorkCatalogBuilder, merge_catalog
-    from representative_selection import select_representative_works
-    from evidence_followup import HonorFollowup, follow_identity
+    from representative_selection import score_works, select_representative_works
 
-    args.output_dir.mkdir(parents=True, exist_ok=False)
     config = PipelineConfig.from_env(args.output_dir.resolve(), args.cache_dir.resolve())
     http = CachedHttpClient(config, StateStore(config.cache_dir / "state.sqlite3"))
     dblp = DblpProvider(http)
     openalex = OpenAlexProvider(http, config)
-    write_json(args.output_dir / "input.json", args.input_data)
-    if args.honors:
-        write_json(args.output_dir / "honors_sources.json", args.honors)
-
     resolver = IdentityResolver(dblp, openalex, config.identity_accept_threshold, config.identity_margin_threshold)
-    events = []
-    decisions_path = args.output_dir / "06_decisions.json"
-    name = args.input_data["name"]
-    hints = IdentityHints(**args.input_data["hints"])
-    decision = resolver.resolve(name, hints, config.max_identity_candidates)
-    if decision.requires_review or decision.identity is None:
-        write_json(args.output_dir / "01_identity_initial.json", decision)
-        decision = follow_identity(decision, hints, name, resolver, openalex, http,
-                                   config.max_identity_candidates, events, HttpError)
-    write_json(args.output_dir / "01_identity.json", decision)
-    write_json(decisions_path, events)
-    honor_followup = HonorFollowup(http, args.honor_sources, args.honor_page_limit, events, HttpError)
-    if decision.requires_review or decision.identity is None:
-        return "identity_needs_review"
+    return SimpleNamespace(
+        config=config, http=http, openalex=openalex, resolver=resolver, hints_type=IdentityHints,
+        http_error=HttpError, normalize_doi=normalize_doi, normalize_orcid=normalize_orcid,
+        build_catalog=WorkCatalogBuilder(dblp, openalex).build, merge_catalog=merge_catalog,
+        write_json=write_json, identity_decision=identity_decision,
+        score_works=score_works, select_representative_works=select_representative_works,
+    )
 
-    identity, catalog, _, diagnostics = WorkCatalogBuilder(dblp, openalex).build(
+
+def collect_verified_catalog(args, ctx, decision):
+    config, http, openalex = ctx.config, ctx.http, ctx.openalex
+    normalize_doi, normalize_orcid, write_json = ctx.normalize_doi, ctx.normalize_orcid, ctx.write_json
+    identity, catalog, _, diagnostics = ctx.build_catalog(
         decision.identity, config.max_works
     )
     records = {}
@@ -102,7 +97,7 @@ def run(args):
         try:
             payload = http.get_json(source_url, headers={"Accept": "application/json"})
             records = orcid_dois(payload, source_url, normalize_doi)
-        except (HttpError, ValueError) as error:
+        except (ctx.http_error, ValueError) as error:
             diagnostics.append({"provider": "orcid", "error": type(error).__name__})
 
     # Look up missing, independently attested DOIs by work rather than by author.
@@ -116,14 +111,14 @@ def run(args):
             params["api_key"] = config.openalex_api_key
         try:
             data = http.get_json(f"{openalex.BASE_URL}/works", params=params)
-        except HttpError as error:
+        except ctx.http_error as error:
             diagnostics.append({"provider": "openalex_doi_lookup", "error": type(error).__name__,
                                 "dois": doi_batch})
             continue
         catalog.extend(openalex._work(record) for record in data.get("results", [])
                        if normalize_doi(record.get("doi")) in doi_batch)
 
-    catalog = merge_catalog(catalog)
+    catalog = ctx.merge_catalog(catalog)
     write_json(args.output_dir / "02_work_catalog.json", {"works": catalog, "diagnostics": diagnostics})
 
     def dblp_evidence(work):
@@ -145,7 +140,35 @@ def run(args):
     write_json(args.output_dir / "03_attribution.json", {"verified_count": len(verified), "works": audit,
                "diagnostics": diagnostics,
                "orcid_dois_without_openalex_id": sorted(set(records) - {w.doi for w in catalog if w.openalex_id})})
-    eligible = [work for work in verified if work.openalex_id]
+    return identity, [work for work in verified if work.openalex_id]
+
+def run(args):
+    from evidence_followup import HonorFollowup, follow_identity
+
+    args.output_dir.mkdir(parents=True, exist_ok=False)
+    ctx = open_context(args)
+    write_json = ctx.write_json
+    write_json(args.output_dir / "input.json", args.input_data)
+    if args.honors:
+        write_json(args.output_dir / "honors_sources.json", args.honors)
+
+    resolver = ctx.resolver
+    events = []
+    decisions_path = args.output_dir / "06_decisions.json"
+    name = args.input_data["name"]
+    hints = ctx.hints_type(**args.input_data["hints"])
+    decision = resolver.resolve(name, hints, ctx.config.max_identity_candidates)
+    if decision.requires_review or decision.identity is None:
+        write_json(args.output_dir / "01_identity_initial.json", decision)
+        decision = follow_identity(decision, hints, name, resolver, ctx.openalex, ctx.http,
+                                   ctx.config.max_identity_candidates, events, ctx.http_error)
+    write_json(args.output_dir / "01_identity.json", decision)
+    write_json(decisions_path, events)
+    honor_followup = HonorFollowup(ctx.http, args.honor_sources, args.honor_page_limit, events, ctx.http_error)
+    if decision.requires_review or decision.identity is None:
+        return "identity_needs_review"
+
+    identity, eligible = collect_verified_catalog(args, ctx, decision)
 
     def query_citations(work):
         try:
@@ -193,7 +216,7 @@ def run(args):
             if meets_minimum:
                 available.append(work)
 
-    selected = select_representative_works(available, representative_limit,
+    selected = ctx.select_representative_works(available, representative_limit,
                                           args.input_data["hints"].get("research_topics", []))
     write_json(args.output_dir / "04_selected_works.json", {
         "works": selected, "eligible_count": len(eligible), "requested_limit": representative_limit,
@@ -209,6 +232,39 @@ def run(args):
     ):
         return "partial"
     return "complete"
+
+
+def load_screening_config(args, input_dir):
+    args.screening = dict(args.input_data.get("citation_screening", {}))
+    args.screening.setdefault("pool_limit", max(40, args.input_data["citation_limit"]))
+    pool_limit = args.screening["pool_limit"]
+    if type(pool_limit) is not int or not args.input_data["citation_limit"] <= pool_limit <= 100:
+        raise ValueError("citation_screening.pool_limit must be between citation_limit and 100")
+    start, end = args.screening.get("from_year"), args.screening.get("to_year")
+    for year in (start, end):
+        if year is not None and (type(year) is not int or not 1 <= year <= 9999):
+            raise ValueError("citation screening years must be integers from 1 to 9999")
+    if start is not None and end is not None and start > end:
+        raise ValueError("citation screening from_year must not exceed to_year")
+    work_types = args.screening.get("work_types", [])
+    if not isinstance(work_types, list) or not all(
+        isinstance(kind, str) and kind and kind.replace("-", "").isalnum() for kind in work_types
+    ):
+        raise ValueError("citation_screening.work_types must be a list of OpenAlex work types")
+    honors_path = args.screening.get("honors_file")
+    args.honors = json.loads((input_dir / honors_path).read_text(encoding="utf-8")) if honors_path else []
+    args.input_data["citation_screening"] = args.screening
+    sources_file = args.screening.get("honor_announcements_file")
+    args.honor_sources = (
+        json.loads((input_dir / sources_file).read_text(encoding="utf-8")) if sources_file else []
+    )
+    args.honor_page_limit = args.screening.get("honor_page_limit", 3)
+    if type(args.honor_page_limit) is not int or not 0 <= args.honor_page_limit <= 20:
+        raise ValueError("citation_screening.honor_page_limit must be an integer from 0 to 20")
+    reviewed_file = args.input_data.get("reviewed_work_sources_file")
+    args.reviewed_sources = (
+        json.loads((input_dir / reviewed_file).read_text(encoding="utf-8")) if reviewed_file else {}
+    )
 
 
 def main():
@@ -235,36 +291,10 @@ def main():
     if type(minimum) is not int or not 0 <= minimum <= args.input_data["citation_limit"]:
         parser.error("min_citation_candidates must be between 0 and citation_limit")
     args.input_data["min_citation_candidates"] = minimum
-    args.screening = dict(args.input_data.get("citation_screening", {}))
-    args.screening.setdefault("pool_limit", max(40, args.input_data["citation_limit"]))
-    pool_limit = args.screening["pool_limit"]
-    if type(pool_limit) is not int or not args.input_data["citation_limit"] <= pool_limit <= 100:
-        parser.error("citation_screening.pool_limit must be between citation_limit and 100")
-    start, end = args.screening.get("from_year"), args.screening.get("to_year")
-    for year in (start, end):
-        if year is not None and (type(year) is not int or not 1 <= year <= 9999):
-            parser.error("citation screening years must be integers from 1 to 9999")
-    if start is not None and end is not None and start > end:
-        parser.error("citation screening from_year must not exceed to_year")
-    work_types = args.screening.get("work_types", [])
-    if not isinstance(work_types, list) or not all(
-        isinstance(kind, str) and kind and kind.replace("-", "").isalnum() for kind in work_types
-    ):
-        parser.error("citation_screening.work_types must be a list of OpenAlex work types")
-    honors_path = args.screening.get("honors_file")
-    args.honors = json.loads((args.input.parent / honors_path).read_text(encoding="utf-8")) if honors_path else []
-    args.input_data["citation_screening"] = args.screening
-    sources_file = args.screening.get("honor_announcements_file")
-    args.honor_sources = (
-        json.loads((args.input.parent / sources_file).read_text(encoding="utf-8")) if sources_file else []
-    )
-    args.honor_page_limit = args.screening.get("honor_page_limit", 3)
-    if type(args.honor_page_limit) is not int or not 0 <= args.honor_page_limit <= 20:
-        parser.error("citation_screening.honor_page_limit must be an integer from 0 to 20")
-    reviewed_file = args.input_data.get("reviewed_work_sources_file")
-    args.reviewed_sources = (
-        json.loads((args.input.parent / reviewed_file).read_text(encoding="utf-8")) if reviewed_file else {}
-    )
+    try:
+        load_screening_config(args, args.input.parent)
+    except ValueError as error:
+        parser.error(str(error))
     if args.output_dir.exists():
         parser.error("--output-dir must be a new directory so earlier run records stay intact")
     status = run(args)

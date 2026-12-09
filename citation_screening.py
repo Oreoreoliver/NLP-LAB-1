@@ -6,6 +6,8 @@ import re
 import unicodedata
 
 
+HONOR_WEIGHT = 0.15
+
 STOP_WORDS = set("""
 a an and are as at be been by can for from has have in into is it its of on or that the
 their these this those to using use was we were which with also approach based paper
@@ -145,7 +147,7 @@ def rank_candidates(candidates, target, honors, limit, target_author=None):
         matches = honor_matches(canonical["authors"], honors, canonical["publication_year"], target_author)
         # Honors awarded later are recorded but do not affect the historical priority.
         known_at_publication = any(m["timing"] == "before_publication" for m in matches)
-        score = 0.70 * relevance + 0.15 * availability + 0.15 * known_at_publication
+        score = 0.70 * relevance + 0.15 * availability + HONOR_WEIGHT * known_at_publication
         reasons = {
             "relevance": round(relevance, 6),
             "matched_title_terms": sorted(target_title & matched),

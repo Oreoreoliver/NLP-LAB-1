@@ -54,7 +54,7 @@ python run_retrieval.py --profiles-repo ../Scholars-Profiles --input lu_chen.jso
 
 - 用 `lu_chen_low_clues.json` 可测试只给姓名、学校和主页的情况。已有消歧流程返回待核验时，程序从主页提取有学校依据的实验室线索，搜索 Crossref 出版记录。姓名、学校和实验室必须在同一作者署名上匹配，且至少两篇不同 DOI 指向唯一 ORCID。然后按 ORCID 从 OpenAlex 找作者 ID，重新通过消歧流程。存在冲突或证据不足时保留待核验。
 - `citation_screening.honor_announcements_file` 配置允许查询的官方公告，`honor_page_limit` 限制每次运行访问的公告数量。只有候选作者尚未核验、引用论文的作者单位落在公告覆盖范围内时才读取公告。当前匹配规则要求标题同时包含完整姓名、奖项和年份，并排除校内同名歧义。读取到新证据后对同一候选池重新排序。
-- `01_identity_initial.json` 记录触发补查时的消歧状态，`06_decisions.json` 保存触发条件、所查来源、结果与排名变化。这两条流程目前由确定性规则在明确预算内执行，支持后续由 DSH 调用。头衔发现的覆盖范围取决于配置的官方公告；其它作者继续保留为待核验。
+- `01_identity_initial.json` 记录触发补查时的消歧状态，`06_decisions.json` 保存触发条件、所查来源、结果与排名变化。CLI 基线在预算内按确定性规则执行。DSH 可以用下方的分阶段工具选择是否发起补查。头衔发现的覆盖范围取决于配置的官方公告；其它作者继续保留为待核验。
 
 ## 接入 DeepSeek Harness
 
@@ -74,6 +74,10 @@ $env:NLP_PROFILES_REPO = (Resolve-Path ../Scholars-Profiles).Path
 npm exec --yes --package=@deepseek-ai/dsh@0.2.2-rc.5 -- dsh headless --patch ./integrations/dsh.patch.yml "加载 scholar-citation-retrieval Skill。用 lu_chen_low_clues.json 调用检索工具，选 3 篇代表作，每篇取 5 条候选，并给出结果路径。"
 ```
 
-真实模型运行需要在 DSH 的 Models 页面配置 DeepSeek 凭据，或在启动环境中提供 `DEEPSEEK_API_KEY`。使用 Web 时，将命令中的 `headless` 换成 `web`，去掉任务文字，再在 Web UI 选择本项目目录。配置通过 `--patch` 注入当前启动，Skill 位于 `.dsh/skills/scholar-citation-retrieval/`。
+真实模型的 headless 运行默认从启动环境读取 `DEEPSEEK_API_KEY`。Web 版可在 Models 页面保存凭据。若要在 headless 使用已保存的凭据，可给这次启动额外传入包含 `- id: credentials` 和缩进后的 `disabled: false` 的临时补丁。使用 Web 时，将命令中的 `headless` 换成 `web`，去掉任务文字，再在 Web UI 选择本项目目录。配置通过 `--patch` 注入当前启动，Skill 位于 `.dsh/skills/scholar-citation-retrieval/`。
 
-DSH 可调用 `mcp__nlp_lab__run_scholar_retrieval` 和 `mcp__nlp_lab__get_retrieval_summary`。检索产物保存在 `runs/dsh/<run_id>/result/`。这一版 Skill 的交付是代表作、引用候选和补查日志，供后续全文核查使用。
+DSH 的 Skill 使用分阶段工具：`resolve_identity` 和 `check_identity` 负责身份候选与按需补查，`list_representative_candidates` 和 `select_representatives` 负责候选与模型选篇，`search_citing_works` 和 `verify_citing_author` 负责初排、作者选择和核验后的重排。`finish_scholar_retrieval` 保存停止原因，`get_retrieval_summary` 查询状态。
+
+模型在工具参数中给出选篇、补查和停止理由。代码约束可选论文 ID、可查公告、核验次数和出版证据。代表作及候选采用同一次运行标识，决策记录写入 `06_decisions.json`。头衔补查覆盖当前配置的公告范围。初排返回可能因头衔核验进入候选名单的论文，模型可据此选择是否查证。原一键 CLI 和 MCP 基线仍可用。
+
+检索产物保存在 `runs/dsh/<run_id>/result/`。这一版 Skill 的交付是代表作、引用候选和补查日志，供后续全文核查使用。
