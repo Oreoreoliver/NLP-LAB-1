@@ -21,7 +21,7 @@ flowchart TD
     F --> G["模型选篇并给出逐篇理由 → select_representatives"]
     G -->|有入选论文| H["search_citing_works · 查询、合并版本、初排"]
     G -->|无可选论文| K
-    H --> I{"模型判断是否值得补查作者与公告"}
+    H --> I{"模型判断是否值得查引用作者的获奖公告"}
     I -->|核验| J["verify_citing_author · 查官方证据，证实则重排原候选池"]
     J --> I
     I -->|收尾| K
@@ -55,15 +55,24 @@ DSH 展示的工具名带 `mcp__nlp_lab__` 前缀。下表用注册时的短名�
 
 以下来自 DSH 实跑 `780d287f7e0d4636b7e217ddf1cacdc5`。用户任务是用 `lu_chen_low_clues.json` 调查上海交大 Lu Chen，重点为**任务型对话与图结构建模**，取 3 篇代表作，各取 5 条候选。工具输入和返回经过节选，模型原话来自模型实际提交的 `reason` 字段。结果为 3 篇代表作、15 条引用候选、6 条持久化决策记录。
 
-### 3.1 身份歧义 → 查主页与出版记录
+### 3.1 确认目标学者：从同分候选转向论文署名
 
-| 顺序 | 模型实际收到的内容 | 模型随后提交的回复或动作 |
-| --- | --- | --- |
-| 1 | 首次调用同时传入项目配置和内联姓名，工具报 `use either input_config or inline scholar information`。 | 重试 `resolve_identity`，参数为 `{"input_config":"lu_chen_low_clues.json"}`。 |
-| 2 | 返回 `identity_review`。最高分 0.860，前两名分差 0.000，均未过阈值。DBLP 返回内容无法解析为 JSON。候选包含故障诊断方向的 `A5100605099` 等，可选动作是查主页出版记录、查候选 ORCID 或停止。 | 提交 `check_identity(strategy="homepage_publications")`。理由节选为“名字相似度无法区分，机构与主题线索全部落空，因此唯一有区分度的外部线索是配置给出的主页 https://coai-sjtu.github.io/”。 |
-| 3 | 工具提取到 X-LANCE 实验室线索，找到 5 条支持的 Crossref 出版记录（其中两条 DOI 为 `10.1145/3616855.3635753` 和 `10.1109/tpami.2023.3298895`），关联到 ORCID `0000-0001-8687-4806` 和 OpenAlex 作者 `A5100605093`。工具将身份转为 `identity_confirmed`。 | 调用 `list_representative_candidates`，开始收集和筛选该作者的论文。 |
+这个环节要找的是**上海交大做对话研究的 Lu Chen 的 OpenAlex 作者档案**。输入文件给了姓名、学校和主页线索，没有提供目标作者的 ORCID 或 OpenAlex ID。
 
-重试时只传了文件名，所以本次短名单返回和决策文件里的 `research_focus` 是空字符串。模型仍使用会话中给定的重点选篇。要让产物独立保留调查重点，重试时也要传入 `research_focus`。
+1. **第一次成功的搜索返回了 10 个候选，排在最前面的两人同分。** 两人各得 0.860，所以前两名分差为 0.000。最高分低于 0.880 的接受门槛，分差也低于 0.100 的区分门槛。当时 DBLP 响应无法解析，工具返回 `identity_review`，等待补查。
+
+   | 初搜位置 | OpenAlex 作者档案 | 得分 | 记录中的方向 |
+   | --- | --- | --- | --- |
+   | 1 | Chen Lü（`A5100605099`） | 0.860 | 故障诊断 |
+   | 2 | Luonan Chen（`A5012283696`） | 0.860 | 生物信息学 |
+
+   最后确认的作者 ID `A5100605093` 没出现在这 10 个候选里。在原名单中比较这两个人，无法找到目标作者。
+
+2. **模型决定利用主页找论文署名。** 工具允许模型检查某个候选的 ORCID、沿主页查出版记录，或停止。模型调用了 `check_identity(strategy="homepage_publications")`，理由里写道“因此唯一有区分度的外部线索是配置给出的主页 https://coai-sjtu.github.io/”。该主页给了工具更具体的检索条件：上海交大 **X-LANCE Lab**。
+
+3. **工具用论文署名确定 ORCID，再用 ORCID 找到新的作者档案。** 例如，Crossref 的 DOI `10.1145/3616855.3635753` 记录在同一位作者名下列出 `Lu Chen`、`X-LANCE lab, Shanghai Jiao Tong University` 和 ORCID `0000-0001-8687-4806`。本次共有 5 个不同 DOI 支持这同一个 ORCID，超过工具要求的至少 2 个。ORCID 是跨论文使用的研究者标识。工具拿它查 OpenAlex，得到此前未出现的 `A5100605093`，并校验返回的姓名和 ORCID 一致。身份状态变为 `identity_confirmed`，模型随后请求这个作者的论文目录。
+
+这里的判断过程可以回查 `01_identity_initial.json`、`06_decisions.json` 里的 `publisher_evidence` 和最终的 `01_identity.json`。首次成功搜索之前，模型曾因同时传配置文件和内联姓名而收到参数错误，那次没有产生候选。重试只传了 `{"input_config":"lu_chen_low_clues.json"}`，所以输出中的 `research_focus` 为空，模型仍沿用会话中的调查重点。
 
 ### 3.2 读取候选与得分 → 选出三篇代表作
 
@@ -78,9 +87,13 @@ DSH 展示的工具名带 `mcp__nlp_lab__` 前缀。下表用注册时的短名�
 
 ShadowGNN 的固定分排第六。模型提交的是第一、第二和第六名，并逐篇写明用途，体现了本次调查重点对最终选篇的影响。
 
-### 3.3 读取初排和可核验来源 → 主动查证并停止
+### 3.3 核验引用作者的头衔：公告是什么，为什么要查？
 
-1. **工具返回。** 对 AgentGraph，`search_citing_works` 把 Michael Mitzenmacher（`a5062318856`）列为待核验候选。其最高文本相关性约 0.056。工具给出 Harvard 的两条候选公告，预估证实后两篇论文可能从第 18、26 位进入第 2、3 位。
+这里的“公告”是学校或学术机构公开发布的获奖消息。本次的 `announcement-1` 是 [honor_announcements.json](honor_announcements.json) 中第一条来源的工具编号，对应 Harvard SEAS 在官网发布的 2014 年 ACM Fellow 新闻。它只在**已经找到引用论文之后**使用。问题是“这篇引用论文的作者是否拿过这个头衔，能否把它计入候选排序？” 第 3.1 节确认目标学者 Lu Chen 用的是主页与论文署名。
+
+程序先看引用论文里的作者及署名机构，再用公告标题核对获奖者姓名、头衔和年份。程序当前按**同名、署名机构相符、待核验作者中无同机构同名冲突**这套规则采信；公告本身未提供作者 ORCID。头衔证实且获授年份早于论文发表年份，候选论文的优先分加 0.15。
+
+1. **工具返回。** 对 AgentGraph，`search_citing_works` 把 Michael Mitzenmacher（`a5062318856`）列为待核验候选。其关联论文的最高文本相关性约 0.056，这个数衡量题名和摘要的相似程度。工具给出 Harvard 的两条获奖公告，预估证实后两篇论文可能从第 18、26 位进入第 2、3 位。
 2. **模型回复。** 模型提交的关键参数为 `{"target_work_id":"https://openalex.org/W2946824041","author_id":"a5062318856","source_id":"announcement-1"}`，同时在 `reason` 中写道“对最终至多 5 条名单影响最大；但其 max_relevance 仅 0.056，很可能是同名/机构误配，先用公告-1 核实身份再决定是否采信。”
 3. **工具结论和名次变化。** 核验返回 `verified`，证据为 Michael Mitzenmacher 获得 2014 年 ACM Fellow，匹配依据为姓名与论文署名机构。前者从 0.189526、18 位升到 0.339526、2 位，Work ID 为 `W4404313088`，题名 *Fast Inference for Augmented Large Language Models*。后者从 0.179448、26 位升到 0.329448、3 位，Work ID 为 `W4412572711`，题名 *Queueing, Predictions, and Large Language Models: Challenges and Open Problems*。两篇各因核验加 0.15，文本相关性分保持原值。[Harvard SEAS 官方公告](https://seas.harvard.edu/news/michael-mitzenmacher-and-stuart-shieber-named-2014-acm-fellows)
 4. **模型继续检查并收尾。** 对 ShadowGNN，模型先后用两条公告核查 Naomi Saphra，两次均返回 `no_verified_match`，排名无变化。模型随后调用 `finish_scholar_retrieval`，理由节选为“且剩余可核验作者(Shahout/Lao/Yu)的 possible_entries_if_confirmed 均为空”。工具结束本轮。全文模块仍需定位原文，才能判断两篇新入选论文如何使用或评价代表作。
