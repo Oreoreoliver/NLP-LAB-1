@@ -1,0 +1,14 @@
+- insert:
+    - id: nlp-lab-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: nlp_lab
+        transport: stdio
+        command: !!js process.env.NLP_MCP_PYTHON || 'python'
+        args: ['-u', 'integrations/dsh_mcp.py']
+        cwd: !!js process.cwd()
+        env:
+          NLP_PROFILES_REPO: !!js process.env.NLP_PROFILES_REPO || ''
+          NLP_RETRIEVAL_CACHE: !!js process.env.NLP_RETRIEVAL_CACHE || ''
+        toolCallTimeoutMs: 310000
+        startupTimeoutMs: 20000
