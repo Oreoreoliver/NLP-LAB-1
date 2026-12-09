@@ -66,6 +66,7 @@ def run(args):
     from scholar_profile_v2.utils import normalize_doi, normalize_orcid, write_json
     from scholar_profile_v2.works import WorkCatalogBuilder, merge_catalog
     from representative_selection import select_representative_works
+    from evidence_followup import HonorFollowup, follow_identity
 
     args.output_dir.mkdir(parents=True, exist_ok=False)
     config = PipelineConfig.from_env(args.output_dir.resolve(), args.cache_dir.resolve())
@@ -77,9 +78,18 @@ def run(args):
         write_json(args.output_dir / "honors_sources.json", args.honors)
 
     resolver = IdentityResolver(dblp, openalex, config.identity_accept_threshold, config.identity_margin_threshold)
-    decision = resolver.resolve(args.input_data["name"], IdentityHints(**args.input_data["hints"]),
-                                config.max_identity_candidates)
+    events = []
+    decisions_path = args.output_dir / "06_decisions.json"
+    name = args.input_data["name"]
+    hints = IdentityHints(**args.input_data["hints"])
+    decision = resolver.resolve(name, hints, config.max_identity_candidates)
+    if decision.requires_review or decision.identity is None:
+        write_json(args.output_dir / "01_identity_initial.json", decision)
+        decision = follow_identity(decision, hints, name, resolver, openalex, http,
+                                   config.max_identity_candidates, events, HttpError)
     write_json(args.output_dir / "01_identity.json", decision)
+    write_json(decisions_path, events)
+    honor_followup = HonorFollowup(http, args.honor_sources, args.honor_page_limit, events, HttpError)
     if decision.requires_review or decision.identity is None:
         return "identity_needs_review"
 
@@ -139,7 +149,7 @@ def run(args):
 
     def query_citations(work):
         try:
-            return fetch_candidates(
+            result = fetch_candidates(
                 work.openalex_id, args.input_data["citation_limit"],
                 target_metadata={"title": work.title, "abstract": work.abstract,
                                  "author_id": identity.openalex_id or identity.orcid},
@@ -148,11 +158,19 @@ def run(args):
                 to_year=args.screening.get("to_year"),
                 work_types=args.screening.get("work_types", ()),
                 honors=args.honors,
+                honor_lookup=honor_followup.lookup,
             )
+            if changes := result["honor_rank_changes"]:
+                events.append({"stage": "citation_ranking", "target_work_id": result["target_work_id"],
+                               "trigger": "newly_verified_honor", "action": "rerank",
+                               "outcome": "updated", "changes": changes})
+            return result
         except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
             return {"target_work_id": f"https://openalex.org/{work.openalex_id}",
                     "status": "query_failed", "error": type(error).__name__,
                     "http_status": getattr(error, "code", None)}
+        finally:
+            write_json(decisions_path, events)
 
     representative_limit = args.input_data["representative_limit"]
     minimum = args.input_data["min_citation_candidates"]
@@ -236,6 +254,13 @@ def main():
     honors_path = args.screening.get("honors_file")
     args.honors = json.loads((args.input.parent / honors_path).read_text(encoding="utf-8")) if honors_path else []
     args.input_data["citation_screening"] = args.screening
+    sources_file = args.screening.get("honor_announcements_file")
+    args.honor_sources = (
+        json.loads((args.input.parent / sources_file).read_text(encoding="utf-8")) if sources_file else []
+    )
+    args.honor_page_limit = args.screening.get("honor_page_limit", 3)
+    if type(args.honor_page_limit) is not int or not 0 <= args.honor_page_limit <= 20:
+        parser.error("citation_screening.honor_page_limit must be an integer from 0 to 20")
     reviewed_file = args.input_data.get("reviewed_work_sources_file")
     args.reviewed_sources = (
         json.loads((args.input.parent / reviewed_file).read_text(encoding="utf-8")) if reviewed_file else {}

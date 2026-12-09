@@ -76,7 +76,7 @@ def openalex_json(url, params=None):
 
 
 def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
-                     from_year=None, to_year=None, work_types=(), honors=()):
+                     from_year=None, to_year=None, work_types=(), honors=(), honor_lookup=None):
     target = work_id(target)
     if target_metadata is None:
         record, _ = openalex_json(
@@ -113,10 +113,29 @@ def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
         mixed = recent["results"] + pool
         pool = list({row["id"]: row for row in mixed}.values())[:pool_limit]
 
+    target_id = f"https://openalex.org/{target}"
+    candidates = [summarize_work(record) for record in pool]
+    target_author = identifier(target_metadata.get("author_id"))
     ranked, version_merges, pending_authors = rank_candidates(
-        [summarize_work(record) for record in pool],
-        target_metadata, honors, limit, identifier(target_metadata.get("author_id")),
+        candidates, target_metadata, honors, limit, target_author,
     )
+    honor_rank_changes = []
+    if honor_lookup and pending_authors:
+        discovered = honor_lookup(target_id, pending_authors)
+        if discovered:
+            before = {work["citing_work_id"]: work["screening"] for work in ranked}
+            ranked, version_merges, pending_authors = rank_candidates(
+                candidates, target_metadata, [*honors, *discovered], limit, target_author,
+            )
+            for work in ranked:
+                key = work["citing_work_id"]
+                after = work["screening"]
+                if before[key]["priority_score"] != after["priority_score"]:
+                    honor_rank_changes.append({
+                        "citing_work_id": key, "title": work["title"],
+                        "before": {field: before[key][field] for field in ("rank", "priority_score", "status")},
+                        "after": {field: after[field] for field in ("rank", "priority_score", "status")},
+                    })
     return {
         "target_work_id": f"https://openalex.org/{target}",
         "target_title": target_metadata.get("title"),
@@ -134,6 +153,7 @@ def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
         "outside_budget": ranked[limit:],
         "version_merges": version_merges,
         "authors_needing_review": pending_authors,
+        "honor_rank_changes": honor_rank_changes,
     }
 
 

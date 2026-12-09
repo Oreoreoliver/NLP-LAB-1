@@ -19,6 +19,8 @@
     "pool_limit": 40,
     "from_year": 2019,
     "to_year": 2026,
-    "honors_file": "verified_honors.json"
+    "honors_file": "verified_honors.json",
+    "honor_announcements_file": "honor_announcements.json",
+    "honor_page_limit": 2
   }
 }
