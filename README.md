@@ -1,83 +1,147 @@
-# 学者引用调研智能体
+# 学者引用调研智能体 · 检索模块交接
 
-课程项目的前两个模块。输入学者线索，输出身份核验记录、论文目录、独立归属证据、代表作和后续引用候选。
+本仓库交付课程项目的前两个模块。输入目标学者和调查重点，输出身份核验、可归属的论文目录、代表作，以及供正文调查使用的后续引用候选。已跑通 DeepSeek Harness（DSH）分阶段调用，模型在同名消歧、代表作选择和引用作者头衔补查三个环节作决定。第三模块接手下载和定位正文中的引用，第四模块据此整理证据和报告。
 
-## 运行
+## 1. 当前框架与流程
 
-需要 Python 3.10+ 和 [Scholars-Profiles](https://github.com/Oreoreoliver/Scholars-Profiles) 的独立检出。本项目已用上游提交 `f3af754` 验证。以下命令在本仓库根目录运行。
+- **智能体运行时**使用 DSH `0.2.2-rc.5`。项目 [Skill](.dsh/skills/scholar-citation-retrieval/SKILL.md) 指示模型如何读工具返回、选下一步，并提交理由。
+- **工具与状态**由 [MCP 适配层](integrations/dsh_mcp.py) 和 [分阶段检索](staged_retrieval.py) 实现。[DSH 补丁](integrations/dsh.patch.yml) 通过 stdio 启动 Python MCP 服务。工具沿同一个 `run_id` 传递状态，检查阶段、候选 ID 和核验预算，把结果保存为 JSON。
+- **数据与规则**复用 Scholars-Profiles 的身份消歧、书目和缓存能力。项目补充逐篇归属核验、代表作打分、OpenAlex 反向引用检索、版本合并与头衔核验。其中 DBLP、ORCID、OpenAlex 和 Crossref 提供书目与身份线索，头衔以配置允许的官方公告为证据。
+- **基线入口** [run_retrieval.py](run_retrieval.py) 可脱离模型运行，按确定性规则完成检索，适合隔离排查数据和工具。后续集成可以直接消费输出 JSON。
+
+```mermaid
+flowchart TD
+    A["用户给定姓名、线索、调查重点和数量上限"] --> B["resolve_identity · 返回身份结果或候选冲突"]
+    B --> C{"身份已确认？"}
+    C -->|否| D{"模型选择补查策略或停止"}
+    D -->|补查| E["check_identity · 查主页、出版记录或候选 ORCID"]
+    E --> C
+    D -->|停止| K["finish_scholar_retrieval · 保存停止理由与当前进度"]
+    C -->|是| F["list_representative_candidates · 核验归属并列出得分"]
+    F --> G["模型选篇并给出逐篇理由 → select_representatives"]
+    G -->|有入选论文| H["search_citing_works · 查询、合并版本、初排"]
+    G -->|无可选论文| K
+    H --> I{"模型判断是否值得补查作者与公告"}
+    I -->|核验| J["verify_citing_author · 查官方证据，证实则重排原候选池"]
+    J --> I
+    I -->|收尾| K
+    K --> L["保存产物与决策记录，按 run_id 查询"]
+    L -->|候选队列可用| M["交接正文核查 · 定位引用及其作用或评价"]
+```
+
+## 2. 工具、实现与判分
+
+DSH 展示的工具名带 `mcp__nlp_lab__` 前缀。下表用注册时的短名。
+
+| 工具 | 怎么实现 | 规则与模型选择 |
+| --- | --- | --- |
+| `resolve_identity` | 从项目 JSON 或内联姓名、机构和主页建立运行，调用上游消歧，返回候选及冲突理由 | 两种输入方式二选一。普通身份判定查看最高分与前两名分差，默认阈值分别为 0.88 和 0.10。已验证的稳定 ID 或出版证据也参与判定。身份待定时，工具返回可执行的下一步。 |
+| `check_identity` | `homepage_publications` 从公开主页取实验室线索，沿 Crossref 出版记录、ORCID、OpenAlex 核对；`candidate_orcid` 另外用模型指定候选的 ORCID 约束这条证据链 | 姓名、学校与实验室需落在同一作者署名，至少两个不同 DOI 支持唯一 ORCID，才能用其回查 OpenAlex。模型选择策略和理由，每次运行最多三次补查，同一策略与候选组合只能尝试一次。证据不足时继续保留待核验状态。 |
+| `list_representative_candidates` | 合并论文目录，逐篇检查已确认的 DBLP 作者书目、作者公开 ORCID 作品 DOI，或输入配置中的人工核验记录 | 只有归属核验通过且有 OpenAlex Work ID 的论文能参与。已知 DOI 可补查 Work ID。可要求每篇达到最低候选量，按版本合并后的候选数量判定。工具返回排序后的短名单、分项、摘要摘录及年份，短名单最多 `max(12, representative_limit)` 篇。 |
+| `select_representatives` | 接收模型选定的 Work ID 及逐篇理由，保存代表作 | 校验 ID 来自本轮短名单、无重复且不超上限。模型可依据调查重点、主题和时期选择低于排在前面的论文。固定分数和用户调查重点分别提供给模型。 |
+| `search_citing_works` | 用 OpenAlex `referenced_works:<代表作 Work ID>` 找后续引用，按年份和文献类型筛选，合并版本，保存原始候选池和初排 | 池较大时约三分之一容量留给近期论文，其余来自高被引记录。返回前 K 条、预算外记录和可补查的作者及公告。对于候选作者，`possible_entries_if_confirmed` 给出证实头衔时可能进入前 K 的论文。 |
+| `verify_citing_author` | 模型选一篇代表作、一个候选作者和一条已返回的公告。工具核对公告标题姓名、奖项、年份和论文署名机构，排除可辨别的同名歧义 | 已核验头衔关联到作者 ORCID 或 OpenAlex ID。配置限制不同公告页数量，同一页可核验不同作者，调用预算为页数的两倍。证实后对同一个候选池重排，保存变化。`no_verified_match` 表示查过的公告未提供可采信的证据。 |
+| `finish_scholar_retrieval` | 保存模型的停止理由和交接路径 | 允许带着待核验或缺失结果收尾，交接以实际阶段和文件为准。`complete` 表示本轮检索收尾。 |
+| `get_retrieval_summary` | 按 `run_id` 读既有状态、计数和文件路径 | 只读取产物，不重新检索。 |
+| `run_scholar_retrieval` | 一次调用执行 CLI 基线，按确定性规则串起已有步骤 | 可用于工具与数据层排查。基线按年份分段和主题覆盖补充代表作选择，分阶段入口才会为选篇逐篇记录模型理由。 |
+
+**身份候选分。** 上游加权项为姓名相似 .68、规范化姓名完全相同 .10、跨源一致性 .08、合并记录 .06、机构 .08、主题 .05、主页 .12、ORCID 匹配 .12、显式 DBLP/OpenAlex ID 匹配 .20，总分封顶 1。显式提供且匹配的稳定 ID 使候选分至少为 .99，最终接受还要经过身份核验规则。
+
+**代表作分。** `0.50 × 主题相关性 + 0.30 × 被引强度 + 0.15 × 元数据完整性 + 0.05 × 通讯作者标记`。主题分看论文词项覆盖研究线索及已核验书目的主题词。被引强度为 `ln(1 + 本文被引数) / ln(1 + 最高被引数)`，全为零时得 0。元数据项依次检查摘要 .45、关键词 .25、DOI 或 OpenAlex ID .15、开放链接 .15。通讯作者项取该论文是否有任意作者被标为通讯作者。详见 [代表作打分](representative_selection.py)。
+
+**引用候选分。** `0.70 × 标题与摘要相关性 + 0.15 × 开放全文线索 + 0.15 × 发表前已核验头衔`。相关性按代表作词项覆盖算，词在候选池越少见权重越高，代表作标题词权重加倍，命中候选标题计全分、只命中摘要计 .65。开放 PDF、开放落地页、无开放线索分别计 1、.5、0。荣誉年份须早于候选发表年份才加分，同年或更晚只记录。平分时按候选自身被引次数降序，再按 Work ID。版本合并优先用相同 ID 或 DOI，跨 ID 的预印本和发表版还需规范化标题相同、第一作者稳定 ID 一致且年份相距至多两年，主记录保留发表版和其他版本链接。详见 [引用候选筛选](citation_screening.py)。
+
+## 3. 真实运行中的模型决策
+
+以下来自 DSH 实跑 `780d287f7e0d4636b7e217ddf1cacdc5`。用户任务是用 `lu_chen_low_clues.json` 调查上海交大 Lu Chen，重点为**任务型对话与图结构建模**，取 3 篇代表作，各取 5 条候选。工具输入和返回经过节选，模型原话来自模型实际提交的 `reason` 字段。结果为 3 篇代表作、15 条引用候选、6 条持久化决策记录。
+
+### 3.1 身份歧义 → 查主页与出版记录
+
+| 顺序 | 模型实际收到的内容 | 模型随后提交的回复或动作 |
+| --- | --- | --- |
+| 1 | 首次调用同时传入项目配置和内联姓名，工具报 `use either input_config or inline scholar information`。 | 重试 `resolve_identity`，参数为 `{"input_config":"lu_chen_low_clues.json"}`。 |
+| 2 | 返回 `identity_review`。最高分 0.860，前两名分差 0.000，均未过阈值。DBLP 返回内容无法解析为 JSON。候选包含故障诊断方向的 `A5100605099` 等，可选动作是查主页出版记录、查候选 ORCID 或停止。 | 提交 `check_identity(strategy="homepage_publications")`。理由节选为“名字相似度无法区分，机构与主题线索全部落空，因此唯一有区分度的外部线索是配置给出的主页 https://coai-sjtu.github.io/”。 |
+| 3 | 工具提取到 X-LANCE 实验室线索，找到 5 条支持的 Crossref 出版记录（其中两条 DOI 为 `10.1145/3616855.3635753` 和 `10.1109/tpami.2023.3298895`），关联到 ORCID `0000-0001-8687-4806` 和 OpenAlex 作者 `A5100605093`。工具将身份转为 `identity_confirmed`。 | 调用 `list_representative_candidates`，开始收集和筛选该作者的论文。 |
+
+重试时只传了文件名，所以本次短名单返回和决策文件里的 `research_focus` 是空字符串。模型仍使用会话中给定的重点选篇。要让产物独立保留调查重点，重试时也要传入 `research_focus`。
+
+### 3.2 读取候选与得分 → 选出三篇代表作
+
+工具返回 10 篇候选及各自的年份、刊会、被引数、分项和摘要摘录。下表展示其中四篇，以及模型调用 `select_representatives` 提交的选择和理由片段。
+
+| 模型收到的候选 | 固定分 / 被引数 | 模型实际选择 |
+| --- | --- | --- |
+| AgentGraph，`W2946824041` | 0.887712 / 52 | 入选。理由含“任务型对话与图结构建模两条主线交汇的核心工作”。 |
+| Structured Dialogue Policy with Graph Neural Networks，`W2882101086` | 0.867792 / 37 | 入选。理由含“方法提出—通用化扩展”。 |
+| DFM，`W4411965829` | 0.811904 / 12 | 未入选。模型在 ShadowGNN 的理由中写道“但发表过新、引用信号弱”。 |
+| ShadowGNN，`W3170698273` | 0.747175 / 81 | 入选。理由含“补充图结构建模轴线的独立高影响力代表”。 |
+
+ShadowGNN 的固定分排第六。模型提交的是第一、第二和第六名，并逐篇写明用途，体现了本次调查重点对最终选篇的影响。
+
+### 3.3 读取初排和可核验来源 → 主动查证并停止
+
+1. **工具返回。** 对 AgentGraph，`search_citing_works` 把 Michael Mitzenmacher（`a5062318856`）列为待核验候选。其最高文本相关性约 0.056。工具给出 Harvard 的两条候选公告，预估证实后两篇论文可能从第 18、26 位进入第 2、3 位。
+2. **模型回复。** 模型提交的关键参数为 `{"target_work_id":"https://openalex.org/W2946824041","author_id":"a5062318856","source_id":"announcement-1"}`，同时在 `reason` 中写道“对最终至多 5 条名单影响最大；但其 max_relevance 仅 0.056，很可能是同名/机构误配，先用公告-1 核实身份再决定是否采信。”
+3. **工具结论和名次变化。** 核验返回 `verified`，证据为 Michael Mitzenmacher 获得 2014 年 ACM Fellow，匹配依据为姓名与论文署名机构。前者从 0.189526、18 位升到 0.339526、2 位，Work ID 为 `W4404313088`，题名 *Fast Inference for Augmented Large Language Models*。后者从 0.179448、26 位升到 0.329448、3 位，Work ID 为 `W4412572711`，题名 *Queueing, Predictions, and Large Language Models: Challenges and Open Problems*。两篇各因核验加 0.15，文本相关性分保持原值。[Harvard SEAS 官方公告](https://seas.harvard.edu/news/michael-mitzenmacher-and-stuart-shieber-named-2014-acm-fellows)
+4. **模型继续检查并收尾。** 对 ShadowGNN，模型先后用两条公告核查 Naomi Saphra，两次均返回 `no_verified_match`，排名无变化。模型随后调用 `finish_scholar_retrieval`，理由节选为“且剩余可核验作者(Shahout/Lao/Yu)的 possible_entries_if_confirmed 均为空”。工具结束本轮。全文模块仍需定位原文，才能判断两篇新入选论文如何使用或评价代表作。
+
+原运行的 `01_identity_initial.json`、`representative_candidates.json`、`04_selected_works.json` 和 `06_decisions.json` 对应上述三个决策环节。本机 DSH 日志保留工具返回和模型调用参数，运行目录为 `runs/dsh/780d287f7e0d4636b7e217ddf1cacdc5/result/`。README 可以独立阅读，运行目录由工具生成。重新运行的数据、名次和模型选择会随来源及模型响应变化。
+
+## 4. 启动方式
+
+在本仓库根目录运行。需要 Python 3.10+、Node.js/npm。以下为 Windows PowerShell 示例，已检出上游仓库时可直接使用已有目录。验证使用 Scholars-Profiles `f3af754`，DSH 源码标签 `dsh-v0.2.2-rc.5`，运行时由 npm 获取固定版本。
 
 ```powershell
 git clone https://github.com/Oreoreoliver/Scholars-Profiles.git ../Scholars-Profiles
 git -C ../Scholars-Profiles checkout f3af754
-python -m pip install -r ../Scholars-Profiles/xlab/skills/scholar_profile_v2/requirements.txt
-python run_retrieval.py --profiles-repo ../Scholars-Profiles --input lu_chen.json --output-dir runs/lu_chen
-```
-
-运行目录需要是新目录。可通过环境变量 `OPENALEX_API_KEY` 提供 OpenAlex 密钥。缓存目录默认为 `runs/.cache`，可用 `--cache-dir` 指定。单篇论文的引用候选也可以通过 `python fetch_citing_works.py W2946824041 --limit 5` 查询。
-
-启动时可用 `--representative-limit` 和 `--citation-limit` 覆盖输入 JSON 的数量上限。生成的 `input.json` 会记录实际使用的参数。例如：
-
-```powershell
-python run_retrieval.py --profiles-repo ../Scholars-Profiles --input lu_chen.json --output-dir runs/lu_chen_8x10 --representative-limit 8 --citation-limit 10 --min-citation-candidates 10
-```
-
-可选的 `--min-citation-candidates` 会先检索并按版本归并，达到指定候选数的已核验论文才参与本次代表作排序。这个选项适合需要固定样本量的运行，也会降低刚发表或覆盖较少的论文的入选机会。省略它时，候选数量是上限，数据库不足时按实际返回。
-
-## 归属核验
-
-复用上游 DBLP、OpenAlex 消歧和书目采集。代表作排序前检查每篇论文的独立归属依据，接受已核实作者的 DBLP 书目条目，或该作者公开 ORCID 作品记录中的自身 DOI。对只在 ORCID 里找到的 DOI 再查 OpenAlex 作品 ID。只有通过归属核验且有 OpenAlex ID 的论文进入本轮排序与引用检索，待核验记录保留在审计文件里。也可通过 `reviewed_work_sources_file` 提供人工核验过的论文证据。程序按已解析的作者 ORCID 和准确的 OpenAlex 作品 ID 匹配，证据可回查原论文作者和机构信息。
-
-`lu_chen.json` 中的身份线索来自[交大教师主页](https://www.cs.sjtu.edu.cn/en/jiaoshiml/chenlu.html)、[DBLP](https://dblp.org/pid/69/157-2.html)、[ORCID](https://orcid.org/0000-0001-8687-4806) 和 [OpenAlex](https://openalex.org/authors/A5100605093)。本地案例中 DBLP 接口返回验证页，公开 ORCID 提供了 6 条独立作品证据。港口调度论文（DOI `10.1016/j.ejor.2006.06.033`）保留为待核验。*AgentGraph* 进入代表作并完成后续引用查询。
-
-代表作打分采用主题相关性 50%、被引情况 30%、元数据完整性 15%、通讯作者标记 5%，并结合发表年份分段和主题覆盖选取。
-
-## 运行记录
-
-| 文件 | 内容 |
-| --- | --- |
-| `input.json` | 学者线索和取样上限 |
-| `01_identity.json` | 身份、消歧理由和候选 |
-| `02_work_catalog.json` | 合并后的书目与数据源诊断 |
-| `03_attribution.json` | 逐篇归属状态、证据及缺少 OpenAlex ID 的 ORCID DOI |
-| `04_selected_works.json` | 代表作、筛选理由及可选的最低候选数核查记录 |
-| `05_citing_candidates.json` | 每篇代表作的后续引用候选、查询统计及失败记录 |
-
-## 后续引用候选筛选
-
-- `citation_screening` 可设置候选池上限 `pool_limit`、发表年份范围 `from_year` / `to_year` 和 OpenAlex 文献类型 `work_types`。对引用量超过池上限的代表作，给近期论文预留约三分之一的池容量，其余来自高被引结果。示例每篇最多检索 40 条，送核查 5 篇。
-- 相同 OpenAlex ID 或 DOI 的记录合并。不同 ID 的预印本和发表版需要题名一致、第一作者稳定 ID 一致且年份相距不超过两年。优先保留发表版为主记录，保留合并原因、其他版本 ID 和可读链接。
-- 采用可解释的候选分数。标题与摘要词项相关性占 70%，开放全文线索占 15%，发表前已获得的已核验作者头衔占 15%。并列时按候选自身被引次数排序。相关性采用代表作词项覆盖，较少见的匹配词与标题匹配权重更高。开放链接是可读性线索。
-- `honors_file` 指向相对于输入配置路径的已核验头衔资料，包含作者稳定 ID、荣誉来源和年份。程序自动从引用论文作者名单匹配 ORCID 或 OpenAlex ID。发表后取得的头衔会记录时间关系。未匹配的作者汇总到 `authors_needing_review`，供后续补查官方来源。示例初始资料是人工核实的公开证据。
-- 输出保留候选池统计、候选排序依据、预算外论文、版本归并和待核验作者。引用语境和影响结论由正文核查环节处理。本地测试命令为 `python -m unittest discover -s tests`。
-
-## 证据不足时的自动补查
-
-- 用 `lu_chen_low_clues.json` 可测试只给姓名、学校和主页的情况。已有消歧流程返回待核验时，程序从主页提取有学校依据的实验室线索，搜索 Crossref 出版记录。姓名、学校和实验室必须在同一作者署名上匹配，且至少两篇不同 DOI 指向唯一 ORCID。然后按 ORCID 从 OpenAlex 找作者 ID，重新通过消歧流程。存在冲突或证据不足时保留待核验。
-- `citation_screening.honor_announcements_file` 配置允许查询的官方公告，`honor_page_limit` 限制每次运行访问的公告数量。只有候选作者尚未核验、引用论文的作者单位落在公告覆盖范围内时才读取公告。当前匹配规则要求标题同时包含完整姓名、奖项和年份，并排除校内同名歧义。读取到新证据后对同一候选池重新排序。
-- `01_identity_initial.json` 记录触发补查时的消歧状态，`06_decisions.json` 保存触发条件、所查来源、结果与排名变化。CLI 基线在预算内按确定性规则执行。DSH 可以用下方的分阶段工具选择是否发起补查。头衔发现的覆盖范围取决于配置的官方公告；其它作者继续保留为待核验。
-
-## 接入 DeepSeek Harness
-
-验证使用 DSH `0.2.2-rc.5`，源码标签为 `dsh-v0.2.2-rc.5`。按需将源码检出到课程仓库旁：
-
-```powershell
-git clone --branch dsh-v0.2.2-rc.5 --depth 1 https://github.com/deepseek-ai/deepseek-harness.git ../deepseek-harness
-```
-
-在本仓库根目录配置并启动。下面用同级目录下的 `Scholars-Profiles`，DSH 运行时通过 npm 获取对应版本：
-
-```powershell
 python -m venv .venv
 & ./.venv/Scripts/python.exe -m pip install -r integrations/requirements.txt -r ../Scholars-Profiles/xlab/skills/scholar_profile_v2/requirements.txt
 $env:NLP_MCP_PYTHON = (Resolve-Path ./.venv/Scripts/python.exe).Path
 $env:NLP_PROFILES_REPO = (Resolve-Path ../Scholars-Profiles).Path
-npm exec --yes --package=@deepseek-ai/dsh@0.2.2-rc.5 -- dsh headless --patch ./integrations/dsh.patch.yml "加载 scholar-citation-retrieval Skill。用 lu_chen_low_clues.json 调用检索工具，选 3 篇代表作，每篇取 5 条候选，并给出结果路径。"
 ```
 
-真实模型的 headless 运行默认从启动环境读取 `DEEPSEEK_API_KEY`。Web 版可在 Models 页面保存凭据。若要在 headless 使用已保存的凭据，可给这次启动额外传入包含 `- id: credentials` 和缩进后的 `disabled: false` 的临时补丁。使用 Web 时，将命令中的 `headless` 换成 `web`，去掉任务文字，再在 Web UI 选择本项目目录。配置通过 `--patch` 注入当前启动，Skill 位于 `.dsh/skills/scholar-citation-retrieval/`。
+DSH headless 从进程环境读 `DEEPSEEK_API_KEY`。若当前终端尚未配置，可在 PowerShell 7 用 `$env:DEEPSEEK_API_KEY = Read-Host 'DeepSeek API Key' -MaskInput` 输入。OpenAlex 密钥可通过 `OPENALEX_API_KEY` 提供。也可用下方命令启动 Web，在 Models 页面配置凭据，再选择本仓库目录并输入同样任务。
 
-DSH 的 Skill 使用分阶段工具：`resolve_identity` 和 `check_identity` 负责身份候选与按需补查，`list_representative_candidates` 和 `select_representatives` 负责候选与模型选篇，`search_citing_works` 和 `verify_citing_author` 负责初排、作者选择和核验后的重排。`finish_scholar_retrieval` 保存停止原因，`get_retrieval_summary` 查询状态。
+```powershell
+npm exec --yes --package=@deepseek-ai/dsh@0.2.2-rc.5 -- dsh web --patch ./integrations/dsh.patch.yml
+```
 
-模型在工具参数中给出选篇、补查和停止理由。代码约束可选论文 ID、可查公告、核验次数和出版证据。代表作及候选采用同一次运行标识，决策记录写入 `06_decisions.json`。头衔补查覆盖当前配置的公告范围。初排返回可能因头衔核验进入候选名单的论文，模型可据此选择是否查证。原一键 CLI 和 MCP 基线仍可用。
+默认缓存为 `runs/.cache`，可用 `NLP_RETRIEVAL_CACHE` 为 MCP 指定目录。可选配置见 [完整线索样例](lu_chen.json) 和 [弱线索样例](lu_chen_low_clues.json)。两项数量字段为 `representative_limit` 和 `citation_limit`，均表示上限。若规定每篇必须先筛得足量候选，再加 `min_citation_candidates`，其值不能超过单篇候选上限。要复跑第 3 节，把下方最小联调命令中的任务换成“用 scholar-citation-retrieval Skill 和 lu_chen_low_clues.json 调查任务型对话与图结构建模，最多 3 篇代表作，每篇最多 5 条引用候选。使用分阶段工具，按证据决定是否补查身份与头衔，保留理由和产物路径”。
 
-检索产物保存在 `runs/dsh/<run_id>/result/`。这一版 Skill 的交付是代表作、引用候选和补查日志，供后续全文核查使用。
+## 5. 产物与最小联调
+
+DSH 文件写到 `runs/dsh/<run_id>/result/`。从最终工具返回的路径进入该目录。CLI 直接写到 `--output-dir` 指定的新目录。
+
+| 文件 | 内容与用法 |
+| --- | --- |
+| `input.json` | 本轮实际用的身份线索、数量和筛选配置。 |
+| `01_identity_initial.json`、`01_identity.json` | 初始歧义快照（触发补查时）和当前身份结果。 |
+| `02_work_catalog.json`、`03_attribution.json` | 合并书目、来源诊断和逐篇归属证据；有补充来源时还会生成 `work_attribution_sources.json`。 |
+| `representative_candidates.json` | 归属核验后的短名单、评分和覆盖检查。 |
+| `04_selected_works.json` | 入选代表作 `works`，含 `openalex_id`、题名、元数据及选篇依据。 |
+| `05_citing_candidates.json` | 每篇代表作的 `target_work_id` 及 `candidates`，保留 `citing_work_id`、DOI、`locations`、`version_work_ids`、筛选分、头衔和预算外记录。查找待核验作者看 `authors_needing_review`，重排看 `honor_rank_changes`。 |
+| `pool_<WorkID>.json` | 分阶段入口保存的原始候选池与初排名，供同池重排和回查。 |
+| `06_decisions.json` | 触发依据、模型提交的逐篇选择与理由、补查来源、结果、排名变化和停止理由。 |
+
+### 5.1 跑 1 篇代表作 × 1 条引用候选
+
+```powershell
+npm exec --yes --package=@deepseek-ai/dsh@0.2.2-rc.5 -- dsh headless --patch ./integrations/dsh.patch.yml "用 scholar-citation-retrieval Skill 跑最小交接验证。用 lu_chen.json，重点任务型对话的图结构建模，最多 1 篇代表作、每篇最多 1 条引用候选。使用分阶段 MCP 工具，走到候选队列即可，头衔补查这次可跳过。结束后只报告 run_id、两篇论文的标题和产物路径。"
+```
+
+联调已用真实 DSH 模型验证，运行 `a0ca017ed614476aa2715ac73d13bf47` 选中 *Structured Dialogue Policy with Graph Neural Networks*（`W2882101086`），唯一引用候选是 *AgentGraph: Toward Universal Dialogue Management With Structured Deep Reinforcement Learning*（`W2946824041`，DOI `10.1109/TASLP.2019.2919872`）。AgentGraph 在前面的 3×5 运行也作为代表作被追踪。这里它引用了另一篇更早的论文，因此出现在另一组的候选侧。
+
+若要在没有模型调用的情况下检查检索工具，用以下基线命令。重跑时换一个新输出目录。可以用同一命令将上限设为 8 和 10。
+
+```powershell
+& $env:NLP_MCP_PYTHON -B run_retrieval.py --profiles-repo $env:NLP_PROFILES_REPO --input lu_chen.json --output-dir runs/handoff-cli-1x1 --representative-limit 1 --citation-limit 1
+& $env:NLP_MCP_PYTHON -B -m unittest discover -s tests
+```
+
+### 5.2 交给正文模块验收
+
+1. 从 `04_selected_works.json` 读唯一代表作。检查 `05_citing_candidates.json` 中只有一组且 `returned_count` 为 1，`target_work_id` 的尾部与代表作 `openalex_id` 相同。
+2. 用该组第一项的 `citing_work_id`、DOI 和 `locations` 寻找可读版本，优先尝试开放 PDF，并记下实际版本和来源。候选的 `version_work_ids` 可用于同一论文的版本回查。
+3. 在引用论文的参考文献中确认代表作，再定位正文中的引用标记。按 `target_work_id` 与 `citing_work_id` 保存一条包含来源、页码或小节、原文片段和证据编号的记录。若定位成功，再据原文写一条关于引用作用或评价的结论；缺全文或定位失败时保留具体状态。
+
+交接代码基于已实跑的检索提交 `218da1bedcf27af5a4728e492578db19b6868cd2`。
