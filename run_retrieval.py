@@ -10,13 +10,16 @@ from urllib.error import URLError
 from fetch_citing_works import fetch_candidates
 
 
-def verify_catalog(catalog, orcid_records, dblp_evidence):
+def verify_catalog(catalog, orcid_records, dblp_evidence, reviewed_works=None):
     """Attach independent evidence before allowing any work into ranking."""
+    reviewed_works = reviewed_works or {}
     verified = []
     audit = []
     for work in catalog:
         evidence = list(orcid_records.get(work.doi, []))
         evidence.extend(dblp_evidence(work))
+        if review := reviewed_works.get(work.openalex_id):
+            evidence.append({**review, "provider": "manual_review"})
         if evidence:
             verified.append(work)
         audit.append({
@@ -120,20 +123,23 @@ def run(args):
                      "record_url": f"https://dblp.org/rec/{work.dblp_key}.html"}]
         return []
 
-    verified, audit = verify_catalog(catalog, records, dblp_evidence)
+    reviewed_works = {}
+    if args.reviewed_sources:
+        reviewed_orcid = normalize_orcid(args.reviewed_sources["scholar_orcid"])
+        if reviewed_orcid and reviewed_orcid == normalize_orcid(identity.orcid):
+            reviewed_works = args.reviewed_sources["works"]
+            write_json(args.output_dir / "work_attribution_sources.json", args.reviewed_sources)
+        else:
+            diagnostics.append({"provider": "manual_review", "error": "scholar_orcid_mismatch"})
+    verified, audit = verify_catalog(catalog, records, dblp_evidence, reviewed_works)
     write_json(args.output_dir / "03_attribution.json", {"verified_count": len(verified), "works": audit,
+               "diagnostics": diagnostics,
                "orcid_dois_without_openalex_id": sorted(set(records) - {w.doi for w in catalog if w.openalex_id})})
     eligible = [work for work in verified if work.openalex_id]
-    selected = select_representative_works(eligible, args.input_data["representative_limit"],
-                                          args.input_data["hints"].get("research_topics", []))
-    write_json(args.output_dir / "04_selected_works.json", {"works": selected, "eligible_count": len(eligible)})
-    if not selected:
-        return "no_verified_works_with_openalex_id"
 
-    results = []
-    for work in selected:
+    def query_citations(work):
         try:
-            results.append(fetch_candidates(
+            return fetch_candidates(
                 work.openalex_id, args.input_data["citation_limit"],
                 target_metadata={"title": work.title, "abstract": work.abstract,
                                  "author_id": identity.openalex_id or identity.orcid},
@@ -142,13 +148,49 @@ def run(args):
                 to_year=args.screening.get("to_year"),
                 work_types=args.screening.get("work_types", ()),
                 honors=args.honors,
-            ))
+            )
         except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
-            results.append({"target_work_id": f"https://openalex.org/{work.openalex_id}",
-                            "status": "query_failed", "error": type(error).__name__,
-                            "http_status": getattr(error, "code", None)})
+            return {"target_work_id": f"https://openalex.org/{work.openalex_id}",
+                    "status": "query_failed", "error": type(error).__name__,
+                    "http_status": getattr(error, "code", None)}
+
+    representative_limit = args.input_data["representative_limit"]
+    minimum = args.input_data["min_citation_candidates"]
+    prechecked = {}
+    coverage = []
+    available = eligible
+    if minimum:
+        available = []
+        for work in eligible:
+            result = query_citations(work)
+            prechecked[work.work_id] = result
+            count = result.get("returned_count")
+            meets_minimum = count is not None and count >= minimum
+            coverage.append({
+                "work_id": work.work_id, "openalex_id": work.openalex_id, "title": work.title,
+                "returned_count": count,
+                "status": ("query_failed" if count is None else
+                           "eligible" if meets_minimum else "below_candidate_minimum"),
+            })
+            if meets_minimum:
+                available.append(work)
+
+    selected = select_representative_works(available, representative_limit,
+                                          args.input_data["hints"].get("research_topics", []))
+    write_json(args.output_dir / "04_selected_works.json", {
+        "works": selected, "eligible_count": len(eligible), "requested_limit": representative_limit,
+        "eligible_after_candidate_minimum": len(available), "candidate_coverage": coverage,
+    })
+    if not selected:
+        return "no_works_meet_candidate_minimum" if minimum and eligible else "no_verified_works_with_openalex_id"
+
+    results = [prechecked[work.work_id] if minimum else query_citations(work) for work in selected]
     write_json(args.output_dir / "05_citing_candidates.json", results)
-    return "partial" if any(result.get("status") == "query_failed" for result in results) else "complete"
+    if (minimum and len(selected) < representative_limit) or any(
+        result.get("status") == "query_failed" for result in results
+    ):
+        return "partial"
+    return "complete"
 
 
 def main():
@@ -157,12 +199,24 @@ def main():
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--cache-dir", type=Path, default=Path("runs/.cache"))
+    parser.add_argument("--representative-limit", type=int, help="maximum representative works")
+    parser.add_argument("--citation-limit", type=int, help="maximum citing candidates per representative")
+    parser.add_argument("--min-citation-candidates", type=int,
+                        help="require at least this many unique candidates when selecting representative works")
     args = parser.parse_args()
     args.input_data = json.loads(args.input.read_text(encoding="utf-8"))
     for key in ("representative_limit", "citation_limit"):
-        value = args.input_data.get(key)
+        override = getattr(args, key)
+        value = args.input_data.get(key) if override is None else override
         if type(value) is not int or not 1 <= value <= 100:
             parser.error(f"{key} must be an integer from 1 to 100")
+        args.input_data[key] = value
+    minimum = args.min_citation_candidates
+    if minimum is None:
+        minimum = args.input_data.get("min_citation_candidates", 0)
+    if type(minimum) is not int or not 0 <= minimum <= args.input_data["citation_limit"]:
+        parser.error("min_citation_candidates must be between 0 and citation_limit")
+    args.input_data["min_citation_candidates"] = minimum
     args.screening = dict(args.input_data.get("citation_screening", {}))
     args.screening.setdefault("pool_limit", max(40, args.input_data["citation_limit"]))
     pool_limit = args.screening["pool_limit"]
@@ -182,6 +236,10 @@ def main():
     honors_path = args.screening.get("honors_file")
     args.honors = json.loads((args.input.parent / honors_path).read_text(encoding="utf-8")) if honors_path else []
     args.input_data["citation_screening"] = args.screening
+    reviewed_file = args.input_data.get("reviewed_work_sources_file")
+    args.reviewed_sources = (
+        json.loads((args.input.parent / reviewed_file).read_text(encoding="utf-8")) if reviewed_file else {}
+    )
     if args.output_dir.exists():
         parser.error("--output-dir must be a new directory so earlier run records stay intact")
     status = run(args)

@@ -1,0 +1,23 @@
+{
+  "scholar_orcid": "0000-0001-8687-4806",
+  "identity_url": "https://www.cs.sjtu.edu.cn/en/jiaoshiml/chenlu.html",
+  "works": {
+    "W2882101086": {
+      "url": "https://aclanthology.org/C18-1107.pdf",
+      "basis": "COLING author block identifies Lu Chen with Shanghai Jiao Tong University; the paper also appears in DBLP person bibliography 69/157-2.",
+      "additional_url": "https://dblp.org/pid/69/157-2.html"
+    },
+    "W3170698273": {
+      "url": "https://aclanthology.org/2021.naacl-main.441.pdf",
+      "basis": "NAACL author block associates Lu Chen with Shanghai Jiao Tong University and the same corresponding-author email as the faculty page."
+    },
+    "W3121976951": {
+      "url": "https://aclanthology.org/2021.emnlp-main.343.pdf",
+      "basis": "EMNLP author block lists Lu Chen as a corresponding author in X-LANCE at Shanghai Jiao Tong University."
+    },
+    "W4414880305": {
+      "url": "https://arxiv.org/html/2507.17448v1",
+      "basis": "The preprint identifies Lu Chen as a corresponding author in X-LANCE and the School of Computer Science, with the same email as the faculty page."
+    }
+  }
+}

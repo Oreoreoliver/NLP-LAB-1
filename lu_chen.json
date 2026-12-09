@@ -12,6 +12,7 @@
     "openalex_id": "A5100605093",
     "orcid": "0000-0001-8687-4806"
   },
+  "reviewed_work_sources_file": "lu_chen_work_sources.json",
   "representative_limit": 3,
   "citation_limit": 5,
   "citation_screening": {
