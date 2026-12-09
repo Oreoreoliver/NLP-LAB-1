@@ -21,6 +21,8 @@ python run_retrieval.py --profiles-repo ../Scholars-Profiles --input lu_chen.jso
 
 `lu_chen.json` 中的身份线索来自[交大教师主页](https://www.cs.sjtu.edu.cn/en/jiaoshiml/chenlu.html)、[DBLP](https://dblp.org/pid/69/157-2.html)、[ORCID](https://orcid.org/0000-0001-8687-4806) 和 [OpenAlex](https://openalex.org/authors/A5100605093)。本地案例中 DBLP 接口返回验证页，公开 ORCID 提供了 6 条独立作品证据。港口调度论文（DOI `10.1016/j.ejor.2006.06.033`）保留为待核验。*AgentGraph* 进入代表作并完成后续引用查询。
 
+代表作打分采用主题相关性 50%、被引情况 30%、元数据完整性 15%、通讯作者标记 5%，并结合发表年份分段和主题覆盖选取。
+
 ## 运行记录
 
 | 文件 | 内容 |

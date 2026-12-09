@@ -61,7 +61,8 @@ def run(args):
     from scholar_profile_v2.providers.openalex import OpenAlexProvider
     from scholar_profile_v2.store import StateStore
     from scholar_profile_v2.utils import normalize_doi, normalize_orcid, write_json
-    from scholar_profile_v2.works import WorkCatalogBuilder, merge_catalog, select_representative_works
+    from scholar_profile_v2.works import WorkCatalogBuilder, merge_catalog
+    from representative_selection import select_representative_works
 
     args.output_dir.mkdir(parents=True, exist_ok=False)
     config = PipelineConfig.from_env(args.output_dir.resolve(), args.cache_dir.resolve())
