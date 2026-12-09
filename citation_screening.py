@@ -116,7 +116,7 @@ def fulltext_score(locations):
     return 0.0
 
 
-def rank_candidates(candidates, target, honors, limit, target_author=None):
+def rank_candidates(candidates, target, honors, limit, target_author=None, *, honor_weight=HONOR_WEIGHT):
     groups, merges = group_versions(candidates)
     target_title = terms(target.get("title"))
     target_abstract = terms(target.get("abstract")) - target_title
@@ -147,13 +147,14 @@ def rank_candidates(candidates, target, honors, limit, target_author=None):
         matches = honor_matches(canonical["authors"], honors, canonical["publication_year"], target_author)
         # Honors awarded later are recorded but do not affect the historical priority.
         known_at_publication = any(m["timing"] == "before_publication" for m in matches)
-        score = 0.70 * relevance + 0.15 * availability + HONOR_WEIGHT * known_at_publication
+        score = 0.70 * relevance + 0.15 * availability + honor_weight * known_at_publication
         reasons = {
             "relevance": round(relevance, 6),
             "matched_title_terms": sorted(target_title & matched),
             "matched_abstract_terms": sorted(target_abstract & matched),
             "open_fulltext_hint": availability,
             "honor_before_publication": known_at_publication,
+            "citation_context_status": "requires_full_text",
             "priority_score": round(score, 6),
         }
         ranked.append({**canonical, "locations": locations, "version_work_ids": [

@@ -50,6 +50,8 @@ def run_summary(run_id):
             "work_id": row["target_work_id"],
             "status": row.get("status", "retrieved"),
             "candidates": row.get("returned_count", 0),
+            "important_scholar_citations": len(row.get("important_scholar_citations", [])),
+            "fulltext_handoff": len(row.get("fulltext_handoff", [])) if "fulltext_handoff" in row else None,
         } for row in queues],
         "decisions": [{
             "stage": row["stage"], "action": row["action"], "outcome": row["outcome"],
@@ -275,6 +277,28 @@ async def verify_citing_author(run_id: str, target_work_id: str, author_id: str,
     """Check one returned author and official-source option, then rerank using verified evidence."""
     return await asyncio.to_thread(run_stage, run_id, "verify_honor", target_work_id,
                                    author_id, source_id, decision_reason(reason))
+
+
+@MCP.tool()
+async def list_citing_authors(run_id: str, target_work_id: str,
+                             offset: Annotated[int, Field(ge=0)] = 0) -> dict:
+    """List unverified authors from the entire retrieved pool, including papers outside the reading queue."""
+    return await asyncio.to_thread(run_stage, run_id, "list_citing_authors", target_work_id, offset)
+
+
+@MCP.tool()
+async def verify_discovered_honor(
+    run_id: str, target_work_id: str, author_id: str, source_url: str,
+    honor: Literal["ACM Fellow", "IEEE Fellow", "AAAI Fellow", "ACL Fellow",
+                   "Turing Award", "ACM Prize in Computing", "IEEE Medal of Honor"],
+    award_year: Annotated[int, Field(ge=1900, le=2100)],
+    search_query: str, reason: str,
+) -> dict:
+    """Check a URL returned by web search against the author's publication institution and award evidence."""
+    return await asyncio.to_thread(
+        run_stage, run_id, "verify_discovered_honor", target_work_id, author_id,
+        source_url, honor, award_year, decision_reason(search_query), decision_reason(reason),
+    )
 
 
 @MCP.tool()

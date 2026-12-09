@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from fetch_citing_works import rank_candidate_pool
 from staged_retrieval import StagedRun, possible_honor_entries
 
 
@@ -92,6 +94,62 @@ class StagedRetrievalTests(unittest.TestCase):
         ])
         self.assertEqual(possible_honor_entries(queue, ["W2"], 2023), [])
         self.assertEqual(queue["outside_budget"][0]["screening"]["priority_score"], .20)
+
+
+    def test_discovers_honor_for_work_outside_fulltext_queue_without_promoting_it(self):
+        target = "https://openalex.org/W10"
+        author = {"id": "https://openalex.org/A2", "name": "Jane Author",
+                  "institutions": [{"id": "https://openalex.org/I20"}]}
+
+        def work(key, title, authors=()):
+            return {"citing_work_id": key, "title": title, "authors": authors, "abstract": "",
+                    "publication_year": 2024, "cited_by_count": 0, "locations": [], "doi": None,
+                    "type": "article", "venue": None}
+
+        records = [work("W11", "Graph Dialogue Policy"), work("W12", "Scheduling Systems", [author])]
+        metadata = {"title": "Graph Dialogue Policy"}
+        ranking = rank_candidate_pool(records, metadata, [], 1, honor_weight=0)
+        self.state.update(separate_impact_evidence=True, honor_sources=[])
+        self.run.transition(self.state, "citation_review")
+        write_json(self.run.result / "pool_W10.json", {"records": records, "target_metadata": metadata})
+        write_json(self.run.result / "05_citing_candidates.json", [{
+            "target_work_id": target, "target_title": metadata["title"], "requested_limit": 1, **ranking,
+        }])
+        authors = self.run.list_citing_authors(target, 0)["authors"]
+        self.assertEqual(authors[0]["citing_works"][0]["rank"], 2)
+
+        url = "https://cs.university.edu/news/award"
+        http = SimpleNamespace(
+            get_json=lambda *_args, **_kwargs: {"homepage_url": "https://www.university.edu"},
+            get=lambda *_args, **_kwargs: SimpleNamespace(
+                url=url, text="<h1>Department News</h1><h2>Jane Author named a 2022 ACM Fellow</h2>",
+            ),
+        )
+        ctx = SimpleNamespace(http=http, http_error=RuntimeError, openalex=SimpleNamespace(
+            BASE_URL="https://api.openalex.org", _params=lambda params: params,
+        ))
+        with patch("staged_retrieval.open_context", return_value=ctx):
+            rejected = self.run.verify_discovered_honor(
+                target, "a2", "https://university.edu.example/news/award",
+                "ACM Fellow", 2022, "Jane Author ACM Fellow", "source is outside the university",
+            )
+            verified = self.run.verify_discovered_honor(
+                target, "a2", url, "ACM Fellow", 2022,
+                "Jane Author ACM Fellow", "an author of a real retrieved citing work",
+            )
+        self.assertEqual(rejected["outcome"], "no_verified_match")
+        self.assertEqual(verified["outcome"], "verified")
+        row = json.loads((self.run.result / "05_citing_candidates.json").read_text())[0]
+        self.assertEqual(row["candidates"][0]["citing_work_id"], "W11")
+        self.assertEqual(row["important_scholar_citations"][0]["citing_work_id"], "W12")
+        self.assertEqual(row["honor_rank_changes"], [])
+        self.assertEqual(row["fulltext_handoff"], [
+            {"citing_work_id": "W11", "fulltext_priority": True, "important_scholar_citation": False},
+            {"citing_work_id": "W12", "fulltext_priority": False, "important_scholar_citation": True},
+        ])
+        self.assertEqual(row["important_scholar_citations"][0]["honors"][0]["timing"], "before_publication")
+        self.assertEqual(row["important_scholar_citations"][0]["screening"]["citation_context_status"],
+                         "requires_full_text")
 
     def test_finishing_ambiguous_identity_records_stopping_decision(self):
         self.run.transition(self.state, "identity_review")

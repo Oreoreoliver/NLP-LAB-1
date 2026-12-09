@@ -6,7 +6,7 @@
 
 - **智能体运行时**使用 DSH `0.2.2-rc.5`。项目 [Skill](.dsh/skills/scholar-citation-retrieval/SKILL.md) 指示模型如何读工具返回、选下一步，并提交理由。
 - **工具与状态**由 [MCP 适配层](integrations/dsh_mcp.py) 和 [分阶段检索](staged_retrieval.py) 实现。[DSH 补丁](integrations/dsh.patch.yml) 通过 stdio 启动 Python MCP 服务。工具沿同一个 `run_id` 传递状态，检查阶段、候选 ID 和核验预算，把结果保存为 JSON。
-- **数据与规则**复用 Scholars-Profiles 的身份消歧、书目和缓存能力。项目补充逐篇归属核验、代表作打分、OpenAlex 反向引用检索、版本合并与头衔核验。其中 DBLP、ORCID、OpenAlex 和 Crossref 提供书目与身份线索，头衔以配置允许的官方公告为证据。
+- **数据与规则**复用 Scholars-Profiles 的身份消歧、书目和缓存能力。项目补充逐篇归属核验、代表作打分、OpenAlex 反向引用检索、版本合并与头衔核验。其中 DBLP、ORCID、OpenAlex 和 Crossref 提供书目与身份线索，引用作者的荣誉来源由模型在检索之后现场发现，程序再核对原页面。
 - **基线入口** [run_retrieval.py](run_retrieval.py) 可脱离模型运行，按确定性规则完成检索，适合隔离排查数据和工具。后续集成可以直接消费输出 JSON。
 
 ```mermaid
@@ -21,12 +21,12 @@ flowchart TD
     F --> G["模型选篇并给出逐篇理由 → select_representatives"]
     G -->|有入选论文| H["search_citing_works · 查询、合并版本、初排"]
     G -->|无可选论文| K
-    H --> I{"模型判断是否值得查引用作者的获奖公告"}
-    I -->|核验| J["verify_citing_author · 查官方证据，证实则重排原候选池"]
+    H --> I{"列出全池作者，模型判断哪些值得查"}
+    I -->|核验| J["web_search → verify_discovered_honor · 发现并查证官方来源"]
     J --> I
     I -->|收尾| K
     K --> L["保存产物与决策记录，按 run_id 查询"]
-    L -->|候选队列可用| M["交接正文核查 · 定位引用及其作用或评价"]
+    L -->|任一路线索可用| M["交接第三块 · 全文优先论文与重要学者引用，合并去重后定位原文"]
 ```
 
 ## 2. 工具、实现与判分
@@ -39,8 +39,10 @@ DSH 展示的工具名带 `mcp__nlp_lab__` 前缀。下表用注册时的短名�
 | `check_identity` | `homepage_publications` 从公开主页取实验室线索，沿 Crossref 出版记录、ORCID、OpenAlex 核对；`candidate_orcid` 另外用模型指定候选的 ORCID 约束这条证据链 | 姓名、学校与实验室需落在同一作者署名，至少两个不同 DOI 支持唯一 ORCID，才能用其回查 OpenAlex。模型选择策略和理由，每次运行最多三次补查，同一策略与候选组合只能尝试一次。证据不足时继续保留待核验状态。 |
 | `list_representative_candidates` | 合并论文目录，逐篇检查已确认的 DBLP 作者书目、作者公开 ORCID 作品 DOI，或输入配置中的人工核验记录 | 只有归属核验通过且有 OpenAlex Work ID 的论文能参与。已知 DOI 可补查 Work ID。可要求每篇达到最低候选量，按版本合并后的候选数量判定。工具返回排序后的短名单、分项、摘要摘录及年份，短名单最多 `max(12, representative_limit)` 篇。 |
 | `select_representatives` | 接收模型选定的 Work ID 及逐篇理由，保存代表作 | 校验 ID 来自本轮短名单、无重复且不超上限。模型可依据调查重点、主题和时期选择低于排在前面的论文。固定分数和用户调查重点分别提供给模型。 |
-| `search_citing_works` | 用 OpenAlex `referenced_works:<代表作 Work ID>` 找后续引用，按年份和文献类型筛选，合并版本，保存原始候选池和初排 | 池较大时约三分之一容量留给近期论文，其余来自高被引记录。返回前 K 条、预算外记录和可补查的作者及公告。对于候选作者，`possible_entries_if_confirmed` 给出证实头衔时可能进入前 K 的论文。 |
-| `verify_citing_author` | 模型选一篇代表作、一个候选作者和一条已返回的公告。工具核对公告标题姓名、奖项、年份和论文署名机构，排除可辨别的同名歧义 | 已核验头衔关联到作者 ORCID 或 OpenAlex ID。配置限制不同公告页数量，同一页可核验不同作者，调用预算为页数的两倍。证实后对同一个候选池重排，保存变化。`no_verified_match` 表示查过的公告未提供可采信的证据。 |
+| `search_citing_works` | 用 OpenAlex `referenced_works:<代表作 Work ID>` 找后续引用，按年份和文献类型筛选，合并版本，保存原始候选池和初排 | 池较大时约三分之一容量留给近期论文，其余来自高被引记录。返回全文优先前 K 条和预算外记录，整个已检索池均可继续核验作者。 |
+| `list_citing_authors` | 按页列出全池尚待核验的作者、署名机构、引用论文、名次与相关性，包含全文优先队列外的论文 | 模型根据主题、关联论文数和身份线索选择查证对象。 |
+| DSH `web_search` + `verify_discovered_honor` | 模型用实际作者姓名和机构搜索，从搜索结果选择网页，提交查询词、URL、头衔、年份和理由。工具打开网页复核 | 接受与论文署名机构对应的官网，或可通过 ORCID 对上的颁奖学会网页。核实后记录重要学者引用及头衔时间，不改变全文优先分。每次运行的动态查证调用预算为 `honor_page_limit × 2`，在默认示例中为 4 次。 |
+| `verify_citing_author` | 兼容显式配置的已有官方来源 | 仍可用于查一条已配置的来源。样例默认通过搜索发现来源。 |
 | `finish_scholar_retrieval` | 保存模型的停止理由和交接路径 | 允许带着待核验或缺失结果收尾，交接以实际阶段和文件为准。`complete` 表示本轮检索收尾。 |
 | `get_retrieval_summary` | 按 `run_id` 读既有状态、计数和文件路径 | 只读取产物，不重新检索。 |
 | `run_scholar_retrieval` | 一次调用执行 CLI 基线，按确定性规则串起已有步骤 | 可用于工具与数据层排查。基线按年份分段和主题覆盖补充代表作选择，分阶段入口才会为选篇逐篇记录模型理由。 |
@@ -49,11 +51,13 @@ DSH 展示的工具名带 `mcp__nlp_lab__` 前缀。下表用注册时的短名�
 
 **代表作分。** `0.50 × 主题相关性 + 0.30 × 被引强度 + 0.15 × 元数据完整性 + 0.05 × 通讯作者标记`。主题分看论文词项覆盖研究线索及已核验书目的主题词。被引强度为 `ln(1 + 本文被引数) / ln(1 + 最高被引数)`，全为零时得 0。元数据项依次检查摘要 .45、关键词 .25、DOI 或 OpenAlex ID .15、开放链接 .15。通讯作者项取该论文是否有任意作者被标为通讯作者。详见 [代表作打分](representative_selection.py)。
 
-**引用候选分。** `0.70 × 标题与摘要相关性 + 0.15 × 开放全文线索 + 0.15 × 发表前已核验头衔`。相关性按代表作词项覆盖算，词在候选池越少见权重越高，代表作标题词权重加倍，命中候选标题计全分、只命中摘要计 .65。开放 PDF、开放落地页、无开放线索分别计 1、.5、0。荣誉年份须早于候选发表年份才加分，同年或更晚只记录。平分时按候选自身被引次数降序，再按 Work ID。版本合并优先用相同 ID 或 DOI，跨 ID 的预印本和发表版还需规范化标题相同、第一作者稳定 ID 一致且年份相距至多两年，主记录保留发表版和其他版本链接。详见 [引用候选筛选](citation_screening.py)。
+**全文优先分。** 分阶段运行按 `0.70 × 标题与摘要相关性 + 0.15 × 开放全文线索` 排序，满分为 0.85。相关性采用代表作词项覆盖，候选池里稀有词权重较高，代表作标题词加倍；匹配候选标题计全分，只匹配摘要计 .65。开放 PDF、开放落地页、无开放线索分别计 1、.5、0。平分时按候选自身被引次数降序，再按 Work ID。相同 ID 或 DOI 的版本归并，跨 ID 的预印本和发表版需满足标题、第一作者稳定 ID 和年份条件。CLI 基线保留原有的头衔加分规则。详见 [引用候选筛选](citation_screening.py)。
+
+**重要学者引用。** 查证范围是每篇代表作的整个已检索池，与全文前 K 名及候选能否升名无关。模型按实际作者搜索，程序用署名机构官网和姓名核对，也接受颁奖学会官网提供的匹配 ORCID。当前动态工具支持 ACM、IEEE、AAAI、ACL Fellow 及部分明确列出的学术奖。头衔年份相对论文发表年份分别记录为更早、同年、更晚或未知，以便正文调查区分。核验失败时保留待核验。两类论文由 `fulltext_handoff` 按 Work ID 合并并标明入选原因。重要学者身份、题名相关性和可读性都只能用来安排取证。正面评价、采用与扩展需要定位引用原文。
 
 ## 3. 真实运行中的模型决策
 
-以下来自 DSH 实跑 `780d287f7e0d4636b7e217ddf1cacdc5`。用户任务是用 `lu_chen_low_clues.json` 调查上海交大 Lu Chen，重点为**任务型对话与图结构建模**，取 3 篇代表作，各取 5 条候选。工具输入和返回经过节选，模型原话来自模型实际提交的 `reason` 字段。结果为 3 篇代表作、15 条引用候选、6 条持久化决策记录。
+第 3.1–3.3 节来自早期 DSH 实跑 `780d287f7e0d4636b7e217ddf1cacdc5`。用户任务是用 `lu_chen_low_clues.json` 调查上海交大 Lu Chen，重点为**任务型对话与图结构建模**，取 3 篇代表作，各取 5 条候选。工具输入和返回经过节选，模型原话来自模型实际提交的 `reason` 字段。结果为 3 篇代表作、15 条引用候选、6 条持久化决策记录。
 
 ### 3.1 确认目标学者：从同分候选转向论文署名
 
@@ -87,11 +91,11 @@ DSH 展示的工具名带 `mcp__nlp_lab__` 前缀。下表用注册时的短名�
 
 ShadowGNN 的固定分排第六。模型提交的是第一、第二和第六名，并逐篇写明用途，体现了本次调查重点对最终选篇的影响。
 
-### 3.3 核验引用作者的头衔：公告是什么，为什么要查？
+### 3.3 旧版实跑记录：用预置公告核验引用作者
 
 这里的“公告”是学校或学术机构公开发布的获奖消息。本次的 `announcement-1` 是 [honor_announcements.json](honor_announcements.json) 中第一条来源的工具编号，对应 Harvard SEAS 在官网发布的 2014 年 ACM Fellow 新闻。它只在**已经找到引用论文之后**使用。问题是“这篇引用论文的作者是否拿过这个头衔，能否把它计入候选排序？” 第 3.1 节确认目标学者 Lu Chen 用的是主页与论文署名。
 
-程序先看引用论文里的作者及署名机构，再用公告标题核对获奖者姓名、头衔和年份。程序当前按**同名、署名机构相符、待核验作者中无同机构同名冲突**这套规则采信；公告本身未提供作者 ORCID。头衔证实且获授年份早于论文发表年份，候选论文的优先分加 0.15。
+程序先看引用论文里的作者及署名机构，再用公告标题核对获奖者姓名、头衔和年份。该次运行按**同名、署名机构相符、待核验作者中无同机构同名冲突**这套规则采信；公告本身未提供作者 ORCID。头衔证实且获授年份早于论文发表年份，候选论文的优先分加 0.15。
 
 1. **工具返回。** 对 AgentGraph，`search_citing_works` 把 Michael Mitzenmacher（`a5062318856`）列为待核验候选。其关联论文的最高文本相关性约 0.056，这个数衡量题名和摘要的相似程度。工具给出 Harvard 的两条获奖公告，预估证实后两篇论文可能从第 18、26 位进入第 2、3 位。
 2. **模型回复。** 模型提交的关键参数为 `{"target_work_id":"https://openalex.org/W2946824041","author_id":"a5062318856","source_id":"announcement-1"}`，同时在 `reason` 中写道“对最终至多 5 条名单影响最大；但其 max_relevance 仅 0.056，很可能是同名/机构误配，先用公告-1 核实身份再决定是否采信。”
@@ -99,6 +103,17 @@ ShadowGNN 的固定分排第六。模型提交的是第一、第二和第六名�
 4. **模型继续检查并收尾。** 对 ShadowGNN，模型先后用两条公告核查 Naomi Saphra，两次均返回 `no_verified_match`，排名无变化。模型随后调用 `finish_scholar_retrieval`，理由节选为“且剩余可核验作者(Shahout/Lao/Yu)的 possible_entries_if_confirmed 均为空”。工具结束本轮。全文模块仍需定位原文，才能判断两篇新入选论文如何使用或评价代表作。
 
 原运行的 `01_identity_initial.json`、`representative_candidates.json`、`04_selected_works.json` 和 `06_decisions.json` 对应上述三个决策环节。本机 DSH 日志保留工具返回和模型调用参数，运行目录为 `runs/dsh/780d287f7e0d4636b7e217ddf1cacdc5/result/`。README 可以独立阅读，运行目录由工具生成。重新运行的数据、名次和模型选择会随来源及模型响应变化。
+
+### 3.4 动态查证实跑：没有预置公告，核验队列外作者
+
+DSH 运行 `0742024a07bd4e6c888c76068caf4890` 只选 AgentGraph 为代表作，引用池为 40 篇，全文优先上限为 1。输入省略了预置公告和头衔配置。模型从全池返回的实际作者中选人，用 `web_search` 查找官网，再提交发现的 URL 给 `verify_discovered_honor`。
+
+| 模型实际搜索 | 工具核验后的记录 |
+| --- | --- |
+| `Michael Mitzenmacher Harvard ACM Fellow 2014` | 确认为 2014 年 ACM Fellow。两篇引用论文 `W4404313088` 和 `W4412572711` 分别排第 18、26 位，荣誉早于两篇论文发表。[Harvard SEAS 官方新闻](https://seas.harvard.edu/news/michael-mitzenmacher-and-stuart-shieber-named-2014-acm-fellows) |
+| `Maarten de Rijke University of Amsterdam ACM Fellow 2024` | 教师荣誉页的首次查询未获证实。阿姆斯特丹大学实验室新闻明确写出 2024 年，核验成功。论文 `W3047710101`（第 11 位）记录为发表后获得，`W4405945620`（第 30 位）记录为同年。[IRLab 官方新闻](https://irlab.science.uva.nl/2025/02/04/maarten-de-rijke-selected-as-acm-fellow-2024/) |
+
+`candidates` 仍只有原来的 `W7131796026`。上述 4 篇队列外论文进入 `important_scholar_citations`，合并到 `fulltext_handoff` 后共有 5 条可交接线索。头衔核验前后的相关性和名次一致。两路的论文都还需要定位正文引用。
 
 ## 4. 启动方式
 
@@ -119,7 +134,7 @@ DSH headless 从进程环境读 `DEEPSEEK_API_KEY`。若当前终端尚未配置
 npm exec --yes --package=@deepseek-ai/dsh@0.2.2-rc.5 -- dsh web --patch ./integrations/dsh.patch.yml
 ```
 
-默认缓存为 `runs/.cache`，可用 `NLP_RETRIEVAL_CACHE` 为 MCP 指定目录。可选配置见 [完整线索样例](lu_chen.json) 和 [弱线索样例](lu_chen_low_clues.json)。两项数量字段为 `representative_limit` 和 `citation_limit`，均表示上限。若规定每篇必须先筛得足量候选，再加 `min_citation_candidates`，其值不能超过单篇候选上限。要复跑第 3 节，把下方最小联调命令中的任务换成“用 scholar-citation-retrieval Skill 和 lu_chen_low_clues.json 调查任务型对话与图结构建模，最多 3 篇代表作，每篇最多 5 条引用候选。使用分阶段工具，按证据决定是否补查身份与头衔，保留理由和产物路径”。
+默认缓存为 `runs/.cache`，可用 `NLP_RETRIEVAL_CACHE` 为 MCP 指定目录。可选配置见 [完整线索样例](lu_chen.json) 和 [弱线索样例](lu_chen_low_clues.json)。两项数量字段为 `representative_limit` 和 `citation_limit`，均表示上限。若规定每篇必须先筛得足量候选，再加 `min_citation_candidates`，其值不能超过单篇候选上限。要用当前工具复跑此前的调查主题，把下方最小联调命令中的任务换成“用 scholar-citation-retrieval Skill 和 lu_chen_low_clues.json 调查任务型对话与图结构建模，最多 3 篇代表作，每篇最多 5 条引用候选。使用分阶段工具，按证据决定是否补查身份与头衔，保留理由和产物路径”。
 
 ## 5. 产物与最小联调
 
@@ -132,7 +147,7 @@ DSH 文件写到 `runs/dsh/<run_id>/result/`。从最终工具返回的路径进
 | `02_work_catalog.json`、`03_attribution.json` | 合并书目、来源诊断和逐篇归属证据；有补充来源时还会生成 `work_attribution_sources.json`。 |
 | `representative_candidates.json` | 归属核验后的短名单、评分和覆盖检查。 |
 | `04_selected_works.json` | 入选代表作 `works`，含 `openalex_id`、题名、元数据及选篇依据。 |
-| `05_citing_candidates.json` | 每篇代表作的 `target_work_id` 及 `candidates`，保留 `citing_work_id`、DOI、`locations`、`version_work_ids`、筛选分、头衔和预算外记录。查找待核验作者看 `authors_needing_review`，重排看 `honor_rank_changes`。 |
+| `05_citing_candidates.json` | 每篇代表作的 `target_work_id` 及 `candidates`，保留 `citing_work_id`、DOI、`locations`、`version_work_ids`、筛选分、头衔和预算外记录。查找待核验作者看 `authors_needing_review`。`important_scholar_citations` 保留全池中已核验的重要学者引用，`fulltext_handoff` 给出两路去重后的 Work ID 和入选标记，`screening.citation_context_status` 标记仍需正文核查。 |
 | `pool_<WorkID>.json` | 分阶段入口保存的原始候选池与初排名，供同池重排和回查。 |
 | `06_decisions.json` | 触发依据、模型提交的逐篇选择与理由、补查来源、结果、排名变化和停止理由。 |
 
@@ -155,6 +170,4 @@ npm exec --yes --package=@deepseek-ai/dsh@0.2.2-rc.5 -- dsh headless --patch ./i
 
 1. 从 `04_selected_works.json` 读唯一代表作。检查 `05_citing_candidates.json` 中只有一组且 `returned_count` 为 1，`target_work_id` 的尾部与代表作 `openalex_id` 相同。
 2. 用该组第一项的 `citing_work_id`、DOI 和 `locations` 寻找可读版本，优先尝试开放 PDF，并记下实际版本和来源。候选的 `version_work_ids` 可用于同一论文的版本回查。
-3. 在引用论文的参考文献中确认代表作，再定位正文中的引用标记。按 `target_work_id` 与 `citing_work_id` 保存一条包含来源、页码或小节、原文片段和证据编号的记录。若定位成功，再据原文写一条关于引用作用或评价的结论；缺全文或定位失败时保留具体状态。
-
-交接代码基于已实跑的检索提交 `218da1bedcf27af5a4728e492578db19b6868cd2`。
+3. 正式交接时以每个代表作分组下的 `fulltext_handoff` 为入口，按两个 Work ID 关联 `candidates` 与 `important_scholar_citations` 中的记录。在引用论文的参考文献中确认代表作，再定位正文中的引用标记。按 `target_work_id` 与 `citing_work_id` 保存一条包含来源、页码或小节、原文片段和证据编号的记录。若定位成功，再据原文写一条关于引用作用或评价的结论；缺全文或定位失败时保留具体状态。
