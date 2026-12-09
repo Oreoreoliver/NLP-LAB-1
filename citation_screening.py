@@ -1,0 +1,181 @@
+"""Rank citations and audit the metadata used for screening."""
+
+from collections import Counter
+import math
+import re
+import unicodedata
+
+
+STOP_WORDS = set("""
+a an and are as at be been by can for from has have in into is it its of on or that the
+their these this those to using use was we were which with also approach based paper
+model models method methods proposed result results different study studies new
+""".split())
+
+
+def terms(text):
+    return set(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text or "").casefold())) - STOP_WORDS
+
+
+def identifier(value):
+    return (value or "").strip().casefold().rstrip("/").rsplit("/", 1)[-1]
+
+
+def doi_key(value):
+    return re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", (value or "").strip().lower())
+
+
+def title_key(work):
+    title = unicodedata.normalize("NFKC", work["title"] or "").casefold()
+    return " ".join(re.findall(r"[^\W_]+", title))
+
+
+def is_preprint(work):
+    return (
+        work.get("type") == "preprint"
+        or doi_key(work["doi"]).startswith("10.48550/arxiv.")
+        or any(location.get("version") == "submittedVersion"
+               for location in work["locations"])
+        and not any(location.get("version") == "publishedVersion"
+                    for location in work["locations"])
+    )
+
+
+def first_author(work):
+    authors = work["authors"]
+    if not authors:
+        return None
+    author = authors[0]
+    return identifier(author.get("orcid") or author.get("id")) or None
+
+
+def duplicate_reason(left, right):
+    if left["citing_work_id"] == right["citing_work_id"]:
+        return "same_openalex_id"
+    if doi_key(left["doi"]) and doi_key(left["doi"]) == doi_key(right["doi"]):
+        return "same_doi"
+    left_year, right_year = left["publication_year"], right["publication_year"]
+    if (
+        is_preprint(left) != is_preprint(right)
+        and title_key(left) and title_key(left) == title_key(right)
+        and first_author(left) and first_author(left) == first_author(right)
+        and left_year and right_year and abs(left_year - right_year) <= 2
+    ):
+        return "preprint_and_publication_match"
+    return None
+
+
+def group_versions(candidates):
+    groups = []
+    merges = []
+    # Start with published records so their IDs and bibliographic fields are retained.
+    for work in sorted(candidates, key=is_preprint):
+        for group in groups:
+            reason = duplicate_reason(group[0], work)
+            if reason:
+                group.append(work)
+                merges.append({"retained_work_id": group[0]["citing_work_id"],
+                               "merged_work_id": work["citing_work_id"], "reason": reason})
+                break
+        else:
+            groups.append([work])
+    return groups, merges
+
+
+def honor_matches(authors, records, publication_year, target_author):
+    matches = []
+    for author in authors:
+        author_id, orcid = identifier(author.get("id")), identifier(author.get("orcid"))
+        if target_author and target_author in (author_id, orcid):
+            continue
+        for record in records:
+            record_orcid = identifier(record.get("orcid"))
+            record_id = identifier(record.get("openalex_id"))
+            if orcid and record_orcid:
+                match = "orcid" if orcid == record_orcid else None
+            else:
+                match = "openalex_id" if author_id and author_id == record_id else None
+            if match and record.get("honor") and record.get("source_url"):
+                year = record.get("award_year")
+                timing = "unknown"
+                if year and publication_year:
+                    timing = ("before_publication" if year < publication_year else
+                              "after_publication" if year > publication_year else "same_year")
+                matches.append({**record, "author": author, "matched_by": match,
+                                "timing": timing, "status": "source_verified"})
+    return matches
+
+
+def fulltext_score(locations):
+    if any(item["is_oa"] and item["pdf_url"] for item in locations):
+        return 1.0
+    if any(item["is_oa"] and item["landing_page_url"] for item in locations):
+        return 0.5
+    return 0.0
+
+
+def rank_candidates(candidates, target, honors, limit, target_author=None):
+    groups, merges = group_versions(candidates)
+    target_title = terms(target.get("title"))
+    target_abstract = terms(target.get("abstract")) - target_title
+    document_frequency = Counter()
+    for group in groups:
+        vocabulary = set().union(*(terms(w["title"]) | terms(w["abstract"]) for w in group))
+        document_frequency.update(vocabulary)
+
+    def weight(term):
+        return math.log((len(groups) + 1) / (document_frequency[term] + 1)) + 1
+
+    ranked = []
+    authors_to_check = {}
+    for group in groups:
+        canonical = group[0]
+        title_terms = set().union(*(terms(work["title"]) for work in group))
+        abstract_terms = set().union(*(terms(work["abstract"]) for work in group))
+        target_weights = {term: 2 * weight(term) for term in target_title}
+        target_weights.update({term: weight(term) for term in target_abstract})
+        matched = title_terms | abstract_terms
+        relevance = sum(target_weights[term] * (1 if term in title_terms else 0.65)
+                        for term in sorted(target_weights.keys() & matched))
+        relevance /= sum(target_weights[term] for term in sorted(target_weights)) or 1
+        locations = [location for work in group for location in work["locations"]]
+        locations = list({(loc["pdf_url"], loc["landing_page_url"], loc["version"], loc["is_oa"]): loc
+                          for loc in locations}.values())
+        availability = fulltext_score(locations)
+        matches = honor_matches(canonical["authors"], honors, canonical["publication_year"], target_author)
+        # Honors awarded later are recorded but do not affect the historical priority.
+        known_at_publication = any(m["timing"] == "before_publication" for m in matches)
+        score = 0.70 * relevance + 0.15 * availability + 0.15 * known_at_publication
+        reasons = {
+            "relevance": round(relevance, 6),
+            "matched_title_terms": sorted(target_title & matched),
+            "matched_abstract_terms": sorted(target_abstract & matched),
+            "open_fulltext_hint": availability,
+            "honor_before_publication": known_at_publication,
+            "priority_score": round(score, 6),
+        }
+        ranked.append({**canonical, "locations": locations, "version_work_ids": [
+            work["citing_work_id"] for work in group
+        ], "honors": matches, "screening": reasons})
+        verified_authors = {identifier(m["author"].get("orcid") or m["author"].get("id")) for m in matches}
+        for author in canonical["authors"]:
+            keys = {identifier(author.get("orcid")), identifier(author.get("id"))} - {""}
+            key = identifier(author.get("orcid") or author.get("id"))
+            if not key or key in verified_authors or target_author in keys:
+                continue
+            candidate = authors_to_check.setdefault(
+                key, {"author": author, "status": "needs_review", "max_relevance": 0.0,
+                      "citing_work_ids": []}
+            )
+            candidate["max_relevance"] = max(candidate["max_relevance"], round(relevance, 6))
+            candidate["citing_work_ids"].append(canonical["citing_work_id"])
+    ranked.sort(key=lambda item: (-item["screening"]["priority_score"],
+                                   -(item["cited_by_count"] or 0), item["citing_work_id"]))
+    for rank, candidate in enumerate(ranked, 1):
+        candidate["screening"].update(
+            {"rank": rank, "status": "selected" if rank <= limit else "outside_budget"}
+        )
+    pending = sorted(authors_to_check.values(), key=lambda item: (
+        -item["max_relevance"], -len(item["citing_work_ids"]), item["author"].get("id") or ""
+    ))
+    return ranked, merges, pending

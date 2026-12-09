@@ -13,5 +13,11 @@
     "orcid": "0000-0001-8687-4806"
   },
   "representative_limit": 3,
-  "citation_limit": 5
+  "citation_limit": 5,
+  "citation_screening": {
+    "pool_limit": 40,
+    "from_year": 2019,
+    "to_year": 2026,
+    "honors_file": "verified_honors.json"
+  }
 }

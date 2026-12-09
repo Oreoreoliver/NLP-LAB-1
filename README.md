@@ -34,4 +34,10 @@ python run_retrieval.py --profiles-repo ../Scholars-Profiles --input lu_chen.jso
 | `04_selected_works.json` | 代表作及筛选理由 |
 | `05_citing_candidates.json` | 每篇代表作的后续引用候选、查询统计及失败记录 |
 
-引用候选来自 OpenAlex 的反向引文关系，按候选自身被引次数降序取前若干篇。引用者头衔核验、跨作品 ID 的版本归并和正文核查留待后续实现。测试命令为 `python -m unittest discover -s tests`。
+## 后续引用候选筛选
+
+- `citation_screening` 可设置候选池上限 `pool_limit`、发表年份范围 `from_year` / `to_year` 和 OpenAlex 文献类型 `work_types`。对引用量超过池上限的代表作，给近期论文预留约三分之一的池容量，其余来自高被引结果。示例每篇最多检索 40 条，送核查 5 篇。
+- 相同 OpenAlex ID 或 DOI 的记录合并。不同 ID 的预印本和发表版需要题名一致、第一作者稳定 ID 一致且年份相距不超过两年。优先保留发表版为主记录，保留合并原因、其他版本 ID 和可读链接。
+- 采用可解释的候选分数。标题与摘要词项相关性占 70%，开放全文线索占 15%，发表前已获得的已核验作者头衔占 15%。并列时按候选自身被引次数排序。相关性采用代表作词项覆盖，较少见的匹配词与标题匹配权重更高。开放链接是可读性线索。
+- `honors_file` 指向相对于输入配置路径的已核验头衔资料，包含作者稳定 ID、荣誉来源和年份。程序自动从引用论文作者名单匹配 ORCID 或 OpenAlex ID。发表后取得的头衔会记录时间关系。未匹配的作者汇总到 `authors_needing_review`，供后续补查官方来源。示例资料是小范围、人工核实的公开证据，程序目前不会自动搜索全网头衔。
+- 输出保留候选池统计、候选排序依据、预算外论文、版本归并和待核验作者。引用语境和影响结论由正文核查环节处理。本地测试命令为 `python -m unittest discover -s tests`。

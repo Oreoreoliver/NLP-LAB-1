@@ -10,6 +10,8 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from citation_screening import identifier, rank_candidates
+
 
 OPENALEX_WORKS = "https://api.openalex.org/works"
 
@@ -19,6 +21,12 @@ def work_id(value):
     if not match:
         raise argparse.ArgumentTypeError("expected an OpenAlex work ID such as W2741809807")
     return match.group(1).upper()
+
+
+def abstract_text(index):
+    return " ".join(word for _, word in sorted(
+        (position, word) for word, positions in (index or {}).items() for position in positions
+    ))
 
 
 def summarize_work(record):
@@ -47,35 +55,85 @@ def summarize_work(record):
         "doi": record.get("doi"),
         "publication_year": record.get("publication_year"),
         "cited_by_count": record.get("cited_by_count"),
+        "type": record.get("type"),
+        "venue": (((record.get("primary_location") or {}).get("source") or {})
+                  .get("display_name")),
+        "abstract": abstract_text(record.get("abstract_inverted_index")),
         "authors": authors,
         "locations": locations,
     }
 
 
-def fetch_candidates(target, limit):
-    params = {
-        "filter": f"referenced_works:{target}",
-        "per_page": limit,
-        "sort": "cited_by_count:desc",
-        "select": "id,display_name,doi,publication_year,cited_by_count,authorships,locations",
-    }
-    public_query = f"{OPENALEX_WORKS}?{urlencode(params)}"
+def openalex_json(url, params=None):
+    params = dict(params or {})
+    public_url = f"{url}?{urlencode(params)}" if params else url
     api_key = os.getenv("OPENALEX_API_KEY")
     if api_key:
         params["api_key"] = api_key
+    request_url = f"{url}?{urlencode(params)}" if params else url
+    with urlopen(request_url, timeout=20) as response:
+        return json.load(response), public_url
 
-    with urlopen(f"{OPENALEX_WORKS}?{urlencode(params)}", timeout=20) as response:
-        data = json.load(response)
-    candidates = [summarize_work(record) for record in data["results"]]
+
+def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
+                     from_year=None, to_year=None, work_types=(), honors=()):
+    target = work_id(target)
+    if target_metadata is None:
+        record, _ = openalex_json(
+            f"{OPENALEX_WORKS}/{target}", {"select": "display_name,abstract_inverted_index"}
+        )
+        target_metadata = {"title": record["display_name"],
+                           "abstract": abstract_text(record.get("abstract_inverted_index"))}
+
+    filters = [f"referenced_works:{target}"]
+    if from_year is not None:
+        filters.append(f"from_publication_date:{from_year:04d}-01-01")
+    if to_year is not None:
+        filters.append(f"to_publication_date:{to_year:04d}-12-31")
+    if work_types:
+        filters.append("type:" + "|".join(work_types))
+    params = {
+        "filter": ",".join(filters),
+        "per_page": pool_limit,
+        "sort": "cited_by_count:desc",
+        "select": ("id,display_name,doi,publication_year,cited_by_count,authorships,locations,"
+                   "type,abstract_inverted_index,primary_location"),
+    }
+    popularity, popularity_url = openalex_json(OPENALEX_WORKS, params)
+    queries = [popularity_url]
+    pool = popularity["results"]
+    matched = popularity["meta"]["count"]
+    if matched > pool_limit and pool_limit >= 2:
+        recent_limit = max(1, pool_limit // 3)
+        recent, recent_url = openalex_json(OPENALEX_WORKS, {
+            **params, "per_page": recent_limit, "sort": "publication_date:desc",
+        })
+        queries.append(recent_url)
+        # Reserve recent slots, then fill gaps from the popularity query.
+        mixed = recent["results"] + pool
+        pool = list({row["id"]: row for row in mixed}.values())[:pool_limit]
+
+    ranked, version_merges, pending_authors = rank_candidates(
+        [summarize_work(record) for record in pool],
+        target_metadata, honors, limit, identifier(target_metadata.get("author_id")),
+    )
     return {
         "target_work_id": f"https://openalex.org/{target}",
+        "target_title": target_metadata.get("title"),
         "source": "OpenAlex",
-        "query_url": public_query,
+        "query_url": popularity_url,
+        "query_urls": queries,
         "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "matched_count": data["meta"]["count"],
+        "matched_count": matched,
+        "pool_limit": pool_limit,
+        "pool_count": len(pool),
+        "unique_count": len(ranked),
         "requested_limit": limit,
-        "returned_count": len(candidates),
-        "candidates": candidates,
+        "returned_count": min(limit, len(ranked)),
+        "candidates": ranked[:limit],
+        "outside_budget": ranked[limit:],
+        "version_merges": version_merges,
+        "authors_needing_review": pending_authors,
     }
 
 
@@ -86,7 +144,7 @@ def main():
                         metavar="1-100", help="maximum candidates (default: 5)")
     args = parser.parse_args()
     try:
-        result = fetch_candidates(args.target, args.limit)
+        result = fetch_candidates(args.target, args.limit, pool_limit=max(40, args.limit))
     except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
         detail = f" (HTTP {error.code})" if hasattr(error, "code") else ""
         sys.exit(f"Could not fetch citing works from OpenAlex: {type(error).__name__}{detail}")

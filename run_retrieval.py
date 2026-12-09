@@ -70,6 +70,8 @@ def run(args):
     dblp = DblpProvider(http)
     openalex = OpenAlexProvider(http, config)
     write_json(args.output_dir / "input.json", args.input_data)
+    if args.honors:
+        write_json(args.output_dir / "honors_sources.json", args.honors)
 
     resolver = IdentityResolver(dblp, openalex, config.identity_accept_threshold, config.identity_margin_threshold)
     decision = resolver.resolve(args.input_data["name"], IdentityHints(**args.input_data["hints"]),
@@ -131,7 +133,16 @@ def run(args):
     results = []
     for work in selected:
         try:
-            results.append(fetch_candidates(work.openalex_id, args.input_data["citation_limit"]))
+            results.append(fetch_candidates(
+                work.openalex_id, args.input_data["citation_limit"],
+                target_metadata={"title": work.title, "abstract": work.abstract,
+                                 "author_id": identity.openalex_id or identity.orcid},
+                pool_limit=args.screening["pool_limit"],
+                from_year=args.screening.get("from_year"),
+                to_year=args.screening.get("to_year"),
+                work_types=args.screening.get("work_types", ()),
+                honors=args.honors,
+            ))
         except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
             results.append({"target_work_id": f"https://openalex.org/{work.openalex_id}",
                             "status": "query_failed", "error": type(error).__name__,
@@ -152,6 +163,25 @@ def main():
         value = args.input_data.get(key)
         if type(value) is not int or not 1 <= value <= 100:
             parser.error(f"{key} must be an integer from 1 to 100")
+    args.screening = dict(args.input_data.get("citation_screening", {}))
+    args.screening.setdefault("pool_limit", max(40, args.input_data["citation_limit"]))
+    pool_limit = args.screening["pool_limit"]
+    if type(pool_limit) is not int or not args.input_data["citation_limit"] <= pool_limit <= 100:
+        parser.error("citation_screening.pool_limit must be between citation_limit and 100")
+    start, end = args.screening.get("from_year"), args.screening.get("to_year")
+    for year in (start, end):
+        if year is not None and (type(year) is not int or not 1 <= year <= 9999):
+            parser.error("citation screening years must be integers from 1 to 9999")
+    if start is not None and end is not None and start > end:
+        parser.error("citation screening from_year must not exceed to_year")
+    work_types = args.screening.get("work_types", [])
+    if not isinstance(work_types, list) or not all(
+        isinstance(kind, str) and kind and kind.replace("-", "").isalnum() for kind in work_types
+    ):
+        parser.error("citation_screening.work_types must be a list of OpenAlex work types")
+    honors_path = args.screening.get("honors_file")
+    args.honors = json.loads((args.input.parent / honors_path).read_text(encoding="utf-8")) if honors_path else []
+    args.input_data["citation_screening"] = args.screening
     if args.output_dir.exists():
         parser.error("--output-dir must be a new directory so earlier run records stay intact")
     status = run(args)

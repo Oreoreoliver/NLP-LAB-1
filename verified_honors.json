@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Kai Yu",
+    "openalex_id": "A5043098653",
+    "orcid": "0000-0002-7102-9826",
+    "honor": "IEEE Fellow",
+    "award_year": 2026,
+    "source_url": "https://cn.ieee.org/2025/12/08/ieee-2026%E6%96%B0%E6%99%8BFellow%E5%90%8D%E5%8D%95%E6%AD%A3%E5%BC%8F%E5%85%AC%E5%B8%83/",
+    "identity_source_url": "https://dblp.org/pid/197/1322-4.html"
+  },
+  {
+    "name": "Philip S. Yu",
+    "openalex_id": "A5036357902",
+    "orcid": "0000-0002-3491-5968",
+    "honor": "ACM Fellow",
+    "award_year": 1997,
+    "source_url": "https://www.iis.sinica.edu.tw/en/page/AboutUs/AdvisoryCommittee/AdvisoryCommittee2023.html",
+    "identity_source_url": "https://cs.uic.edu/profiles/philip-yu/"
+  },
+  {
+    "name": "Maarten de Rijke",
+    "openalex_id": "A5031439294",
+    "orcid": "0000-0002-1086-0202",
+    "honor": "ACM Fellow",
+    "award_year": 2025,
+    "source_url": "https://staff.fnwi.uva.nl/m.derijke/misc/honors-and-awards/",
+    "identity_source_url": "https://openalex.org/authors/A5031439294"
+  }
+]
