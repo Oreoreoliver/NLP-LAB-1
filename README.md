@@ -160,6 +160,14 @@ DSH 运行 `0742024a07bd4e6c888c76068caf4890` 只选 AgentGraph 为代表作，�
 
 初跑发现长荣誉名称与标题所用缩写仍可能漏匹配。增加该格式回归后，`85c42cf48efb42bdb54b204706c190c3` 只复核这次独立运行现场发现的可读页面，没有新增或从历史运行填入网址。1 次核验通过，确认 Wenwu Wang 获评 2026 年 IEEE Fellow。其余 18 次提交分别为 6 次访问失败、4 次发布方未确认、4 次身份未确认和 4 次未提取到足以支持主张的证据。7 条引用记录带有已核验头衔，最终交接 101 条。逐条输入和诊断保存在本地复核运行的 `06_decisions.json`。[萨里大学获奖报道](https://www.surrey.ac.uk/news/two-surrey-professors-elected-ieee-fellows-2026)
 
+### 3.10 先读原文、再核验的独立验收
+
+冻结代码 `f4eb13e` 后，新 DSH 会话 `004cd6f83511475b9923da3b3bd09c0e` 使用空缓存重跑俞凯 10×10。输入只含目标学者的线索和选篇参数，未提供引用作者、荣誉、历史网页或公告清单。模型搜索 10 位作者，读取 23 个不同网址，确认 19 个官方发布方，12 个取得可读正文。对 6 位作者提交了 9 次带原文块的核验，5 位在会话结束前通过。每条通过记录均关联同一会话的 `source_ref`、块编号和匹配的正文指纹。
+
+通过的是 Gaël Richard（2020 Grand Prix IMT-Académie des Sciences）、Wenwu Wang（2026 IEEE Fellow）、钱彦旻（2025 睿远青年科技奖）、Shinji Watanabe（2023 IEEE Fellow）和 Maarten de Rijke（ACM Fellow，本轮年份留空）。去重后的交接为 106 条，其中 21 条关联已核验头衔，全文优先队列仍为十篇各十条。
+
+读取环节的 11 次未获得正文分别为 4 次 HTTP 失败、3 次空响应、4 次发布方确认失败。读到原文后的 4 次未通过提交分别为 3 次身份未证实、1 次原文未能支持所提交的荣誉时间。逐条记录保存在本地运行的 `independent-acceptance.md`、`06_decisions.json` 与 `08_citing_source_reads.json`。
+
 ## 4. 启动方式
 
 在本仓库根目录运行。需要 Python 3.10+、Node.js/npm。以下为 Windows PowerShell 示例，已检出上游仓库时可直接使用已有目录。验证使用 Scholars-Profiles `f3af754`，DSH 源码标签 `dsh-v0.2.2-rc.5`，运行时由 npm 获取固定版本。
