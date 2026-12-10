@@ -101,7 +101,7 @@ class StagedRetrievalTests(unittest.TestCase):
     def test_discovers_honor_for_work_outside_fulltext_queue_without_promoting_it(self):
         target = "https://openalex.org/W10"
         author = {"id": "https://openalex.org/A2", "name": "Jane Author",
-                  "institutions": [{"id": "https://openalex.org/I20"}]}
+                  "institutions": [{"id": "https://openalex.org/I20", "display_name": "Example University"}]}
 
         def work(key, title, authors=()):
             return {"citing_work_id": key, "title": title, "authors": authors, "abstract": "",
@@ -121,11 +121,21 @@ class StagedRetrievalTests(unittest.TestCase):
         self.assertEqual(authors[0]["citing_works"][0]["rank"], 2)
 
         url = "https://cs.university.edu/news/award"
+        first_url = "https://press.university.edu/awards"
+
+        class WebError(RuntimeError):
+            status = 503
+
+        def get_page(page_url, **kwargs):
+            if page_url == first_url:
+                raise WebError("source offline")
+            return SimpleNamespace(
+                url=page_url, text="<h1>Department News</h1><h2>Jane Author named a 2022 ACM Fellow</h2>",
+            )
+
         http = SimpleNamespace(
             get_json=lambda *_args, **_kwargs: {"homepage_url": "https://www.university.edu"},
-            get=lambda *_args, **_kwargs: SimpleNamespace(
-                url=url, text="<h1>Department News</h1><h2>Jane Author named a 2022 ACM Fellow</h2>",
-            ),
+            get=get_page,
         )
         ctx = SimpleNamespace(http=http, http_error=RuntimeError, openalex=SimpleNamespace(
             BASE_URL="https://api.openalex.org", _params=lambda params: params,
@@ -145,14 +155,28 @@ class StagedRetrievalTests(unittest.TestCase):
                     "ACM Fellow", 2022, "Jane Author ACM Fellow", "source is outside the university",
                 )
                 self.assertEqual(rejected["outcome"], "no_verified_match")
+            unavailable = self.run.verify_discovered_honor(
+                target, "a2", first_url, "ACM Fellow", 2022,
+                "Jane Author ACM Fellow", "first official page",
+            )
+            self.assertEqual(unavailable["outcome"], "source_unavailable")
+            self.assertEqual(unavailable["failure"]["http_status"], 503)
+            fallback = unavailable["fallback"]
+            self.assertEqual(fallback["attempted_urls"][-1], first_url)
+            self.assertIn('"Example University" -site:press.university.edu',
+                          fallback["search_routes"][0]["queries"][0])
             verified = self.run.verify_discovered_honor(
                 target, "a2", url, "ACM Fellow", 2022,
                 "Jane Author ACM Fellow", "an author of a real retrieved citing work",
             )
         self.assertEqual(verified["outcome"], "verified")
+        attempts = json.loads(self.run.events_path.read_text(encoding="utf-8"))
+        self.assertEqual([event["outcome"] for event in attempts[-2:]], ["source_unavailable", "verified"])
+        self.assertEqual(attempts[-2]["fallback"], unavailable["fallback"])
+        self.assertIsNone(verified["fallback"])
         self.assertIsNone(verified["review"]["remaining_discovered_checks"])
         self.assertEqual(verified["review"]["dynamic_honor_coverage"],
-                         {"authors_checked": 1, "authors_verified": 1, "pages_checked": 6})
+                         {"authors_checked": 1, "authors_verified": 1, "pages_checked": 7})
         row = json.loads((self.run.result / "05_citing_candidates.json").read_text())[0]
         self.assertEqual(row["candidates"][0]["citing_work_id"], "W11")
         self.assertEqual(row["important_scholar_citations"][0]["citing_work_id"], "W12")

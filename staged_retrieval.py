@@ -10,7 +10,8 @@ from urllib.error import URLError
 
 from citation_screening import HONOR_WEIGHT, identifier, load_citation_scoring
 from evidence_followup import (
-    follow_identity, institutional_candidates, normalized, page_soup, verify_announcement, verify_official_honor,
+    follow_identity, institutional_candidates, normalized, official_host, page_soup,
+    verify_announcement, verify_official_honor,
 )
 from fetch_citing_works import fetch_candidates, rank_candidate_pool
 from run_retrieval import collect_verified_catalog, load_screening_config, open_context
@@ -46,6 +47,39 @@ def author_screening_coverage(registry, events):
             "authors_searched": found, "authors_not_searched": len(authors) - found,
             "authors_verified": confirmed, "authors_searched_unverified": found - confirmed,
             "profile_diagnostics": registry.get("diagnostics", [])}
+
+
+def honor_source_fallback(author, profiles, honor, year, attempted_urls, awarding_organization):
+    """Suggest independent evidence paths using metadata available in this run."""
+    name = author["name"].replace('"', " ")
+    honor = honor.replace('"', " ")
+    claim = f'"{name}" "{honor}"'
+    scoped_claim = f"{claim} {year}" if year else claim
+    affiliations = list(dict.fromkeys(
+        org["display_name"] for org in author.get("institutions") or [] if org.get("display_name")
+    ))
+    affiliations = list(dict.fromkeys(affiliations + [
+        aff["institution"]["display_name"] for profile in profiles for aff in profile.get("affiliations") or []
+        if aff.get("institution") and aff["institution"].get("display_name")
+    ]))
+    try:
+        latest_host = official_host(attempted_urls[-1])
+    except ValueError:
+        latest_host = ""
+    other_site = f" -site:{latest_host}" if latest_host else ""
+    queries = [
+        {"source_type": "institution_news_or_faculty_profile",
+         "queries": [f'{claim} "{affiliation}"{other_site}' for affiliation in affiliations[:3]]
+         or [f"{claim} faculty official profile{other_site}"]},
+        {"source_type": "awarding_body_roster",
+         "queries": [f'{scoped_claim} "{awarding_organization}" recipients{other_site}' if awarding_organization
+                     else f"{scoped_claim} official recipients list{other_site}"]},
+    ]
+    if orcid := identifier(author.get("orcid")) or next(
+        (identifier(profile["orcid"]) for profile in profiles if profile.get("orcid")), ""
+    ):
+        queries.append({"source_type": "identity_link", "queries": [f'"{name}" "{orcid}" official profile']})
+    return {"attempted_urls": attempted_urls, "search_routes": queries}
 
 
 def possible_honor_entries(queue, citing_work_ids, award_year):
@@ -565,30 +599,39 @@ class StagedRun:
             raise ValueError("this source was already checked for the author")
         args = self.settings(state)
         ctx = open_context(args)
+        registry = read_json(self.result / "07_author_screening.json", {})
+        profile = next((item for item in registry.get("authors", []) if author_id in item["identifiers"]), {})
+        profiles = profile.get("profiles", [])
         evidence = []
         outcome = "no_verified_match"
+        failure = None
         try:
-            registry = read_json(self.result / "07_author_screening.json", {})
-            profile = next((item for item in registry.get("authors", []) if author_id in item["identifiers"]), {})
             if not profile.get("identity_conflict"):
                 evidence = verify_official_honor(
                     ctx, pending, author, url, honor, year,
-                    profiles=profile.get("profiles", []), awarding_organization=awarding_organization,
+                    profiles=profiles, awarding_organization=awarding_organization,
                     award_date=award_date,
                 )
-        except (ctx.http_error, URLError, ValueError, KeyError, TypeError):
+        except (ctx.http_error, URLError, ValueError, KeyError, TypeError) as error:
             outcome = "source_unavailable"
+            failure = {"error_type": type(error).__name__,
+                       "http_status": getattr(error, "status", None) or getattr(error, "code", None)}
+        changes = []
+        fallback = None
         if evidence:
             outcome = "verified"
             changes = self.record_honors(args, results, evidence)
-        else:
-            changes = []
+        elif not profile.get("identity_conflict") and (limit is None or len(checks) + 1 < limit):
+            aliases = set(profile.get("identifiers", [])) | {author_id}
+            tried = [event["source_url"] for event in checks if event["author_id"] in aliases]
+            fallback = honor_source_fallback(author, profiles, honor, year, [*tried, url], awarding_organization)
         self.log(stage="citing_author_honor", trigger="web_source_selected_by_model",
                  action="verify_discovered_honor", target_work_id=target, author_id=author_id,
                  source_id=url, source_url=url, search_query=search_query, outcome=outcome,
-                 proposed_honor=honor, proposed_award_year=year, model_reason=reason, evidence=evidence, changes=changes)
-        return {"run_id": self.run_id, "outcome": outcome, "evidence": evidence,
-                "review": self.citation_view(state)}
+                 proposed_honor=honor, proposed_award_year=year, model_reason=reason,
+                 evidence=evidence, changes=changes, failure=failure, fallback=fallback)
+        return {"run_id": self.run_id, "outcome": outcome, "evidence": evidence, "failure": failure,
+                "fallback": fallback, "review": self.citation_view(state)}
 
     def finish(self, reason):
         state = self.state()
