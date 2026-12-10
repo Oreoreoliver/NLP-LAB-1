@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from citation_screening import load_citation_scoring
+from evidence_followup import verify_official_honor
 from fetch_citing_works import rank_candidate_pool
 from staged_retrieval import StagedRun, possible_honor_entries
 
@@ -129,16 +131,28 @@ class StagedRetrievalTests(unittest.TestCase):
             BASE_URL="https://api.openalex.org", _params=lambda params: params,
         ))
         with patch("staged_retrieval.open_context", return_value=ctx):
-            rejected = self.run.verify_discovered_honor(
-                target, "a2", "https://university.edu.example/news/award",
-                "ACM Fellow", 2022, "Jane Author ACM Fellow", "source is outside the university",
-            )
+            self.state["honor_verification_limit"] = 0
+            self.run.transition(self.state, "citation_review")
+            with self.assertRaisesRegex(ValueError, "honor_verification_limit"):
+                self.run.verify_discovered_honor(
+                    target, "a2", url, "ACM Fellow", 2022, "Jane Author ACM Fellow", "test configured ceiling",
+                )
+            self.state["honor_verification_limit"] = None
+            self.run.transition(self.state, "citation_review")
+            for checked in range(5):
+                rejected = self.run.verify_discovered_honor(
+                    target, "a2", f"https://university.edu.example/news/{checked}",
+                    "ACM Fellow", 2022, "Jane Author ACM Fellow", "source is outside the university",
+                )
+                self.assertEqual(rejected["outcome"], "no_verified_match")
             verified = self.run.verify_discovered_honor(
                 target, "a2", url, "ACM Fellow", 2022,
                 "Jane Author ACM Fellow", "an author of a real retrieved citing work",
             )
-        self.assertEqual(rejected["outcome"], "no_verified_match")
         self.assertEqual(verified["outcome"], "verified")
+        self.assertIsNone(verified["review"]["remaining_discovered_checks"])
+        self.assertEqual(verified["review"]["dynamic_honor_coverage"],
+                         {"authors_checked": 1, "authors_verified": 1, "pages_checked": 6})
         row = json.loads((self.run.result / "05_citing_candidates.json").read_text())[0]
         self.assertEqual(row["candidates"][0]["citing_work_id"], "W11")
         self.assertEqual(row["important_scholar_citations"][0]["citing_work_id"], "W12")
@@ -150,6 +164,105 @@ class StagedRetrievalTests(unittest.TestCase):
         self.assertEqual(row["important_scholar_citations"][0]["honors"][0]["timing"], "before_publication")
         self.assertEqual(row["important_scholar_citations"][0]["screening"]["citation_context_status"],
                          "requires_full_text")
+
+    def test_prestige_has_graded_timing_uses_max_and_preserves_outside_evidence(self):
+        authors = [{"id": f"A{i}", "name": f"Author {i}"} for i in range(1, 5)]
+        work = {"citing_work_id": "W1", "title": "Graph Dialogue",
+                "publication_year": 2023, "publication_date": "2023-08-20",
+                "cited_by_count": 0, "locations": [], "abstract": "", "doi": None,
+                "type": "article", "authors": authors}
+        records = [{"openalex_id": f"A{i}", "honor": f"Research award {i}",
+                    "award_year": year, "award_date": date, "source_url": "https://university.edu/award"}
+                   for i, year, date in [(1, 2024, None), (2, 2023, None), (3, 2023, "2023-01-01"), (4, None, None)]]
+        policy = load_citation_scoring({})
+        def ranked(records):
+            return rank_candidate_pool([work], {"title": "Graph Dialogue"}, records, 1,
+                                       scoring=policy)["candidates"][0]
+        self.assertEqual(ranked(records[:1])["screening"]["score_contributions"]["prestige"], .12)
+        self.assertEqual(ranked(records[:2])["screening"]["score_contributions"]["prestige"], .135)
+        self.assertEqual(ranked(records)["screening"]["score_contributions"]["prestige"], .15)
+        self.assertEqual(ranked(records)["honors"][2]["timing"], "before_publication")
+        self.assertEqual(ranked(records)["honors"][3]["timing"], "unknown")
+        self.assertEqual(ranked([])["screening"]["author_prestige_status"], "no_verified_evidence")
+        with self.assertRaises(ValueError):
+            load_citation_scoring({"weights": {"prestige": .75}})
+
+    def test_author_registry_groups_matching_orcids_across_papers(self):
+        self.state["citation_scoring"] = load_citation_scoring({})
+        self.run.transition(self.state, "citation_review")
+        rows = [{"target_work_id": "https://openalex.org/W10", "candidates": [], "authors_needing_review": [
+            {"author": {"id": key, "orcid": "0000-0000-0000-0001", "name": "Jane Author"},
+             "citing_work_ids": [citing], "max_relevance": .1}
+            for key, citing in [("A1", "W1"), ("A2", "W2")]
+        ]}]
+        write_json(self.run.result / "05_citing_candidates.json", rows)
+        profiles = [{"id": "A1", "summary_stats": {"h_index": 8}},
+                    {"id": "A2", "summary_stats": {"h_index": 12}}]
+        context = SimpleNamespace(http=SimpleNamespace(get_json=lambda *args, **kwargs: {"results": profiles}),
+                                  openalex=SimpleNamespace(BASE_URL="https://api.openalex.org",
+                                                            _params=lambda params: params), http_error=RuntimeError)
+        with patch("staged_retrieval.open_context", return_value=context):
+            self.run.build_author_registry(self.run.settings(self.state), rows)
+        self.run.record_author_search("https://openalex.org/W10", "a2", "Jane Author awards",
+                                      "no_reliable_source", "record a completed search")
+        authors = self.run.list_citing_authors("https://openalex.org/W10", 0, "academic_record")
+        self.assertEqual(authors["total"], 1)
+        self.assertEqual(authors["authors"][0]["author_ids"], ["a1", "a2"])
+        self.assertEqual(authors["authors"][0]["review_status"], "no_reliable_source")
+
+    def test_accepts_live_directory_publisher_and_separates_award_from_news_date(self):
+        author = {"name": "Sam Researcher", "id": "A1", "orcid": "0000-0000-0000-0001"}
+        url = "https://new-society.org/winners"
+        org = {"id": "I20", "display_name": "New Scientific Society", "homepage_url": "https://new-society.org"}
+        page = SimpleNamespace(url=url, text=(
+            '<meta property="article:published_time" content="2025-01-01T12:00:00Z">'
+            "<h1>Sam Researcher named Example Distinguished Fellow 2024</h1>"
+            '<a href="https://orcid.org/0000-0000-0000-0001">ORCID</a>'
+        ))
+        http = SimpleNamespace(get_json=lambda *args, **kwargs: {"results": [org]},
+                               get=lambda *args, **kwargs: page)
+        ctx = SimpleNamespace(http=http, openalex=SimpleNamespace(BASE_URL="https://api.openalex.org",
+                                                                 _params=lambda params: params))
+        records = verify_official_honor(ctx, [{"author": author}], author, url,
+                                        "Example Distinguished Fellow", 2024, awarding_organization=org["display_name"])
+        self.assertEqual(records[0]["award_year"], 2024)
+        self.assertEqual(records[0]["announcement_date"], "2025-01-01")
+        self.assertEqual(records[0]["identity_basis"]["match"], "official_source_orcid")
+        self.assertEqual(verify_official_honor(
+            ctx, [{"author": author}], author, url, "Example Distinguished Fellow", 2025,
+            awarding_organization=org["display_name"],
+        ), [])
+
+    def test_award_roster_requires_recipient_affiliation_when_orcid_is_absent(self):
+        author = {"name": "Sam M. Researcher", "id": "A1",
+                  "institutions": [{"id": "I10", "display_name": "Example University"}]}
+        org_name = "Research Society"
+        url = "https://new-society.org/winners"
+        page = SimpleNamespace(
+            url=url, text="<h1>Distinguished Research Fellows 2024</h1>"
+                          "<ul><li>Sam Researcher, Example University</li></ul>",
+        )
+
+        def lookup(url, **kwargs):
+            if url.endswith("/I10"):
+                return {"homepage_url": "https://example.edu"}
+            if "api.ror.org" in url:
+                return {"items": [{"id": "https://ror.org/test", "names": [{"value": org_name}],
+                                   "domains": ["new-society.org"]}]}
+            return {"results": []}
+
+        ctx = SimpleNamespace(
+            http=SimpleNamespace(get_json=lookup, get=lambda *args, **kwargs: page),
+            openalex=SimpleNamespace(BASE_URL="https://api.openalex.org", _params=lambda params: params),
+        )
+        def verify():
+            return verify_official_honor(ctx, [{"author": author}], author, url,
+                                         "Distinguished Research Fellow", 2024, awarding_organization=org_name)
+        self.assertEqual(verify()[0]["identity_basis"]["match"], "award_roster_name_and_affiliation")
+        page.text = page.text.replace("Example University", "Another Institution")
+        self.assertEqual(verify(), [])
+        page.text = page.text.replace("Another Institution", "Example University").replace("2024", "2024 finalists")
+        self.assertEqual(verify(), [])
 
     def test_finishing_ambiguous_identity_records_stopping_decision(self):
         self.run.transition(self.state, "identity_review")

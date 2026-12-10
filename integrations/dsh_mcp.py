@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import asdict, is_dataclass
+from datetime import date
 from enum import Enum
 import json
 import os
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from staged_retrieval import StagedRun
+from staged_retrieval import StagedRun, author_screening_coverage, dynamic_honor_coverage
 RUNS = ROOT / "runs" / "dsh"
 MCP = FastMCP("nlp-lab")
 
@@ -58,6 +59,10 @@ def run_summary(run_id):
             "target_work_id": row.get("target_work_id"), "reason": row.get("reason"),
         } for row in decisions[:12]],
         "decision_count": len(decisions),
+        "author_screening": author_screening_coverage(read_json(result / "07_author_screening.json") or {}, decisions),
+        "dynamic_honor_coverage": dynamic_honor_coverage([
+            row for row in decisions if row["action"] == "verify_discovered_honor"
+        ]),
         "artifacts": {file.name: file.relative_to(ROOT).as_posix()
                       for file in sorted(result.glob("*.json"))},
     }
@@ -281,23 +286,35 @@ async def verify_citing_author(run_id: str, target_work_id: str, author_id: str,
 
 @MCP.tool()
 async def list_citing_authors(run_id: str, target_work_id: str,
-                             offset: Annotated[int, Field(ge=0)] = 0) -> dict:
-    """List unverified authors from the entire retrieved pool, including papers outside the reading queue."""
-    return await asyncio.to_thread(run_stage, run_id, "list_citing_authors", target_work_id, offset)
+                             offset: Annotated[int, Field(ge=0)] = 0,
+                             order: Literal["relevance", "academic_record"] = "relevance") -> dict:
+    """Page through all authors, including works outside the reading queue. Use both orderings for coverage."""
+    return await asyncio.to_thread(run_stage, run_id, "list_citing_authors", target_work_id, offset, order)
 
 
 @MCP.tool()
 async def verify_discovered_honor(
     run_id: str, target_work_id: str, author_id: str, source_url: str,
-    honor: Literal["ACM Fellow", "IEEE Fellow", "AAAI Fellow", "ACL Fellow",
-                   "Turing Award", "ACM Prize in Computing", "IEEE Medal of Honor"],
-    award_year: Annotated[int, Field(ge=1900, le=2100)],
-    search_query: str, reason: str,
+    honor: str, award_year: Annotated[int, Field(ge=1900, le=2100)] | None,
+    search_query: str, reason: str, awarding_organization: str = "", award_date: date | None = None,
 ) -> dict:
-    """Check a URL returned by web search against the author's publication institution and award evidence."""
+    """Check an official source's exact research honor, identity, and timing. Leave unknown award dates null."""
     return await asyncio.to_thread(
         run_stage, run_id, "verify_discovered_honor", target_work_id, author_id,
-        source_url, honor, award_year, decision_reason(search_query), decision_reason(reason),
+        source_url, decision_reason(honor), award_year, decision_reason(search_query), decision_reason(reason),
+        awarding_organization.strip(), award_date.isoformat() if award_date else None,
+    )
+
+
+@MCP.tool()
+async def record_citing_author_search(
+    run_id: str, target_work_id: str, author_id: str, search_query: str,
+    outcome: Literal["no_reliable_source", "search_unavailable"], reason: str,
+) -> dict:
+    """Keep a record when web search for a pool author cannot supply a reliable page for verification."""
+    return await asyncio.to_thread(
+        run_stage, run_id, "record_author_search", target_work_id, author_id,
+        decision_reason(search_query), outcome, decision_reason(reason),
     )
 
 

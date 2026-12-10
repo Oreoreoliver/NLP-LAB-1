@@ -40,8 +40,9 @@ DSH 展示的工具名带 `mcp__nlp_lab__` 前缀。下表用注册时的短名�
 | `list_representative_candidates` | 合并论文目录，逐篇检查已确认的 DBLP 作者书目、作者公开 ORCID 作品 DOI，或输入配置中的人工核验记录 | 只有归属核验通过且有 OpenAlex Work ID 的论文能参与。已知 DOI 可补查 Work ID。可要求每篇达到最低候选量，按版本合并后的候选数量判定。工具返回排序后的短名单、分项、摘要摘录及年份，短名单最多 `max(12, representative_limit)` 篇。 |
 | `select_representatives` | 接收模型选定的 Work ID 及逐篇理由，保存代表作 | 校验 ID 来自本轮短名单、无重复且不超上限。模型可依据调查重点、主题和时期选择低于排在前面的论文。固定分数和用户调查重点分别提供给模型。 |
 | `search_citing_works` | 用 OpenAlex `referenced_works:<代表作 Work ID>` 找后续引用，按年份和文献类型筛选，合并版本，保存原始候选池和初排 | 池较大时约三分之一容量留给近期论文，其余来自高被引记录。返回全文优先前 K 条和预算外记录，整个已检索池均可继续核验作者。 |
-| `list_citing_authors` | 按页列出全池尚待核验的作者、署名机构、引用论文、名次与相关性，包含全文优先队列外的论文 | 模型根据主题、关联论文数和身份线索选择查证对象。 |
-| DSH `web_search` + `verify_discovered_honor` | 模型用实际作者姓名和机构搜索，从搜索结果选择网页，提交查询词、URL、头衔、年份和理由。工具打开网页复核 | 接受与论文署名机构对应的官网，或可通过 ORCID 对上的颁奖学会网页。核实后记录重要学者引用及头衔时间，不改变全文优先分。每次运行的动态查证调用预算为 `honor_page_limit × 2`，在默认示例中为 4 次。 |
+| `list_citing_authors` | 全池按 OpenAlex ID 批量取档案，ORCID 相同时合并记录。分页呈现论文、署名机构、学术记录和查证状态 | 支持按相关性或 OpenAlex h-index 查看。模型综合主题、关联论文数、学术记录和身份线索选择查证对象。 |
+| DSH `web_search` + `verify_discovered_honor` | 模型用实际作者姓名和机构搜索，从搜索结果选择网页，提交查询词、URL、头衔、年份和理由。工具打开网页复核 | 核对官方域名和作者身份，优先用 ORCID。可用署名或历史机构官网，也可用经 OpenAlex 或 ROR 确认域名的颁奖机构官网。颁奖机构页面需提供匹配的 ORCID 或在获奖人条目明确写出吻合的机构。核验更新排名与重要学者引用清单。可以用 `citation_screening.honor_verification_limit` 显式限制本轮打开的查证网页数。省略时没有固定网页数上限。 |
+| `record_citing_author_search` | 记录模型搜索后找不到可靠来源、或搜索服务不可用 | 区分已搜索未证实与尚未搜索，持久化查询词和原因。 |
 | `verify_citing_author` | 兼容显式配置的已有官方来源 | 仍可用于查一条已配置的来源。样例默认通过搜索发现来源。 |
 | `finish_scholar_retrieval` | 保存模型的停止理由和交接路径 | 允许带着待核验或缺失结果收尾，交接以实际阶段和文件为准。`complete` 表示本轮检索收尾。 |
 | `get_retrieval_summary` | 按 `run_id` 读既有状态、计数和文件路径 | 只读取产物，不重新检索。 |
@@ -51,9 +52,11 @@ DSH 展示的工具名带 `mcp__nlp_lab__` 前缀。下表用注册时的短名�
 
 **代表作分。** `0.50 × 主题相关性 + 0.30 × 被引强度 + 0.15 × 元数据完整性 + 0.05 × 通讯作者标记`。主题分看论文词项覆盖研究线索及已核验书目的主题词。被引强度为 `ln(1 + 本文被引数) / ln(1 + 最高被引数)`，全为零时得 0。元数据项依次检查摘要 .45、关键词 .25、DOI 或 OpenAlex ID .15、开放链接 .15。通讯作者项取该论文是否有任意作者被标为通讯作者。详见 [代表作打分](representative_selection.py)。
 
-**全文优先分。** 分阶段运行按 `0.70 × 标题与摘要相关性 + 0.15 × 开放全文线索` 排序，满分为 0.85。相关性采用代表作词项覆盖，候选池里稀有词权重较高，代表作标题词加倍；匹配候选标题计全分，只匹配摘要计 .65。开放 PDF、开放落地页、无开放线索分别计 1、.5、0。平分时按候选自身被引次数降序，再按 Work ID。相同 ID 或 DOI 的版本归并，跨 ID 的预印本和发表版需满足标题、第一作者稳定 ID 和年份条件。CLI 基线保留原有的头衔加分规则。详见 [引用候选筛选](citation_screening.py)。
+**全文优先分。** 分阶段运行默认按 `0.70 × 标题与摘要相关性 + 0.15 × 开放全文线索 + 0.15 × 已核验作者声望` 排序。相关性按代表作词项覆盖，稀有词权重较高，代表作标题词加倍；匹配候选标题计全分，只匹配摘要计 .65。候选缺摘要时记录 `abstract_available`。开放 PDF、开放落地页、无开放线索分别计 1、.5、0。平分时按候选自身被引次数降序，再按 Work ID。相同 ID 或 DOI 的版本归并，跨 ID 的预印本和发表版需满足标题、第一作者稳定 ID 和年份条件。CLI 基线使用其原确定性评分。
 
-**重要学者引用。** 查证范围是每篇代表作的整个已检索池，与全文前 K 名及候选能否升名无关。模型按实际作者搜索，程序用署名机构官网和姓名核对，也接受颁奖学会官网提供的匹配 ORCID。当前动态工具支持 ACM、IEEE、AAAI、ACL Fellow 及部分明确列出的学术奖。头衔年份相对论文发表年份分别记录为更早、同年、更晚或未知，以便正文调查区分。核验失败时保留待核验。两类论文由 `fulltext_handoff` 按 Work ID 合并并标明入选原因。重要学者身份、题名相关性和可读性都只能用来安排取证。正面评价、采用与扩展需要定位引用原文。
+**时间与声望。** 对每位获验证的作者，只取最有权重的一条头衔；论文取作者中的最大值。默认时间系数依次为发表前 1、同年无法区分先后 .9、发表后 .8、时间未知 .8，对应 15、13.5、12、12 个百分点。年份相同且两个确切日期都有证据时，按日期比较。获评与公告日期分别保存。未找到证据的声望贡献暂为零，状态为 `no_verified_evidence`。权重和时间折扣可用 `citation_screening.citation_scoring.weights` 与 `citation_screening.citation_scoring.award_timing` 调整，分值和生效配置随运行输出。
+
+**作者查证。** 从全引用池批量筛查作者。OpenAlex 收录的论文数、被引与 h-index 只提供搜索线索。模型在不同作者之间先展开，再按证据补查。默认样例无需预置人名、公告或荣誉名单，正式荣誉的名称来自官方页面。保持 `important_scholar_citations` 独立输出，全文队列之外的已核验引用仍可进入 `fulltext_handoff`。以代表作和引用论文 ID 去重。正面评价、采用与扩展由第三块依据引用原文判断。
 
 ## 3. 真实运行中的模型决策
 
@@ -104,16 +107,24 @@ ShadowGNN 的固定分排第六。模型提交的是第一、第二和第六名�
 
 原运行的 `01_identity_initial.json`、`representative_candidates.json`、`04_selected_works.json` 和 `06_decisions.json` 对应上述三个决策环节。本机 DSH 日志保留工具返回和模型调用参数，运行目录为 `runs/dsh/780d287f7e0d4636b7e217ddf1cacdc5/result/`。README 可以独立阅读，运行目录由工具生成。重新运行的数据、名次和模型选择会随来源及模型响应变化。
 
-### 3.4 动态查证实跑：没有预置公告，核验队列外作者
+### 3.4 早期动态查证实跑：没有预置公告，核验队列外作者
 
-DSH 运行 `0742024a07bd4e6c888c76068caf4890` 只选 AgentGraph 为代表作，引用池为 40 篇，全文优先上限为 1。输入省略了预置公告和头衔配置。模型从全池返回的实际作者中选人，用 `web_search` 查找官网，再提交发现的 URL 给 `verify_discovered_honor`。
+DSH 运行 `0742024a07bd4e6c888c76068caf4890` 只选 AgentGraph 为代表作，引用池为 40 篇，全文优先上限为 1。输入省略了预置公告和头衔配置。这次回归用提示词列举了两位需要验证的作者，模型从全池返回的实际作者中确认对应档案，用 `web_search` 查找官网，再提交发现的 URL 给 `verify_discovered_honor`。
 
 | 模型实际搜索 | 工具核验后的记录 |
 | --- | --- |
 | `Michael Mitzenmacher Harvard ACM Fellow 2014` | 确认为 2014 年 ACM Fellow。两篇引用论文 `W4404313088` 和 `W4412572711` 分别排第 18、26 位，荣誉早于两篇论文发表。[Harvard SEAS 官方新闻](https://seas.harvard.edu/news/michael-mitzenmacher-and-stuart-shieber-named-2014-acm-fellows) |
 | `Maarten de Rijke University of Amsterdam ACM Fellow 2024` | 教师荣誉页的首次查询未获证实。阿姆斯特丹大学实验室新闻明确写出 2024 年，核验成功。论文 `W3047710101`（第 11 位）记录为发表后获得，`W4405945620`（第 30 位）记录为同年。[IRLab 官方新闻](https://irlab.science.uva.nl/2025/02/04/maarten-de-rijke-selected-as-acm-fellow-2024/) |
 
-`candidates` 仍只有原来的 `W7131796026`。上述 4 篇队列外论文进入 `important_scholar_citations`，合并到 `fulltext_handoff` 后共有 5 条可交接线索。头衔核验前后的相关性和名次一致。两路的论文都还需要定位正文引用。
+`candidates` 仍只有原来的 `W7131796026`。上述 4 篇队列外论文进入 `important_scholar_citations`，合并到 `fulltext_handoff` 后共有 5 条可交接线索。这个早期版本的声望证据未进入排序分。当前版本按第 2 节打分；两路的论文都还需要定位正文引用。
+
+### 3.5 评分与作者覆盖的无点名验收
+
+运行 `68c5213d753f46df972b22919fceb09e` 在 AgentGraph 的 40 篇引用池中识别了 132 位作者，批量取得 131 位的 OpenAlex 档案。任务未指定任何待查作者，也未提供公告和荣誉记录。本轮模型实际搜索 11 人，其中 4 人的 6 个页面进入核验工具，核验通过 1 人。仍有 121 人未搜索，另有 10 人已搜索但未证实。
+
+模型从交大实验室官网核验了该作者的 IEEE Fellow 头衔。该页面未提供获评年份，所以按未知时间系数 .8 计分，给 12 篇关联引用记录各增加 0.12，仍以原文核查区分引用作用。[交大实验室官方资料](https://x-lance.sjtu.edu.cn/~kaiyu/index.html)
+
+同一套评分另用实际官方页面重验了现有记录，分别得到发表前 0.15、同年 0.135、发表后 0.12 三档贡献。该重验用已知的证据页检查数值；上面的覆盖测试由模型自行选人和找网页。
 
 ## 4. 启动方式
 
@@ -150,6 +161,7 @@ DSH 文件写到 `runs/dsh/<run_id>/result/`。从最终工具返回的路径进
 | `05_citing_candidates.json` | 每篇代表作的 `target_work_id` 及 `candidates`，保留 `citing_work_id`、DOI、`locations`、`version_work_ids`、筛选分、头衔和预算外记录。查找待核验作者看 `authors_needing_review`。`important_scholar_citations` 保留全池中已核验的重要学者引用，`fulltext_handoff` 给出两路去重后的 Work ID 和入选标记，`screening.citation_context_status` 标记仍需正文核查。 |
 | `pool_<WorkID>.json` | 分阶段入口保存的原始候选池与初排名，供同池重排和回查。 |
 | `06_decisions.json` | 触发依据、模型提交的逐篇选择与理由、补查来源、结果、排名变化和停止理由。 |
+| `07_author_screening.json` | 全池作者与引用论文关联、合并标识、OpenAlex 档案及外部查询诊断。运行摘要与决策日志共同说明搜索和核验覆盖。 |
 
 ### 5.1 跑 1 篇代表作 × 1 条引用候选
 
@@ -158,6 +170,8 @@ npm exec --yes --package=@deepseek-ai/dsh@0.2.2-rc.5 -- dsh headless --patch ./i
 ```
 
 联调已用真实 DSH 模型验证，运行 `a0ca017ed614476aa2715ac73d13bf47` 选中 *Structured Dialogue Policy with Graph Neural Networks*（`W2882101086`），唯一引用候选是 *AgentGraph: Toward Universal Dialogue Management With Structured Deep Reinforcement Learning*（`W2946824041`，DOI `10.1109/TASLP.2019.2919872`）。AgentGraph 在前面的 3×5 运行也作为代表作被追踪。这里它引用了另一篇更早的论文，因此出现在另一组的候选侧。
+
+**独立验证作者查证。** 使用相同入口把任务文字换成「用 lu_chen.json 开始，选 AgentGraph 作唯一代表作，全文优先上限 1。根据全池返回的作者自行选择不同作者现场查证，使用 relevance 和 academic_record 两个查看顺序。报告查过多少作者、证实多少作者、还有多少未查。」这两个数量上限独立于动态查证的覆盖。样例运行不写入任何预先收集的引用者荣誉或公告。`get_retrieval_summary` 的 `author_screening` 区分了档案取得、已搜索、已核验和未搜过；`dynamic_honor_coverage` 显示提交到核验工具的作者数和页面数。
 
 若要在没有模型调用的情况下检查检索工具，用以下基线命令。重跑时换一个新输出目录。可以用同一命令将上限设为 8 和 10。
 

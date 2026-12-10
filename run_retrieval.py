@@ -261,6 +261,9 @@ def load_screening_config(args, input_dir):
     args.honor_page_limit = args.screening.get("honor_page_limit", 3)
     if type(args.honor_page_limit) is not int or not 0 <= args.honor_page_limit <= 20:
         raise ValueError("citation_screening.honor_page_limit must be an integer from 0 to 20")
+    verification_limit = args.screening.get("honor_verification_limit")
+    if verification_limit is not None and (type(verification_limit) is not int or verification_limit < 0):
+        raise ValueError("citation_screening.honor_verification_limit must be a nonnegative integer or null")
     reviewed_file = args.input_data.get("reviewed_work_sources_file")
     args.reviewed_sources = (
         json.loads((input_dir / reviewed_file).read_text(encoding="utf-8")) if reviewed_file else {}

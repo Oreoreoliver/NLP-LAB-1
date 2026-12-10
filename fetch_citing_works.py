@@ -54,6 +54,7 @@ def summarize_work(record):
         "title": record.get("display_name"),
         "doi": record.get("doi"),
         "publication_year": record.get("publication_year"),
+        "publication_date": record.get("publication_date"),
         "cited_by_count": record.get("cited_by_count"),
         "type": record.get("type"),
         "venue": (((record.get("primary_location") or {}).get("source") or {})
@@ -75,10 +76,10 @@ def openalex_json(url, params=None):
         return json.load(response), public_url
 
 
-def rank_candidate_pool(candidates, target_metadata, honors, limit, previous=(), *, honor_weight=HONOR_WEIGHT):
+def rank_candidate_pool(candidates, target_metadata, honors, limit, previous=(), *, honor_weight=HONOR_WEIGHT, scoring=None):
     ranked, version_merges, pending_authors = rank_candidates(
         candidates, target_metadata, honors, limit, identifier(target_metadata.get("author_id")),
-        honor_weight=honor_weight,
+        honor_weight=honor_weight, scoring=scoring,
     )
     before = {work["citing_work_id"]: work["screening"] for work in previous}
     changes = []
@@ -98,7 +99,9 @@ def rank_candidate_pool(candidates, target_metadata, honors, limit, previous=(),
         "version_merges": version_merges, "authors_needing_review": pending_authors,
         "honor_rank_changes": changes,
     }
-    if honor_weight == 0:
+    if scoring is not None:
+        result["scoring_policy"] = scoring
+    if scoring is not None or honor_weight == 0:
         result["important_scholar_citations"] = [work for work in ranked if work["honors"]]
         result["fulltext_handoff"] = [
             {"citing_work_id": work["citing_work_id"], "fulltext_priority": index < limit,
@@ -110,7 +113,7 @@ def rank_candidate_pool(candidates, target_metadata, honors, limit, previous=(),
 
 def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
                      from_year=None, to_year=None, work_types=(), honors=(), honor_lookup=None,
-                     include_pool=False, honor_weight=HONOR_WEIGHT):
+                     include_pool=False, honor_weight=HONOR_WEIGHT, scoring=None):
     target = work_id(target)
     if target_metadata is None:
         record, _ = openalex_json(
@@ -130,7 +133,7 @@ def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
         "filter": ",".join(filters),
         "per_page": pool_limit,
         "sort": "cited_by_count:desc",
-        "select": ("id,display_name,doi,publication_year,cited_by_count,authorships,locations,"
+        "select": ("id,display_name,doi,publication_year,publication_date,cited_by_count,authorships,locations,"
                    "type,abstract_inverted_index,primary_location"),
     }
     popularity, popularity_url = openalex_json(OPENALEX_WORKS, params)
@@ -149,13 +152,13 @@ def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
 
     target_id = f"https://openalex.org/{target}"
     candidates = [summarize_work(record) for record in pool]
-    ranking = rank_candidate_pool(candidates, target_metadata, honors, limit, honor_weight=honor_weight)
+    ranking = rank_candidate_pool(candidates, target_metadata, honors, limit, honor_weight=honor_weight, scoring=scoring)
     if honor_lookup and ranking["authors_needing_review"]:
         discovered = honor_lookup(target_id, ranking["authors_needing_review"])
         if discovered:
             ranking = rank_candidate_pool(
                 candidates, target_metadata, [*honors, *discovered], limit,
-                previous=ranking["candidates"] + ranking["outside_budget"], honor_weight=honor_weight,
+                previous=ranking["candidates"] + ranking["outside_budget"], honor_weight=honor_weight, scoring=scoring,
             )
     return {
         "target_work_id": f"https://openalex.org/{target}",

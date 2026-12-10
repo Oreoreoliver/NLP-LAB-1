@@ -1,6 +1,7 @@
 """Bounded evidence follow-up for ambiguous identities and citing-author honors."""
 
 from dataclasses import replace
+from datetime import date
 import re
 import unicodedata
 from urllib.parse import urlsplit
@@ -157,92 +158,155 @@ def official_host(url):
     return ""
 
 
-SOCIETY_DOMAINS = {
-    "ACM Fellow": "acm.org", "Turing Award": "acm.org", "ACM Prize in Computing": "acm.org",
-    "IEEE Fellow": "ieee.org", "IEEE Medal of Honor": "ieee.org",
-    "AAAI Fellow": "aaai.org", "ACL Fellow": "aclweb.org",
-}
 
 
 def under_domain(host, domain):
     return bool(domain and (host == domain or host.endswith("." + domain)))
 
 
-def verify_official_honor(ctx, pending, author, url, honor, year):
-    """Use the award society directly when its page also identifies the author's ORCID."""
-    society = SOCIETY_DOMAINS.get(honor)
-    if not under_domain(official_host(url), society):
-        return verify_institution_honor(ctx, pending, author, url, honor, year)
-    if urlsplit(url).scheme != "https":
-        return []
-    response = ctx.http.get(url, max_bytes=2_000_000)
-    if not under_domain(official_host(response.url), society):
-        return []
-    page = BeautifulSoup(response.text, "html.parser")
-    orcid = identifier(author.get("orcid"))
-    if not orcid or not any(
-        official_host(link["href"]) == "orcid.org" and identifier(link["href"]) == orcid
-        for link in page.select("a[href]")
-    ):
-        return []
-    source = {"url": response.url, "honor": honor, "award_year": year, "institution_id": None}
-    records = verify_announcement(page, source, {normalized(author["name"]): [{"author": author}]})
-    for record in records:
-        record["identity_basis"] = {"match": "award_page_orcid", "orcid": orcid}
-    return records
-
-
-def verify_institution_honor(ctx, pending, author, url, honor, year):
-    """Confirm a discovered institutional source independently of the search summary."""
+def verify_official_honor(ctx, pending, author, url, honor, year, *,
+                          profiles=(), awarding_organization="", award_date=None):
+    """Establish the publisher's domain and recipient's identity before recording the honor."""
     host = official_host(url)
     if not host or urlsplit(url).scheme != "https":
         return []
-    for org in author.get("institutions") or []:
-        institution_id = identifier(org.get("id")).upper()
-        if not re.fullmatch(r"I[0-9]+", institution_id):
+    cited_institutions = {identifier(org.get("id")) for org in author.get("institutions", [])} - {""}
+    historical_institutions = {
+        identifier(aff["institution"].get("id"))
+        for profile in profiles for aff in profile.get("affiliations") or [] if aff.get("institution")
+    } - {""}
+    # Lookup domains from the author's actual affiliations rather than a configured list of sites.
+    candidates = [("publication_affiliation", key) for key in sorted(cited_institutions)]
+    candidates += [("historical_affiliation", key) for key in sorted(historical_institutions - cited_institutions)]
+    sources = []
+    for basis, key in candidates:
+        if not re.fullmatch(r"i[0-9]+", key):
             continue
         institution = ctx.http.get_json(
-            f"{ctx.openalex.BASE_URL}/institutions/{institution_id}",
+            f"{ctx.openalex.BASE_URL}/institutions/{key.upper()}",
             params=ctx.openalex._params({"select": "id,homepage_url"}),
         )
         domain = official_host(institution.get("homepage_url"))
-        if not under_domain(host, domain):
-            continue
-        candidates = institutional_candidates(pending, institution_id)
-        matching_names = candidates.get(normalized(author["name"]), [])
-        if len(matching_names) != 1:
-            return []
-        response = ctx.http.get(url, max_bytes=2_000_000)
-        final_host = official_host(response.url)
-        if not under_domain(final_host, domain):
-            return []
-        page = BeautifulSoup(response.text, "html.parser")
-        source = {"url": response.url, "honor": honor, "award_year": year, "institution_id": institution_id}
-        records = verify_announcement(page, source, candidates)
-        key = identifier(author.get("id") or author.get("orcid"))
-        for record in records:
-            if identifier(record.get("openalex_id") or record.get("orcid")) == key:
-                return [record]
-        # On a faculty profile the name may be in the heading and the award in an honors row.
-        heading = page.find("h1")
-        if heading and normalized(heading.get_text(" ", strip=True)) == normalized(author["name"]):
-            for node in page.select("p, li, tr"):
-                excerpt = node.get_text(" ", strip=True)
-                if len(excerpt) > 240 or not has_phrase(excerpt, str(year)):
-                    continue
-                award = re.escape(honor)
-                if not re.search(
-                    rf"\b(?:{award}(?:ship)?\s*[,(:–-]?\s*{year}\b|"
-                    rf"{year}\s*[,):–-]?\s*{award}\b)", excerpt, re.I,
-                ):
-                    continue
-                return [{
-                    "name": author["name"], "openalex_id": author.get("id"), "orcid": author.get("orcid"),
-                    "honor": honor, "award_year": year, "source_url": response.url,
-                    "source_excerpt": excerpt,
-                    "identity_basis": {"match": "institution_profile_name", "institution_id": institution_id},
-                }]
+        if under_domain(host, domain):
+            sources.append((basis, key, domain))
+            break
+    if not sources and awarding_organization:
+        result = ctx.http.get_json(f"{ctx.openalex.BASE_URL}/institutions", params=ctx.openalex._params({
+            "search": awarding_organization, "select": "id,display_name,display_name_alternatives,homepage_url",
+        }))
+        for org in result["results"]:
+            names = [org.get("display_name"), *(org.get("display_name_alternatives") or [])]
+            domain = official_host(org.get("homepage_url"))
+            if normalized(awarding_organization) in {normalized(name) for name in names} and under_domain(host, domain):
+                sources.append(("awarding_organization", identifier(org["id"]), domain))
+                break
+    organization_name = normalized(awarding_organization)
+    if not sources and organization_name:
+        registry = ctx.http.get_json("https://api.ror.org/v2/organizations", params={"query": organization_name})
+        for org in registry.get("items", []):
+            if organization_name not in {normalized(item["value"]) for item in org.get("names", [])}:
+                continue
+            domains = [*org.get("domains", []), *(official_host(item["value"]) for item in org.get("links", [])
+                                                if item["type"] == "website")]
+            domain = next((domain for domain in domains if under_domain(host, domain)), None)
+            if domain:
+                sources.append(("awarding_organization", identifier(org["id"]), domain))
+                break
+    if not sources:
         return []
+    basis, organization_id, domain = sources[0]
+    response = ctx.http.get(url, max_bytes=2_000_000)
+    if not under_domain(official_host(response.url), domain) or urlsplit(response.url).scheme != "https":
+        return []
+    page = BeautifulSoup(response.text, "html.parser")
+    orcid = identifier(author.get("orcid")) or next((
+        identifier(profile["orcid"]) for profile in profiles if profile.get("orcid")
+    ), "")
+    source_orcids = {identifier(anchor["href"]) for anchor in page.select("a[href]")
+                     if official_host(anchor["href"]) == "orcid.org"}
+    orcid_match = bool(orcid and orcid in source_orcids)
+    if len(source_orcids) == 1 and orcid and not orcid_match:
+        return []
+    def name_forms(value):
+        exact = normalized(value)
+        words = exact.split()
+        if len(words) < 3:
+            return {exact}
+        compact = " ".join([words[0], *(word for word in words[1:-1] if len(word) > 1), words[-1]])
+        return {exact, compact}
+
+    names = name_forms(author["name"])
+    if not orcid_match:
+        if basis == "publication_affiliation":
+            institutional = institutional_candidates(pending, organization_id)
+            same_name = [row for form, rows in institutional.items() if names & name_forms(form) for row in rows]
+        else:
+            same_name = [row for row in pending if names & name_forms(row["author"]["name"])]
+        if len(same_name) != 1:
+            return []
+
+    announcement = page.find("meta", attrs={"property": "article:published_time"})
+    announcement_date = None
+    if announcement and (value := announcement.get("content")):
+        try:
+            announcement_date = date.fromisoformat(value[:10]).isoformat()
+        except ValueError:
+            pass
+    headings = page.select("h1, h2")
+    is_profile = any(normalized(heading.get_text(" ", strip=True)) in names for heading in headings)
+    author_institutions = {org.get("display_name") for org in author.get("institutions", [])}
+    author_institutions.update(aff["institution"].get("display_name") for profile in profiles
+                               for aff in profile.get("affiliations") or [] if aff.get("institution"))
+    evidence_nodes = [*headings, *page.select("p, li, tr")]
+    for node in evidence_nodes:
+        excerpt = node.get_text(" ", strip=True)
+        if len(excerpt) > 400:
+            continue
+        matches_name = any(has_phrase(excerpt, form) for form in names if form)
+        recipient_affiliation = matches_name and any(has_phrase(excerpt, org) for org in author_institutions if org)
+        if basis == "awarding_organization" and not (orcid_match or recipient_affiliation):
+            continue
+        list_entry = False
+        if node.name in {"li", "tr"} and matches_name and (recipient_affiliation or orcid_match):
+            section = node.find_previous(["h2", "h1"])
+            if section:
+                title = section.get_text(" ", strip=True)
+                if has_phrase(title, honor) or has_phrase(title, honor + "s"):
+                    excerpt = f"{title} · {excerpt}"
+                    list_entry = True
+        if not (has_phrase(excerpt, honor) or has_phrase(excerpt, honor + "s")):
+            continue
+        if not matches_name and not is_profile:
+            continue
+        if re.search(r"\b(nominat\w*|finalists?|shortlist\w*|call for)\b", excerpt, re.I):
+            continue
+        if node.name not in {"h1", "h2"} and not (is_profile or list_entry) and not re.search(
+            r"\b(named|elected|selected|awarded|received|recipient|inducted|recognized|honou?red)\b",
+            excerpt, re.I,
+        ):
+            continue
+        # A supplied year must occur in the award evidence, never only in page metadata.
+        if year is not None and not has_phrase(excerpt, str(year)):
+            continue
+        if year is None and re.search(r"\b(?:19|20)\d{2}\b", excerpt):
+            continue
+        verified_date = None
+        if award_date:
+            proposed = date.fromisoformat(award_date)
+            formats = (proposed.isoformat(), f"{proposed:%B} {proposed.day} {proposed.year}",
+                       f"{proposed.day} {proposed:%B} {proposed.year}")
+            if proposed.year == year and any(has_phrase(excerpt, form) for form in formats):
+                verified_date = proposed.isoformat()
+        return [{
+            "name": author["name"], "openalex_id": author.get("id"), "orcid": orcid or None,
+            "honor": honor, "award_year": year, "award_date": verified_date,
+            "announcement_date": announcement_date, "source_url": response.url,
+            "source_excerpt": excerpt,
+            "identity_basis": {"match": ("official_source_orcid" if orcid_match else
+                                         "award_roster_name_and_affiliation" if basis == "awarding_organization"
+                                         else f"name_and_{basis}"),
+                               "institution_id": organization_id},
+        }]
     return []
 
 

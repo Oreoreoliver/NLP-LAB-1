@@ -18,8 +18,6 @@
   "citation_screening": {
     "pool_limit": 40,
     "from_year": 2019,
-    "to_year": 2026,
-    "honors_file": "verified_honors.json",
-    "honor_page_limit": 2
+    "to_year": 2026
   }
 }

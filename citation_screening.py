@@ -2,6 +2,7 @@
 
 from collections import Counter
 import math
+from datetime import date
 import re
 import unicodedata
 
@@ -84,7 +85,29 @@ def group_versions(candidates):
     return groups, merges
 
 
-def honor_matches(authors, records, publication_year, target_author):
+DEFAULT_SCORING = {
+    "weights": {"relevance": .70, "fulltext": .15, "prestige": .15},
+    "award_timing": {"before_publication": 1., "same_year": .9, "after_publication": .8, "unknown": .8},
+}
+
+
+def load_citation_scoring(overrides):
+    if not isinstance(overrides, dict) or set(overrides) - DEFAULT_SCORING.keys():
+        raise ValueError("citation_scoring must contain only weights and award_timing")
+    policy = {}
+    for group, defaults in DEFAULT_SCORING.items():
+        values = overrides.get(group, {})
+        if not isinstance(values, dict) or set(values) - defaults.keys() or any(
+            type(value) not in (float, int) or not 0 <= value <= 1 for value in values.values()
+        ):
+            raise ValueError(f"invalid citation_scoring.{group}; use numeric values from 0 to 1")
+        policy[group] = {**defaults, **values}
+    if not math.isclose(sum(policy["weights"].values()), 1.0):
+        raise ValueError("citation_scoring.weights must sum to 1")
+    return policy
+
+
+def honor_matches(authors, records, publication_year, target_author, publication_date=None):
     matches = []
     for author in authors:
         author_id, orcid = identifier(author.get("id")), identifier(author.get("orcid"))
@@ -103,6 +126,15 @@ def honor_matches(authors, records, publication_year, target_author):
                 if year and publication_year:
                     timing = ("before_publication" if year < publication_year else
                               "after_publication" if year > publication_year else "same_year")
+                if timing == "same_year" and publication_date and record.get("award_date"):
+                    try:
+                        award_date = date.fromisoformat(record["award_date"])
+                        work_date = date.fromisoformat(publication_date)
+                    except ValueError:
+                        pass
+                    else:
+                        if award_date != work_date:
+                            timing = "before_publication" if award_date < work_date else "after_publication"
                 matches.append({**record, "author": author, "matched_by": match,
                                 "timing": timing, "status": "source_verified"})
     return matches
@@ -116,7 +148,7 @@ def fulltext_score(locations):
     return 0.0
 
 
-def rank_candidates(candidates, target, honors, limit, target_author=None, *, honor_weight=HONOR_WEIGHT):
+def rank_candidates(candidates, target, honors, limit, target_author=None, *, honor_weight=HONOR_WEIGHT, scoring=None):
     groups, merges = group_versions(candidates)
     target_title = terms(target.get("title"))
     target_abstract = terms(target.get("abstract")) - target_title
@@ -144,15 +176,28 @@ def rank_candidates(candidates, target, honors, limit, target_author=None, *, ho
         locations = list({(loc["pdf_url"], loc["landing_page_url"], loc["version"], loc["is_oa"]): loc
                           for loc in locations}.values())
         availability = fulltext_score(locations)
-        matches = honor_matches(canonical["authors"], honors, canonical["publication_year"], target_author)
-        # Honors awarded later are recorded but do not affect the historical priority.
+        matches = honor_matches(canonical["authors"], honors, canonical["publication_year"], target_author,
+                                canonical.get("publication_date"))
         known_at_publication = any(m["timing"] == "before_publication" for m in matches)
-        score = 0.70 * relevance + 0.15 * availability + honor_weight * known_at_publication
+        if scoring:
+            weights = scoring["weights"]
+            prestige = max((scoring["award_timing"][match["timing"]] for match in matches), default=0.)
+        else:
+            weights = {"relevance": .70, "fulltext": .15, "prestige": honor_weight}
+            prestige = float(known_at_publication)
+        contributions = {"relevance": weights["relevance"] * relevance,
+                         "fulltext": weights["fulltext"] * availability,
+                         "prestige": weights["prestige"] * prestige}
+        score = sum(contributions.values())
         reasons = {
             "relevance": round(relevance, 6),
             "matched_title_terms": sorted(target_title & matched),
             "matched_abstract_terms": sorted(target_abstract & matched),
             "open_fulltext_hint": availability,
+            "abstract_available": any(bool(work["abstract"]) for work in group),
+            "author_prestige": prestige,
+            "author_prestige_status": "verified_in_pool" if matches else "no_verified_evidence",
+            "score_contributions": {key: round(value, 6) for key, value in contributions.items()},
             "honor_before_publication": known_at_publication,
             "citation_context_status": "requires_full_text",
             "priority_score": round(score, 6),
@@ -172,6 +217,9 @@ def rank_candidates(candidates, target, honors, limit, target_author=None, *, ho
             )
             candidate["max_relevance"] = max(candidate["max_relevance"], round(relevance, 6))
             candidate["citing_work_ids"].append(canonical["citing_work_id"])
+            institutions = {org["id"]: org for org in candidate["author"].get("institutions", []) if org.get("id")}
+            institutions.update({org["id"]: org for org in author.get("institutions", []) if org.get("id")})
+            candidate["author"] = {**candidate["author"], "institutions": list(institutions.values())}
     ranked.sort(key=lambda item: (-item["screening"]["priority_score"],
                                    -(item["cited_by_count"] or 0), item["citing_work_id"]))
     for rank, candidate in enumerate(ranked, 1):
