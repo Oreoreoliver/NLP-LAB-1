@@ -1,5 +1,6 @@
 """Persisted stages for model-directed scholar retrieval."""
 
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 import json
@@ -11,7 +12,7 @@ from urllib.error import URLError
 from citation_screening import HONOR_WEIGHT, identifier, load_citation_scoring
 from evidence_followup import (
     follow_identity, institutional_candidates, normalized, official_host, page_soup,
-    verify_announcement, verify_official_honor,
+    inspect_official_honor, institution_domains, verify_announcement,
 )
 from fetch_citing_works import fetch_candidates, rank_candidate_pool
 from run_retrieval import collect_verified_catalog, load_screening_config, open_context
@@ -27,6 +28,20 @@ def dynamic_honor_coverage(checks):
         "authors_verified": len({event["author_id"] for event in checks if event["outcome"] == "verified"}),
         "pages_checked": len(checks),
     }
+
+
+def honor_source_coverage(checks):
+    """Count physical URLs separately from repeated claims on the same document."""
+    by_url = {}
+    for event in checks:
+        source = event.get("source_check") or {}
+        address = (source.get("final_url") or event["source_url"]).split("#", 1)[0]
+        summary = by_url.setdefault(address, {"official": False, "readable": False})
+        summary["official"] |= bool(source.get("official"))
+        summary["readable"] |= bool(source.get("readable"))
+    reasons = Counter(event["source_check"]["reason"] for event in checks if event.get("source_check"))
+    return {"distinct_sources": len(by_url), "official_sources": sum(v["official"] for v in by_url.values()),
+            "readable_sources": sum(v["readable"] for v in by_url.values()), "outcomes": dict(reasons)}
 
 
 def author_review_keys(author):
@@ -444,9 +459,11 @@ class StagedRun:
                            "fulltext_handoff_count": len(row.get("fulltext_handoff", []))})
         dynamic_checks = [event for event in events if event.get("action") == "verify_discovered_honor"]
         limit = state.get("honor_verification_limit")
+        sources = honor_source_coverage(dynamic_checks)
         return {"run_id": self.run_id, "stage": "citation_review", "queues": queues,
-                "remaining_discovered_checks": None if limit is None else max(0, limit - len(dynamic_checks)),
+                "remaining_discovered_checks": None if limit is None else max(0, limit - sources["distinct_sources"]),
                 "dynamic_honor_coverage": dynamic_honor_coverage(dynamic_checks),
+                "honor_sources": sources,
                 "author_screening": author_screening_coverage(
                     read_json(self.result / "07_author_screening.json", {}), events),
                 **({"remaining_source_budget": max(0, state["honor_page_limit"] - len(used)),
@@ -622,8 +639,28 @@ class StagedRun:
         return {"run_id": self.run_id, "outcome": outcome,
                 "author_screening": author_screening_coverage(registry, read_json(self.events_path, []))}
 
+    def plan_author_search(self, target, author_id):
+        state = self.require("citation_review")
+        pool = read_json(self.result / f"pool_{target.rsplit('/', 1)[-1]}.json", {})
+        authors = pool.get("initial_ranking", {}).get("authors_needing_review", [])
+        author = next((entry["author"] for entry in authors if author_id in author_review_keys(entry["author"])), None)
+        if author is None:
+            raise ValueError("choose an author from the original citation pool")
+        ctx = open_context(self.settings(state))
+        affiliations = list(institution_domains(ctx, author, ()))
+        name = author["name"].replace('"', " ")
+        identity = f'"{name}"'
+        domains = list(dict.fromkeys(domain for _, _, domain in affiliations))
+        return {"author_id": author_id, "name": author["name"], "orcid": author.get("orcid"),
+                "institution_domains": domains,
+                "identity_queries": [f"{identity} site:{domain} faculty" for domain in domains]
+                or [f"{identity} faculty official profile"],
+                "award_queries": [f'{identity} site:{domain} (fellow OR award OR 获奖)' for domain in domains]
+                or [f'{identity} (fellow OR award) official school news']}
+
     def verify_discovered_honor(self, target, author_id, url, honor, year, search_query, reason,
-                                awarding_organization="", award_date=None):
+                                awarding_organization="", award_date=None, publishing_organization="",
+                                official_linking_url="", author_alias="", identity_source_url=""):
         state = self.require("citation_review")
         results = read_json(self.result / "05_citing_candidates.json")
         row = next((item for item in results if item["target_work_id"] == target), None)
@@ -638,7 +675,11 @@ class StagedRun:
         events = read_json(self.events_path, [])
         checks = [event for event in events if event.get("action") == "verify_discovered_honor"]
         limit = state.get("honor_verification_limit")
-        if limit is not None and len(checks) >= limit:
+        prior_sources = {(event.get("source_check", {}).get("final_url") or event["source_url"]).split("#", 1)[0]
+                         for event in checks}
+        known_submissions = {event["source_url"].split("#", 1)[0] for event in checks}
+        new_source = url.split("#", 1)[0] not in (known_submissions | prior_sources)
+        if limit is not None and new_source and len(prior_sources) >= limit:
             raise ValueError("configured honor_verification_limit exhausted")
         if any(event["author_id"] in author_review_keys(author) and event["source_url"] == url
                and normalized(event["proposed_honor"]) == normalized(honor)
@@ -649,26 +690,27 @@ class StagedRun:
         registry = read_json(self.result / "07_author_screening.json", {})
         profile = next((item for item in registry.get("authors", []) if author_id in item["identifiers"]), {})
         profiles = profile.get("profiles", [])
-        evidence = []
-        outcome = "no_verified_match"
-        failure = None
-        try:
-            if not profile.get("identity_conflict"):
-                evidence = verify_official_honor(
-                    ctx, reviewable, author, url, honor, year,
-                    profiles=profiles, awarding_organization=awarding_organization,
-                    award_date=award_date,
-                )
-        except (ctx.http_error, URLError, ValueError, KeyError, TypeError) as error:
-            outcome = "source_unavailable"
-            failure = {"error_type": type(error).__name__,
-                       "http_status": getattr(error, "status", None) or getattr(error, "code", None)}
+        inspection = {"reason": "identity_conflict", "evidence": [], "official": False, "readable": False}
+        if not profile.get("identity_conflict"):
+            inspection = inspect_official_honor(
+                ctx, reviewable, author, url, honor, year, profiles=profiles,
+                awarding_organization=awarding_organization, award_date=award_date,
+                publishing_organization=publishing_organization, official_linking_url=official_linking_url,
+                author_alias=author_alias, identity_source_url=identity_source_url,
+            )
+        evidence = inspection.pop("evidence")
+        outcome = "source_unavailable" if inspection["reason"] in {
+            "http_error", "empty_document", "pdf_preview_without_document", "redirect_not_evidence",
+            "pdf_has_no_readable_text", "invalid_pdf", "unsupported_document",
+        } else "no_verified_match"
+        failure = ({"error_type": inspection.get("error_type"), "http_status": inspection.get("http_status")}
+                   if outcome == "source_unavailable" else None)
         changes = []
         fallback = None
         if evidence:
             outcome = "verified"
             changes = self.record_honors(args, results, evidence)
-        elif not profile.get("identity_conflict") and (limit is None or len(checks) + 1 < limit):
+        elif not profile.get("identity_conflict") and (limit is None or len(prior_sources) + new_source < limit):
             aliases = set(profile.get("identifiers", [])) | {author_id}
             tried = [event["source_url"] for event in checks if event["author_id"] in aliases]
             fallback = honor_source_fallback(author, profiles, honor, year, [*tried, url], awarding_organization)
@@ -677,9 +719,11 @@ class StagedRun:
                  source_id=url, source_url=url, search_query=search_query, outcome=outcome,
                  proposed_honor=honor, proposed_award_year=year,
                  proposed_awarding_organization=awarding_organization, proposed_award_date=award_date,
+                 publishing_organization=publishing_organization, official_linking_url=official_linking_url,
+                 author_alias=author_alias, identity_source_url=identity_source_url, source_check=inspection,
                  model_reason=reason, evidence=evidence, changes=changes, failure=failure, fallback=fallback)
         return {"run_id": self.run_id, "outcome": outcome, "evidence": evidence, "failure": failure,
-                "fallback": fallback, "review": self.citation_view(state)}
+                "source_check": inspection, "fallback": fallback, "review": self.citation_view(state)}
 
     def finish(self, reason):
         state = self.state()

@@ -10,9 +10,9 @@ description: 分阶段核验目标学者和引用者身份，选择代表作，�
 1. 用 `resolve_identity` 获取初步身份。若返回 `identity_review`，读候选与冲突，决定用 `check_identity` 的哪种补查策略，并说明哪条线索有区分度。可查主页与出版记录，也可核验一个候选的 ORCID。证据仍不足且没有有效补查时，按当前状态结束。
 2. 身份确认后调用 `list_representative_candidates`。依据用户的调查重点、候选得分、主题或时期覆盖选择论文，用 `select_representatives` 提交论文 ID 和逐篇理由。在用户给出的数量上限内保留有证据的选择。
 3. 用 search_citing_works 得到全文优先论文与全池作者初筛覆盖，再用 list_citing_author_leads 一次查看每篇代表作的 relevance 和 academic_record 首屏线索，各篇都给予独立的核验机会。需看论文、ORCID 或机构历史时再用 list_citing_authors 展开，按 next_offset 翻页。基于各位作者关联的主题、论文数、OpenAlex 学术记录和身份线索综合选择。OpenAlex 指标仅用于查证优先级。引用论文是否已排进全文队列、是否可能进前 K 均不作为门槛。
-   - 查证时先覆盖不同作者，再重试同一个人。通过 DSH 的 web_search 用实际作者姓名与机构逐人找正式荣誉证据。可以并行发送不同作者的搜索。只把有学术声望意义的正式会士、研究奖或同类同行评定的学术荣誉提交核验，说明选择理由。学校名望、职称、普通会员、候选提名或仅有媒体转述不作为荣誉。
-   - 通过 verify_discovered_honor 提交官方网页及适当的机构、准确奖励名称、年份和入口查询。论文发表年份、获评年份及网页公布年份是不同字段。核验通过的是具体荣誉。同一位作者若先证实一个缺年份的荣誉，且搜索中还找到另一个荣誉的有年份官方证据，可以继续核验。同一次运行的候选表用已核验荣誉中得分最高的一条。获评年份或日期没有原文证据时填 null。若仅找到颁奖方官网，再提供 awarding_organization，工具会核验机构官网域名以及获奖人的 ORCID 或名录条目所列机构。
-   - 首个来源返回 source_unavailable 时，看返回的 failure 和 fallback。已有高可信度的人名、机构和荣誉线索时，用 fallback.search_routes 再搜一个独立的官方入口：先试作者所在或曾任机构的新闻、实验室或教师主页，也可查颁奖机构的另一官方名录。ORCID 和官方个人主页可辅助找线索；正文打不开时，搜索摘要仅用于发现 URL。换用 fallback.attempted_urls 之外的网页，优先换站点，不要反复提交同一失败页。用 verify_discovered_honor 查新发现的原网页。如果备用方向都没有可采信证据，或已经用完用户配置的查证额度，记录实际阻碍。第一轮可先保留需要补查的作者，再在收尾前集中处理。
+   - 先从本轮作者出发，用 plan_citing_author_search 的机构域名、姓名和 ORCID 搜索身份档案与官方新闻，再根据来源正文确定具体荣誉。可以并行搜索不同作者。正式会士、同行评定研究奖等可送核验；职称、普通会员和提名属于其他信息。来源摘要只用于发现链接。
+   - verify_discovered_honor 中的 honor 是待核验线索，年份不明确可传 null，工具会从有出处的标题、表格或名录读取日期。awarding_organization 填颁奖机构，publishing_organization 填网页发布机构，两者可不同。第三方 PDF/预览链接须先找到直接 PDF 下载和正式网站上指向该 PDF 的页面，用 official_linking_url 附上官方链接。若正文使用不同语言或简称，只有找到能绑定两个姓名的机构人物档案后，才提交 author_alias 与 identity_source_url。
+   - 看 source_check.reason 决定下一步。publisher_unconfirmed 先补发布机构或官网到附件的链路；http_error、empty_document、redirect_not_evidence、pdf_preview_without_document 则现场换独立官方入口；identity_unconfirmed 先找姓名和机构锚点；claim_not_supported 回看网页所载的实际奖项和时间。对打不开或不含有效内容的同一页不靠换奖名、年份反复提交。可读的同一份名录允许核验多个不同荣誉或作者。首次来源失败时可用 fallback.search_routes。
    - 搜过但没有可用来源时调用 record_citing_author_search，保存搜索而未核验的状态。分开报告尚未搜索、已搜索未证实和已核验，不把一次失败表述为没有头衔。查证停止时使用工具返回的覆盖统计说明已看过的作者、实际搜索和实际核验人数，明确用户的要求或实际阻碍。
    - 荣誉核验后工具更新分数与重要学者引用清单，保留时间关系并给不同时间不同加权。用 fulltext_handoff 合并两路结果，每对代表作和引用论文只交接一次。正文中的正面评价、采用和扩展需定位原文。
 4. 调用 `finish_scholar_retrieval` 结束本次调查，报告确认的学者、所选代表作、全文优先候选数、重要学者引用线索、全池及覆盖人数、证据和产物路径。已有运行可用 `get_retrieval_summary` 查询。

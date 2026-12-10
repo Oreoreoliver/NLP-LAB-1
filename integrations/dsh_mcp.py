@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from staged_retrieval import StagedRun, author_screening_coverage, dynamic_honor_coverage
+from staged_retrieval import StagedRun, author_screening_coverage, dynamic_honor_coverage, honor_source_coverage
 RUNS = ROOT / "runs" / "dsh"
 MCP = FastMCP("nlp-lab")
 
@@ -40,6 +40,7 @@ def run_summary(run_id):
     queues = read_json(result / "05_citing_candidates.json") or []
     decisions = read_json(result / "06_decisions.json") or []
     substantive = [row for row in decisions if row["action"] != "review_citing_author_page"]
+    honor_checks = [row for row in decisions if row["action"] == "verify_discovered_honor"]
     return {
         "run_id": run_id,
         "status": state["status"],
@@ -61,9 +62,8 @@ def run_summary(run_id):
         } for row in substantive[:12]],
         "decision_count": len(substantive),
         "author_screening": author_screening_coverage(read_json(result / "07_author_screening.json") or {}, decisions),
-        "dynamic_honor_coverage": dynamic_honor_coverage([
-            row for row in decisions if row["action"] == "verify_discovered_honor"
-        ]),
+        "dynamic_honor_coverage": dynamic_honor_coverage(honor_checks),
+        "honor_sources": honor_source_coverage(honor_checks),
         "artifacts": {file.name: file.relative_to(ROOT).as_posix()
                       for file in sorted(result.glob("*.json"))},
     }
@@ -300,16 +300,25 @@ async def list_citing_author_leads(run_id: str) -> dict:
 
 
 @MCP.tool()
+async def plan_citing_author_search(run_id: str, target_work_id: str, author_id: str) -> dict:
+    """Get runtime identity anchors and institution-scoped web queries before choosing award terms."""
+    return await asyncio.to_thread(run_stage, run_id, "plan_author_search", target_work_id, author_id)
+
+
+@MCP.tool()
 async def verify_discovered_honor(
     run_id: str, target_work_id: str, author_id: str, source_url: str,
     honor: str, award_year: Annotated[int, Field(ge=1900, le=2100)] | None,
     search_query: str, reason: str, awarding_organization: str = "", award_date: date | None = None,
+    publishing_organization: str = "", official_linking_url: str = "",
+    author_alias: str = "", identity_source_url: str = "",
 ) -> dict:
     """Check an official source's exact research honor, identity, and timing. Leave unknown award dates null."""
     return await asyncio.to_thread(
         run_stage, run_id, "verify_discovered_honor", target_work_id, author_id,
         source_url, decision_reason(honor), award_year, decision_reason(search_query), decision_reason(reason),
         awarding_organization.strip(), award_date.isoformat() if award_date else None,
+        publishing_organization.strip(), official_linking_url.strip(), author_alias.strip(), identity_source_url.strip(),
     )
 
 
