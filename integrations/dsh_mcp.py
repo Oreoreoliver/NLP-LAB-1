@@ -39,6 +39,7 @@ def run_summary(run_id):
     selected = read_json(result / "04_selected_works.json") or {}
     queues = read_json(result / "05_citing_candidates.json") or []
     decisions = read_json(result / "06_decisions.json") or []
+    substantive = [row for row in decisions if row["action"] != "review_citing_author_page"]
     return {
         "run_id": run_id,
         "status": state["status"],
@@ -57,8 +58,8 @@ def run_summary(run_id):
         "decisions": [{
             "stage": row["stage"], "action": row["action"], "outcome": row["outcome"],
             "target_work_id": row.get("target_work_id"), "reason": row.get("reason"),
-        } for row in decisions[:12]],
-        "decision_count": len(decisions),
+        } for row in substantive[:12]],
+        "decision_count": len(substantive),
         "author_screening": author_screening_coverage(read_json(result / "07_author_screening.json") or {}, decisions),
         "dynamic_honor_coverage": dynamic_honor_coverage([
             row for row in decisions if row["action"] == "verify_discovered_honor"
@@ -290,6 +291,12 @@ async def list_citing_authors(run_id: str, target_work_id: str,
                              order: Literal["relevance", "academic_record"] = "relevance") -> dict:
     """Page through all authors, including works outside the reading queue. Use both orderings for coverage."""
     return await asyncio.to_thread(run_stage, run_id, "list_citing_authors", target_work_id, offset, order)
+
+
+@MCP.tool()
+async def list_citing_author_leads(run_id: str) -> dict:
+    """Compare both author rankings for every representative work in one compact review."""
+    return await asyncio.to_thread(run_stage, run_id, "author_review_overview")
 
 
 @MCP.tool()

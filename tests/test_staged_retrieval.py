@@ -216,7 +216,8 @@ class StagedRetrievalTests(unittest.TestCase):
     def test_author_registry_groups_matching_orcids_across_papers(self):
         self.state["citation_scoring"] = load_citation_scoring({})
         self.run.transition(self.state, "citation_review")
-        rows = [{"target_work_id": "https://openalex.org/W10", "candidates": [], "authors_needing_review": [
+        rows = [{"target_work_id": "https://openalex.org/W10", "target_title": "One", "candidates": [],
+                 "authors_needing_review": [
             {"author": {"id": key, "orcid": "0000-0000-0000-0001", "name": "Jane Author"},
              "citing_work_ids": [citing], "max_relevance": .1}
             for key, citing in [("A1", "W1"), ("A2", "W2")]
@@ -235,6 +236,13 @@ class StagedRetrievalTests(unittest.TestCase):
         self.assertEqual(authors["total"], 1)
         self.assertEqual(authors["authors"][0]["author_ids"], ["a1", "a2"])
         self.assertEqual(authors["authors"][0]["review_status"], "no_reliable_source")
+        overview = self.run.author_review_overview()
+        self.assertEqual(overview["targets"][0]["leads"][0]["academic_record_rank"], 1)
+        self.assertEqual(overview["targets"][0]["leads"][0]["relevance_rank"], 1)
+        events = json.loads(self.run.events_path.read_text(encoding="utf-8"))
+        self.assertEqual([row["order"] for row in events if row["action"] == "review_citing_author_page"],
+                         ["academic_record", "relevance"])
+
 
     def test_accepts_live_directory_publisher_and_separates_award_from_news_date(self):
         author = {"name": "Sam Researcher", "id": "A1", "orcid": "0000-0000-0000-0001"}
@@ -318,6 +326,49 @@ class StagedRetrievalTests(unittest.TestCase):
         page.h1.string = "Two researchers nominated as Example Society Fellows for 2026"
         self.assertEqual(announcement_recipient(page, {"sam author"}, "Example Society Fellow", 2026),
                          ([], None))
+
+    def test_verified_author_can_submit_a_different_dated_honor(self):
+        target = "https://openalex.org/W10"
+        author = {"id": "A1", "name": "Taylor Example", "institutions": [{"id": "I20"}]}
+        work = {"citing_work_id": "W11", "title": "Learning Speech", "publication_year": 2024,
+                "authors": [author], "abstract": "", "locations": [], "doi": None,
+                "type": "article", "cited_by_count": 0}
+        self.state["citation_scoring"] = load_citation_scoring({})
+        self.run.transition(self.state, "citation_review")
+        metadata = {"title": "Learning Speech"}
+        ranking = rank_candidate_pool([work], metadata, [], 1, scoring=self.state["citation_scoring"])
+        write_json(self.run.result / "05_citing_candidates.json", [
+            {"target_work_id": target, "target_title": metadata["title"], "requested_limit": 1, **ranking},
+        ])
+        write_json(self.run.result / "pool_W10.json", {
+            "records": [work], "target_metadata": metadata, "initial_ranking": ranking,
+        })
+
+        def page(url, **_kwargs):
+            return SimpleNamespace(url=url, text="<h1>Taylor Example named Example Society Fellow</h1>"
+                                    "<h2>Taylor Example awarded 2022 Research Medal</h2>")
+
+        ctx = SimpleNamespace(http=SimpleNamespace(
+            get=page, get_json=lambda *_args, **_kwargs: {"homepage_url": "https://example.edu"},
+        ), http_error=RuntimeError, openalex=SimpleNamespace(
+            BASE_URL="https://api.openalex.org", _params=lambda params: params,
+        ))
+        url = "https://example.edu/honors"
+        with patch("staged_retrieval.open_context", return_value=ctx):
+            first = self.run.verify_discovered_honor(target, "a1", url, "Example Society Fellow", None,
+                                                      "Taylor Example society fellow", "a profile reported the honor")
+            self.assertEqual(first["outcome"], "verified")
+            self.assertEqual(first["review"]["queues"][0]["unverified_author_count"], 0)
+            second = self.run.verify_discovered_honor(target, "a1", url, "Research Medal", 2022,
+                                                       "Taylor Example medal", "a dated claim appeared separately")
+            self.assertEqual(second["outcome"], "verified")
+            with self.assertRaisesRegex(ValueError, "already checked"):
+                self.run.verify_discovered_honor(target, "a1", url, "Research Medal", 2022,
+                                                   "Taylor Example medal", "the same claim")
+        queue = json.loads((self.run.result / "05_citing_candidates.json").read_text())[0]
+        self.assertEqual(len(queue["candidates"][0]["honors"]), 2)
+        self.assertEqual(queue["candidates"][0]["screening"]["score_contributions"]["prestige"], .15)
+        self.assertEqual(second["review"]["dynamic_honor_coverage"]["authors_verified"], 1)
 
     def test_finishing_ambiguous_identity_records_stopping_decision(self):
         self.run.transition(self.state, "identity_review")

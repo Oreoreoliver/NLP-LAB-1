@@ -40,10 +40,17 @@ def author_screening_coverage(registry, events):
     verified = {event.get("author_id") for event in events
                 if event.get("action") == "verify_discovered_honor" and event.get("outcome") == "verified"}
     authors = registry.get("authors", [])
+    viewed = {author_id for event in events if event.get("action") == "review_citing_author_page"
+              for author_id in event["visible_author_ids"]}
+    overview = {(event["target_work_id"], event["order"]) for event in events
+                if event.get("action") == "review_citing_author_page" and event["offset"] == 0}
     found = sum(bool(set(row["identifiers"]) & searched) for row in authors)
     confirmed = sum(bool(set(row["identifiers"]) & verified) for row in authors)
     return {"pool_authors": len(authors),
             "openalex_profiles_loaded": sum(bool(row["profiles"]) for row in authors),
+            "authors_viewed": sum(bool(set(row["identifiers"]) & viewed) for row in authors),
+            "targets_relevance_first_page": sum(order == "relevance" for _, order in overview),
+            "targets_academic_first_page": sum(order == "academic_record" for _, order in overview),
             "authors_searched": found, "authors_not_searched": len(authors) - found,
             "authors_verified": confirmed, "authors_searched_unverified": found - confirmed,
             "profile_diagnostics": registry.get("diagnostics", [])}
@@ -535,6 +542,11 @@ class StagedRun:
                                 for author in paper["authors"] if author_review_keys(author) & set(aliases)
                                 for org in author.get("institutions", [])}
                 statuses = [reviews[key] for key in item["identifiers"] if key in reviews]
+                identity_keys = set(item["identifiers"])
+                verified = [{"honor": evidence["honor"], "award_year": evidence["award_year"],
+                             "source_url": evidence["source_url"]}
+                            for event in events if event.get("author_id") in identity_keys
+                            for evidence in event.get("evidence", [])]
                 page.append({
                     "author_ids": aliases, "name": item["name"], "publication_institutions": list(institutions.values()),
                     "openalex_profiles": [{
@@ -544,12 +556,19 @@ class StagedRun:
                                                     if aff.get("institution")],
                     } for p in item["profiles"]],
                     "identity_conflict": item["identity_conflict"], "max_relevance": link["max_relevance"],
-                    "review_status": "verified" if "verified" in statuses else statuses[-1] if statuses else "not_searched",
+                    "review_status": "verified" if verified else statuses[-1] if statuses else "not_searched",
+                    "verified_honors": verified,
                     "citing_works": [{
                         "work_id": paper["citing_work_id"], "title": paper["title"], "year": paper["publication_year"],
                         "rank": paper["screening"]["rank"], "relevance": paper["screening"]["relevance"],
                     } for paper in papers],
                 })
+            if page and not any(event.get("action") == "review_citing_author_page"
+                                and event["target_work_id"] == target and event["order"] == order
+                                and event["offset"] == offset for event in events):
+                self.log(stage="author_screening", action="review_citing_author_page", outcome="viewed",
+                         target_work_id=target, order=order, offset=offset,
+                         visible_author_ids=sorted({key for item in page for key in item["author_ids"]}))
             return {"target_work_id": target, "total": len(rows), "order": order, "authors": page,
                     "next_offset": offset + 12 if offset + 12 < len(rows) else None}
         return {
@@ -565,6 +584,31 @@ class StagedRun:
                 } for key in entry["citing_work_ids"] if key in works],
             } for entry in pending[offset:offset + 12]],
         }
+
+    def author_review_overview(self):
+        self.require("citation_review")
+        rows = read_json(self.result / "05_citing_candidates.json")
+        targets = []
+        for row in rows:
+            if row.get("status") == "query_failed":
+                continue
+            target = row["target_work_id"]
+            leads = {}
+            for order in ("relevance", "academic_record"):
+                page = self.list_citing_authors(target, 0, order)
+                for rank, author in enumerate(page["authors"], 1):
+                    aliases = author.get("author_ids") or [author["author_id"]]
+                    lead = leads.setdefault(aliases[0], {
+                        "author_id": aliases[0], "name": author["name"],
+                        "institutions": author.get("publication_institutions", []),
+                        "h_index": max((profile.get("h_index") or 0 for profile in author.get("openalex_profiles", [])),
+                                       default=0) or None,
+                        "max_relevance": author["max_relevance"], "citing_works": len(author["citing_works"]),
+                        "review_status": author.get("review_status", "not_searched"),
+                    })
+                    lead[order + "_rank"] = rank
+            targets.append({"target_work_id": target, "title": row["target_title"], "leads": list(leads.values())})
+        return {"run_id": self.run_id, "targets": targets}
 
     def record_author_search(self, target, author_id, query, outcome, reason):
         self.require("citation_review")
@@ -585,18 +629,21 @@ class StagedRun:
         row = next((item for item in results if item["target_work_id"] == target), None)
         if row is None:
             raise ValueError("choose a target_work_id from search_citing_works")
-        pending = row.get("authors_needing_review", [])
-        author = next((item["author"] for item in pending
-                       if identifier(item["author"].get("id") or item["author"].get("orcid")) == author_id), None)
+        # Use the original eligible authors rather than the pending queue, which shrinks after verification.
+        pool = read_json(self.result / f"pool_{target.rsplit('/', 1)[-1]}.json", {})
+        reviewable = pool.get("initial_ranking", row).get("authors_needing_review", [])
+        author = next((item["author"] for item in reviewable if author_id in author_review_keys(item["author"])), None)
         if author is None:
-            raise ValueError("choose a pending author from list_citing_authors")
+            raise ValueError("choose an author from the original citation pool")
         events = read_json(self.events_path, [])
         checks = [event for event in events if event.get("action") == "verify_discovered_honor"]
         limit = state.get("honor_verification_limit")
         if limit is not None and len(checks) >= limit:
             raise ValueError("configured honor_verification_limit exhausted")
-        if any(event["author_id"] == author_id and event["source_url"] == url for event in checks):
-            raise ValueError("this source was already checked for the author")
+        if any(event["author_id"] in author_review_keys(author) and event["source_url"] == url
+               and normalized(event["proposed_honor"]) == normalized(honor)
+               and event["proposed_award_year"] == year for event in checks):
+            raise ValueError("this source and claim were already checked for the author")
         args = self.settings(state)
         ctx = open_context(args)
         registry = read_json(self.result / "07_author_screening.json", {})
@@ -608,7 +655,7 @@ class StagedRun:
         try:
             if not profile.get("identity_conflict"):
                 evidence = verify_official_honor(
-                    ctx, pending, author, url, honor, year,
+                    ctx, reviewable, author, url, honor, year,
                     profiles=profiles, awarding_organization=awarding_organization,
                     award_date=award_date,
                 )
@@ -628,8 +675,9 @@ class StagedRun:
         self.log(stage="citing_author_honor", trigger="web_source_selected_by_model",
                  action="verify_discovered_honor", target_work_id=target, author_id=author_id,
                  source_id=url, source_url=url, search_query=search_query, outcome=outcome,
-                 proposed_honor=honor, proposed_award_year=year, model_reason=reason,
-                 evidence=evidence, changes=changes, failure=failure, fallback=fallback)
+                 proposed_honor=honor, proposed_award_year=year,
+                 proposed_awarding_organization=awarding_organization, proposed_award_date=award_date,
+                 model_reason=reason, evidence=evidence, changes=changes, failure=failure, fallback=fallback)
         return {"run_id": self.run_id, "outcome": outcome, "evidence": evidence, "failure": failure,
                 "fallback": fallback, "review": self.citation_view(state)}
 
