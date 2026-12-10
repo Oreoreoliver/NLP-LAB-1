@@ -8,11 +8,12 @@ import re
 import sqlite3
 from types import SimpleNamespace
 from urllib.error import URLError
+from uuid import uuid4
 
 from citation_screening import HONOR_WEIGHT, identifier, load_citation_scoring
 from evidence_followup import (
     follow_identity, institutional_candidates, normalized, official_host, page_soup,
-    inspect_official_honor, institution_domains, verify_announcement,
+    inspect_official_honor, institution_domains, preview_honor_source, verify_announcement,
 )
 from fetch_citing_works import fetch_candidates, rank_candidate_pool
 from run_retrieval import collect_verified_catalog, load_screening_config, open_context
@@ -50,7 +51,7 @@ def author_review_keys(author):
 
 def author_screening_coverage(registry, events):
     searched = {event.get("author_id") for event in events
-                if event.get("action") in {"verify_discovered_honor", "record_citing_author_search"}
+                if event.get("action") in {"verify_discovered_honor", "record_citing_author_search", "read_citing_author_source"}
                 and event.get("outcome") != "search_unavailable"}
     verified = {event.get("author_id") for event in events
                 if event.get("action") == "verify_discovered_honor" and event.get("outcome") == "verified"}
@@ -658,9 +659,72 @@ class StagedRun:
                 "award_queries": [f'{identity} site:{domain} (fellow OR award OR 获奖)' for domain in domains]
                 or [f'{identity} (fellow OR award) official school news']}
 
+    def read_author_source(self, target, author_id, url, search_query, publishing_organization="",
+                           awarding_organization="", official_linking_url=""):
+        state = self.require("citation_review")
+        target = f"https://openalex.org/{target.rsplit('/', 1)[-1]}"
+        pool = read_json(self.result / f"pool_{target.rsplit('/', 1)[-1]}.json", {})
+        authors = pool.get("initial_ranking", {}).get("authors_needing_review", [])
+        author = next((entry["author"] for entry in authors if author_id in author_review_keys(entry["author"])), None)
+        if author is None:
+            raise ValueError("choose an author from the original citation pool")
+        path = self.result / "08_citing_source_reads.json"
+        reads = read_json(path, [])
+        inputs = {"publishing_organization": publishing_organization, "awarding_organization": awarding_organization,
+                  "official_linking_url": official_linking_url}
+        for prior in reads:
+            if (prior["target_work_id"], prior["author_id"], prior["source_url"], prior["inputs"]) == (target, author_id, url, inputs):
+                return prior
+        limit = state.get("honor_verification_limit")
+        if limit is not None and url not in {r["source_url"] for r in reads} and len({r["source_url"] for r in reads}) >= limit:
+            raise ValueError("configured honor_verification_limit exhausted")
+        registry = read_json(self.result / "07_author_screening.json", {})
+        profile = next((item for item in registry.get("authors", []) if author_id in item["identifiers"]), {})
+        ctx = open_context(self.settings(state))
+        audit = preview_honor_source(ctx, author, url, profiles=profile.get("profiles", []), **inputs)
+        status = audit["reason"]
+        if status == "publisher_unconfirmed":
+            next_action = "find_publisher_or_official_link"
+        elif audit.get("readable"):
+            next_action = "select_original_evidence_or_find_identity_profile"
+        else:
+            next_action = "search_another_independent_official_source"
+        record = {"source_ref": uuid4().hex, "target_work_id": target, "author_id": author_id, "name": author["name"],
+                  "source_url": url, "search_query": search_query, "inputs": inputs, "next_action": next_action, **audit}
+        self.write(path, [*reads, record])
+        self.log(stage="citing_author_search", action="read_citing_author_source", outcome=status,
+                 target_work_id=target, author_id=author_id, source_ref=record["source_ref"],
+                 source_url=url, search_query=search_query,
+                 source_check={key: value for key, value in audit.items() if key != "blocks"})
+        return record
+
+    def verify_author_evidence(self, source_ref, block_ids, honor, year, reason,
+                               identity_source_ref="", author_alias=""):
+        self.require("citation_review")
+        reads = read_json(self.result / "08_citing_source_reads.json", [])
+        selected = next((r for r in reads if r["source_ref"] == source_ref), None)
+        if not selected or not selected["readable"]:
+            raise ValueError("read a usable official document before selecting evidence")
+        blocks = {block["id"]: block["text"] for block in selected["blocks"]}
+        if not block_ids or not set(block_ids) <= blocks.keys():
+            raise ValueError("choose original block IDs returned by read_citing_author_source")
+        identity_url = ""
+        if identity_source_ref:
+            identity = next((r for r in reads if r["source_ref"] == identity_source_ref), None)
+            if not identity or identity["author_id"] != selected["author_id"] or not identity["readable"]:
+                raise ValueError("use a readable identity source for the same author")
+            identity_url = identity["final_url"]
+        return self.verify_discovered_honor(
+            selected["target_work_id"], selected["author_id"], selected["source_url"], honor, year,
+            selected["search_query"], reason, **selected["inputs"], author_alias=author_alias,
+            identity_source_url=identity_url, selected_blocks=[blocks[block] for block in block_ids],
+            source_ref=source_ref, expected_digest=selected["digest"], selected_block_ids=block_ids,
+        )
+
     def verify_discovered_honor(self, target, author_id, url, honor, year, search_query, reason,
                                 awarding_organization="", award_date=None, publishing_organization="",
-                                official_linking_url="", author_alias="", identity_source_url=""):
+                                official_linking_url="", author_alias="", identity_source_url="",
+                                selected_blocks=(), source_ref="", expected_digest="", selected_block_ids=()):
         state = self.require("citation_review")
         results = read_json(self.result / "05_citing_candidates.json")
         row = next((item for item in results if item["target_work_id"] == target), None)
@@ -683,7 +747,11 @@ class StagedRun:
             raise ValueError("configured honor_verification_limit exhausted")
         if any(event["author_id"] in author_review_keys(author) and event["source_url"] == url
                and normalized(event["proposed_honor"]) == normalized(honor)
-               and event["proposed_award_year"] == year for event in checks):
+               and event["proposed_award_year"] == year
+               and event.get("identity_source_url", "") == identity_source_url
+               and event.get("source_ref", "") == source_ref
+               and event.get("selected_block_ids", []) == list(selected_block_ids)
+               for event in checks):
             raise ValueError("this source and claim were already checked for the author")
         args = self.settings(state)
         ctx = open_context(args)
@@ -699,6 +767,15 @@ class StagedRun:
                 author_alias=author_alias, identity_source_url=identity_source_url,
             )
         evidence = inspection.pop("evidence")
+        if expected_digest and inspection.get("digest") != expected_digest:
+            inspection["reason"] = "document_changed"
+            evidence = []
+        if evidence and selected_blocks:
+            choices = [normalized(text) for text in selected_blocks]
+            excerpts = [normalized(text) for item in evidence for text in item.get("source_excerpts", [])]
+            if not any(min(len(a), len(b)) >= 16 and (a in b or b in a) for a in choices for b in excerpts):
+                inspection["reason"] = "selected_blocks_not_supporting_claim"
+                evidence = []
         outcome = "source_unavailable" if inspection["reason"] in {
             "http_error", "empty_document", "pdf_preview_without_document", "redirect_not_evidence",
             "pdf_has_no_readable_text", "invalid_pdf", "unsupported_document",
@@ -721,9 +798,13 @@ class StagedRun:
                  proposed_awarding_organization=awarding_organization, proposed_award_date=award_date,
                  publishing_organization=publishing_organization, official_linking_url=official_linking_url,
                  author_alias=author_alias, identity_source_url=identity_source_url, source_check=inspection,
+                 source_ref=source_ref, selected_block_ids=list(selected_block_ids),
                  model_reason=reason, evidence=evidence, changes=changes, failure=failure, fallback=fallback)
+        review = self.citation_view(state)
+        if source_ref:
+            review = {key: review[key] for key in ("author_screening", "dynamic_honor_coverage", "honor_sources")}
         return {"run_id": self.run_id, "outcome": outcome, "evidence": evidence, "failure": failure,
-                "source_check": inspection, "fallback": fallback, "review": self.citation_view(state)}
+                "source_check": inspection, "fallback": fallback, "review": review}
 
     def finish(self, reason):
         state = self.state()

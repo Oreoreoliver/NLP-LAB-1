@@ -39,7 +39,7 @@ def run_summary(run_id):
     selected = read_json(result / "04_selected_works.json") or {}
     queues = read_json(result / "05_citing_candidates.json") or []
     decisions = read_json(result / "06_decisions.json") or []
-    substantive = [row for row in decisions if row["action"] != "review_citing_author_page"]
+    substantive = [row for row in decisions if row["action"] not in {"review_citing_author_page", "read_citing_author_source"}]
     honor_checks = [row for row in decisions if row["action"] == "verify_discovered_honor"]
     return {
         "run_id": run_id,
@@ -64,6 +64,7 @@ def run_summary(run_id):
         "author_screening": author_screening_coverage(read_json(result / "07_author_screening.json") or {}, decisions),
         "dynamic_honor_coverage": dynamic_honor_coverage(honor_checks),
         "honor_sources": honor_source_coverage(honor_checks),
+        "source_reads": honor_source_coverage([row for row in decisions if row["action"] == "read_citing_author_source"]),
         "artifacts": {file.name: file.relative_to(ROOT).as_posix()
                       for file in sorted(result.glob("*.json"))},
     }
@@ -303,6 +304,30 @@ async def list_citing_author_leads(run_id: str) -> dict:
 async def plan_citing_author_search(run_id: str, target_work_id: str, author_id: str) -> dict:
     """Get runtime identity anchors and institution-scoped web queries before choosing award terms."""
     return await asyncio.to_thread(run_stage, run_id, "plan_author_search", target_work_id, author_id)
+
+
+@MCP.tool()
+async def read_citing_author_source(
+    run_id: str, target_work_id: str, author_id: str, source_url: str, search_query: str,
+    publishing_organization: str = "", awarding_organization: str = "", official_linking_url: str = "",
+) -> dict:
+    """Read a URL found during this run and return original evidence blocks or a specific next action."""
+    return await asyncio.to_thread(
+        run_stage, run_id, "read_author_source", target_work_id, author_id, source_url,
+        decision_reason(search_query), publishing_organization, awarding_organization, official_linking_url,
+    )
+
+
+@MCP.tool()
+async def verify_citing_author_evidence(
+    run_id: str, source_ref: str, block_ids: list[str], honor: str, award_year: int | None,
+    reason: str, identity_source_ref: str = "", author_alias: str = "",
+) -> dict:
+    """Verify and persist a claim grounded in original blocks read in this run."""
+    return await asyncio.to_thread(
+        run_stage, run_id, "verify_author_evidence", source_ref, block_ids, decision_reason(honor),
+        award_year, decision_reason(reason), identity_source_ref, author_alias,
+    )
 
 
 @MCP.tool()

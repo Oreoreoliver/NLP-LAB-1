@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import date
+from hashlib import sha256
 import re
 import unicodedata
 from urllib.error import URLError
@@ -363,12 +364,14 @@ def verify_official_honor(ctx, pending, author, url, honor, year, **kwargs):
     return inspect_official_honor(ctx, pending, author, url, honor, year, **kwargs)["evidence"]
 
 
-def inspect_honor_document(ctx, pending, author, url, honor, year, audit, *,
-                           profiles, awarding_organization, award_date, publishing_organization,
-                           official_linking_url, author_alias, identity_source_url):
+def open_honor_source(ctx, author, profiles, url, audit, *,
+                      awarding_organization="", publishing_organization="",
+                      official_linking_url="", identity_source_url=""):
+    """Open an attributable source and record its identity and format once."""
     host = official_host(url)
     if not host or urlsplit(url).scheme != "https":
-        return {**audit, "reason": "invalid_url"}
+        audit["reason"] = "invalid_url"
+        return None, [], None
     parent_host = official_host(official_linking_url)
     institutions = []
     source = None
@@ -401,17 +404,40 @@ def inspect_honor_document(ctx, pending, author, url, honor, year, audit, *,
                     source = ("delegated_publisher", parent[1], host)
                     audit["official_linking_url"] = official.url
     if not source:
-        return audit
-    basis, organization_id, domain = source
+        return None, institutions, None
+    basis, _, domain = source
     audit.update(official=True, publisher_domain=domain, publisher_basis=basis)
     response = ctx.http.get(url, max_bytes=2_000_000)
     audit.update(final_url=response.url, http_status=getattr(response, "status", 200))
     if not under_domain(official_host(response.url), domain) or urlsplit(response.url).scheme != "https":
-        return {**audit, "reason": "redirect_untrusted"}
+        audit["reason"] = "redirect_untrusted"
+        return None, institutions, source
     kind = document_format(response)
     audit["format"] = kind
     if kind not in {"html", "pdf"}:
-        return {**audit, "reason": kind}
+        audit["reason"] = kind
+        return None, institutions, source
+    audit["digest"] = document_digest(response)
+    return response, institutions, source
+
+
+def document_digest(response):
+    payload = getattr(response, "body", None)
+    return sha256(payload if payload is not None else response.text.encode("utf-8")).hexdigest()
+
+
+def inspect_honor_document(ctx, pending, author, url, honor, year, audit, *,
+                           profiles, awarding_organization, award_date, publishing_organization,
+                           official_linking_url, author_alias, identity_source_url):
+    response, institutions, source = open_honor_source(
+        ctx, author, profiles, url, audit, awarding_organization=awarding_organization,
+        publishing_organization=publishing_organization, official_linking_url=official_linking_url,
+        identity_source_url=identity_source_url,
+    )
+    if response is None:
+        return audit
+    basis, organization_id, domain = source
+    kind = audit["format"]
     orcid = identifier(author.get("orcid")) or next((
         identifier(profile["orcid"]) for profile in profiles if profile.get("orcid")
     ), "")
@@ -491,6 +517,64 @@ def inspect_honor_document(ctx, pending, author, url, honor, year, audit, *,
                                      "award_roster_name_and_affiliation" if basis == "awarding_organization"
                                      else f"name_and_{basis}"), "institution_id": organization_id},
     }]}
+
+
+EVIDENCE_TERMS = re.compile(
+    r"\b(?:fellow\w*|honou?r\w*|award\w*|elected|recipient\w*|medal\w*|academy|académie)\b"
+    r"|获奖|獲獎|会士|會士|院士|当选|當選|荣誉|榮譽", re.I
+)
+
+
+def preview_honor_source(ctx, author, url, *, profiles=(), awarding_organization="",
+                         publishing_organization="", official_linking_url=""):
+    audit = {"reason": "publisher_unconfirmed", "official": False, "readable": False, "blocks": []}
+    try:
+        response, _, _ = open_honor_source(
+            ctx, author, profiles, url, audit, awarding_organization=awarding_organization,
+            publishing_organization=publishing_organization, official_linking_url=official_linking_url,
+        )
+        if response is None:
+            return audit
+        terms = name_forms(author["name"])
+        matches = []
+        if audit["format"] == "pdf":
+            for page_number, content in pdf_pages(response.body):
+                for number, text in enumerate(content.splitlines(), 1):
+                    if text.strip():
+                        matches.append(("pdf_line", {"page_number": page_number, "line": number}, text))
+        else:
+            page = BeautifulSoup(response.text, "html.parser")
+            scope = page.find("article") or page.find("main") or page
+            for number, node in enumerate(scope.select("h1,h2,h3,p,li,tr"), 1):
+                if text := node.get_text(" ", strip=True):
+                    matches.append((node.name, {"block": number}, text))
+            if scope is not page and page.h1 and not scope.h1:
+                matches.insert(0, ("h1", {"block": 0}, page.h1.get_text(" ", strip=True)))
+        if not matches:
+            return {**audit, "reason": "pdf_has_no_readable_text" if audit["format"] == "pdf" else "empty_document"}
+        ranked = []
+        for position, (kind, locator, text) in enumerate(matches):
+            identity = any(has_phrase(text, form) for form in terms)
+            award = bool(EVIDENCE_TERMS.search(text))
+            short_heading = kind in {"h1", "h2"} and position < 20
+            if identity or award or short_heading:
+                ranked.append((-(4 * identity + 3 * award + 2 * short_heading), position,
+                               {"id": f"b{position + 1}", "kind": kind, **locator, "text": text[:900]}))
+        for left, right in zip(matches, matches[1:]):
+            # PDF lists often place the recipient and year on adjacent physical lines.
+            if (left[0] == right[0] == "pdf_line" and left[1]["page_number"] == right[1]["page_number"]
+                    and any(has_phrase(left[2], term) for term in terms)
+                    and re.fullmatch(r"(?:19|20)\d{2}", right[2].strip())):
+                position = len(matches) + len(ranked)
+                ranked.append((-8, position, {"id": f"b{position + 1}", "kind": "pdf_entry",
+                                             **left[1], "text": f"{left[2]} | {right[2].strip()}"}))
+        return {**audit, "reason": "readable", "readable": True,
+                "blocks": [entry[2] for entry in sorted(ranked)[:12]]}
+    except (getattr(ctx, "http_error", RuntimeError), URLError) as error:
+        return {**audit, "reason": "http_error", "http_status": getattr(error, "status", None)
+                or getattr(error, "code", None), "error_type": type(error).__name__}
+    except (ValueError, KeyError, TypeError) as error:
+        return {**audit, "reason": "source_parse_error", "error_type": type(error).__name__}
 
 
 def name_forms(value):

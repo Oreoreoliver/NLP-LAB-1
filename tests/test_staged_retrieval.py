@@ -370,6 +370,49 @@ class StagedRetrievalTests(unittest.TestCase):
         self.assertEqual(queue["candidates"][0]["screening"]["score_contributions"]["prestige"], .15)
         self.assertEqual(second["review"]["dynamic_honor_coverage"]["authors_verified"], 1)
 
+    def test_read_then_verify_requires_the_original_evidence_block(self):
+        target = "https://openalex.org/W10"
+        author = {"id": "A1", "name": "Taylor Example", "institutions": [{"id": "I20"}]}
+        work = {"citing_work_id": "W11", "title": "Learning Speech", "publication_year": 2024,
+                "authors": [author], "abstract": "", "locations": [], "doi": None,
+                "type": "article", "cited_by_count": 0}
+        self.state["citation_scoring"] = load_citation_scoring({})
+        self.run.transition(self.state, "citation_review")
+        metadata = {"title": "Learning Speech"}
+        ranking = rank_candidate_pool([work], metadata, [], 1, scoring=self.state["citation_scoring"])
+        write_json(self.run.result / "05_citing_candidates.json", [
+            {"target_work_id": target, "target_title": metadata["title"], "requested_limit": 1, **ranking},
+        ])
+        write_json(self.run.result / "pool_W10.json", {
+            "records": [work], "target_metadata": metadata, "initial_ranking": ranking,
+        })
+        html = ("<article><h1>Taylor Example awarded 2022 Research Medal</h1>"
+                "<p>Another Author received a different award for novel research.</p></article>")
+        ctx = SimpleNamespace(http=SimpleNamespace(
+            get=lambda url, **kwargs: SimpleNamespace(url=url, text=html),
+            get_json=lambda *_args, **_kwargs: {"homepage_url": "https://example.edu"},
+        ), http_error=RuntimeError, openalex=SimpleNamespace(
+            BASE_URL="https://api.openalex.org", _params=lambda params: params,
+        ))
+        with patch("staged_retrieval.open_context", return_value=ctx):
+            read = self.run.read_author_source(target, "a1", "https://example.edu/award", "Taylor medal")
+            self.assertEqual(read["reason"], "readable")
+            self.assertEqual(read["next_action"], "select_original_evidence_or_find_identity_profile")
+            with self.assertRaisesRegex(ValueError, "original block"):
+                self.run.verify_author_evidence(read["source_ref"], ["made_up"], "Research Medal", 2022, "test")
+            blocks = {b["kind"]: b["id"] for b in read["blocks"]}
+            refused = self.run.verify_author_evidence(read["source_ref"], [blocks["p"]],
+                                                       "Research Medal", 2022, "incorrect claim block")
+            self.assertEqual(refused["source_check"]["reason"], "selected_blocks_not_supporting_claim")
+            accepted = self.run.verify_author_evidence(read["source_ref"], [blocks["h1"]],
+                                                       "Research Medal", 2022, "explicit award headline")
+            self.assertEqual(accepted["outcome"], "verified")
+        self.assertEqual(accepted["evidence"][0]["award_year"], 2022)
+        self.assertEqual(accepted["review"]["dynamic_honor_coverage"]["authors_verified"], 1)
+        log = json.loads(self.run.events_path.read_text(encoding="utf-8"))
+        self.assertEqual(log[0]["source_ref"], log[-1]["source_ref"])
+        self.assertEqual(log[-1]["selected_block_ids"], [blocks["h1"]])
+
     def test_finishing_ambiguous_identity_records_stopping_decision(self):
         self.run.transition(self.state, "identity_review")
         self.assertEqual(self.run.finish("evidence insufficient"), "identity_needs_review")
