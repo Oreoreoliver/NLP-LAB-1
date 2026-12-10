@@ -134,6 +134,12 @@ DSH 运行 `0742024a07bd4e6c888c76068caf4890` 只选 AgentGraph 为代表作，�
 
 定向回归 `85cb24188ca145a0b9a0aa1f34335395` 复用已检索的 AgentGraph 引用池，要求模型验证 Michael Mitzenmacher，但没有提供网页 URL。模型先搜索 ACM 获奖档案，提交后收到 `no_verified_match`。工具返回按作者与署名机构生成的检索式，模型改用哈佛工程学院的官网新闻，成功核验 2014 年 ACM Fellow，并记录两条相关引用线索。所有核验来源均由模型在本轮搜索发现。网页返回 HTTP 503 的分支也通过了模拟回归测试。[哈佛官方新闻](https://seas.harvard.edu/news/michael-mitzenmacher-and-stuart-shieber-named-2014-acm-fellows)
 
+### 3.7 多人获奖公告回归
+
+俞凯 10×10 原运行 `d46ddd69636443ed8a55a0b569e85066` 留下了两条漏判的高校公告。旧规则要求获奖人、头衔和年份落在同一个文本块里。修订后，工具在同一篇官方新闻内分别核对标题所指的荣誉、明确把目标学者列为获奖人的段落，以及新闻所述的获评届次或生效年份。三个文本片段分开保存，继续校验官方域名和身份。网页发布日期不作为获评年份。同页仅被引用、致贺或提名的人不会依据这条补查规则获得荣誉。
+
+在只重验这两条来源的独立运行 `81f1b1cd91894c9f8ec45038dbc61da7` 中，Shinji Watanabe（2023 年）和 Wenwu Wang（2026 年）均通过 IEEE Fellow 核验。10 篇代表作维持不变，每篇仍交付 10 条全文优先候选；9 条关联引用记录获得了有出处的头衔证据，去重合并后有 101 条交接记录。[CMU 公告](https://www.cs.cmu.edu/news/2022/2023-ieee-fellows) · [萨里大学公告](https://www.surrey.ac.uk/news/two-surrey-professors-elected-ieee-fellows-2026)
+
 ## 4. 启动方式
 
 在本仓库根目录运行。需要 Python 3.10+、Node.js/npm。以下为 Windows PowerShell 示例，已检出上游仓库时可直接使用已有目录。验证使用 Scholars-Profiles `f3af754`，DSH 源码标签 `dsh-v0.2.2-rc.5`，运行时由 npm 获取固定版本。

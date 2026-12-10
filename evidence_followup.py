@@ -164,6 +164,82 @@ def under_domain(host, domain):
     return bool(domain and (host == domain or host.endswith("." + domain)))
 
 
+CONFERRAL = re.compile(
+    r"\b(?:named|elected|selected|awarded|elevated|inducted|appointed|honou?red)\b", re.I
+)
+NON_AWARD = re.compile(r"\b(?:nominat\w*|finalists?|shortlist\w*|call for)\b", re.I)
+AWARD_YEAR = re.compile(
+    r"\b(?:for|class of|cohort of|effective(?:\s+\w+)?|in)\s+((?:19|20)\d{2})\b", re.I
+)
+RECIPIENT = (
+    r"(?:joins?\s+(?:the|a)\s+(?:list|cohort|class)\b|"
+    r"(?:receives?|received|earns?|earned)\s+the\s+(?:distinction|honou?r|fellowship|rank)\b|"
+    r"(?:was|is|were|has been|have been)\s+(?:named|elected|inducted)\s+"
+    r"(?:as\s+)?(?:a\s+)?(?:fellow|recipient)\b)"
+)
+
+
+def honor_phrase(excerpt, honor):
+    if has_phrase(excerpt, honor) or has_phrase(excerpt, honor + "s"):
+        return True
+    title = normalized(honor)
+    if not title.endswith(" fellow"):
+        return False
+    organization = title.removesuffix(" fellow")
+    return any(has_phrase(excerpt, f"{form} of {article}{organization}")
+               for form in ("fellow", "fellows", "fellowship") for article in ("", "the "))
+
+
+def announcement_recipient(page, names, honor, year, *, required_affiliations=()):
+    """Connect an article's announced award to an explicit recipient and cohort."""
+    aliases = sorted(name for name in names if name)
+    if not aliases:
+        return [], None
+    recipient = re.compile(
+        r"\b(?:" + "|".join(map(re.escape, aliases)) + r")"
+        r"(?:\s*,[^.;]{0,180},)?\s+" + RECIPIENT, re.I,
+    )
+    for heading in page.select("h1"):
+        title = heading.get_text(" ", strip=True)
+        if not honor_phrase(title, honor) or not CONFERRAL.search(title) or NON_AWARD.search(title):
+            continue
+        semantic_scope = heading.find_parent(["article", "main"])
+        scopes = [semantic_scope] if semantic_scope else [tag for tag in heading.parents if tag.name != "[document]"]
+        for scope in scopes:
+            if len(scope.select("h1")) != 1:
+                break
+            blocks = [node.get_text(" ", strip=True) for node in scope.select("p, li, tr")]
+            recipient_text = next((block for block in blocks if len(block) <= 900
+                                   and recipient.search(block) and not NON_AWARD.search(block)
+                                   and (not required_affiliations or any(
+                                       has_phrase(block, org) for org in required_affiliations if org
+                                   ))), "")
+            if not recipient_text:
+                continue
+            years = set(AWARD_YEAR.findall(title))
+            year_evidence = []
+            if not years:
+                for block in blocks:
+                    if len(block) > 900 or NON_AWARD.search(block):
+                        continue
+                    # A class/cohort reference in a sentence about fellows is award dating,
+                    # even if the news item's byline uses the previous calendar year.
+                    hits = re.findall(r"\b(?:class|cohort) of ((?:19|20)\d{2})\b", block, re.I)
+                    if hits and re.search(r"\bfellows?\b", block, re.I):
+                        years.update(hits)
+                        year_evidence.append(block)
+                    elif honor_phrase(block, honor) and CONFERRAL.search(block):
+                        explicit = AWARD_YEAR.findall(block)
+                        if explicit:
+                            years.update(explicit)
+                            year_evidence.append(block)
+            if len(years) > 1 or year is not None and years != {str(year)}:
+                continue
+            actual_year = int(next(iter(years))) if years else None
+            return [*dict.fromkeys([title, recipient_text, *year_evidence])], actual_year
+    return [], None
+
+
 def verify_official_honor(ctx, pending, author, url, honor, year, *,
                           profiles=(), awarding_organization="", award_date=None):
     """Establish the publisher's domain and recipient's identity before recording the honor."""
@@ -257,6 +333,7 @@ def verify_official_honor(ctx, pending, author, url, honor, year, *,
     author_institutions = {org.get("display_name") for org in author.get("institutions", [])}
     author_institutions.update(aff["institution"].get("display_name") for profile in profiles
                                for aff in profile.get("affiliations") or [] if aff.get("institution"))
+    source_excerpts = []
     evidence_nodes = [*headings, *page.select("p, li, tr")]
     for node in evidence_nodes:
         excerpt = node.get_text(" ", strip=True)
@@ -271,14 +348,14 @@ def verify_official_honor(ctx, pending, author, url, honor, year, *,
             section = node.find_previous(["h2", "h1"])
             if section:
                 title = section.get_text(" ", strip=True)
-                if has_phrase(title, honor) or has_phrase(title, honor + "s"):
+                if honor_phrase(title, honor):
                     excerpt = f"{title} · {excerpt}"
                     list_entry = True
-        if not (has_phrase(excerpt, honor) or has_phrase(excerpt, honor + "s")):
+        if not honor_phrase(excerpt, honor):
             continue
         if not matches_name and not is_profile:
             continue
-        if re.search(r"\b(nominat\w*|finalists?|shortlist\w*|call for)\b", excerpt, re.I):
+        if NON_AWARD.search(excerpt):
             continue
         if node.name not in {"h1", "h2"} and not (is_profile or list_entry) and not re.search(
             r"\b(named|elected|selected|awarded|received|recipient|inducted|recognized|honou?red)\b",
@@ -290,24 +367,35 @@ def verify_official_honor(ctx, pending, author, url, honor, year, *,
             continue
         if year is None and re.search(r"\b(?:19|20)\d{2}\b", excerpt):
             continue
-        verified_date = None
-        if award_date:
-            proposed = date.fromisoformat(award_date)
-            formats = (proposed.isoformat(), f"{proposed:%B} {proposed.day} {proposed.year}",
-                       f"{proposed.day} {proposed:%B} {proposed.year}")
-            if proposed.year == year and any(has_phrase(excerpt, form) for form in formats):
-                verified_date = proposed.isoformat()
-        return [{
-            "name": author["name"], "openalex_id": author.get("id"), "orcid": orcid or None,
-            "honor": honor, "award_year": year, "award_date": verified_date,
-            "announcement_date": announcement_date, "source_url": response.url,
-            "source_excerpt": excerpt,
-            "identity_basis": {"match": ("official_source_orcid" if orcid_match else
-                                         "award_roster_name_and_affiliation" if basis == "awarding_organization"
-                                         else f"name_and_{basis}"),
-                               "institution_id": organization_id},
-        }]
-    return []
+        source_excerpts = [excerpt]
+        break
+    if not source_excerpts:
+        required_affiliations = author_institutions if basis == "awarding_organization" and not orcid_match else ()
+        if basis == "awarding_organization" and not orcid_match and not any(required_affiliations):
+            return []
+        source_excerpts, year = announcement_recipient(
+            page, names, honor, year, required_affiliations=required_affiliations,
+        )
+    if not source_excerpts:
+        return []
+    verified_date = None
+    if award_date:
+        proposed = date.fromisoformat(award_date)
+        formats = (proposed.isoformat(), f"{proposed:%B} {proposed.day} {proposed.year}",
+                   f"{proposed.day} {proposed:%B} {proposed.year}")
+        if proposed.year == year and any(has_phrase(excerpt, form)
+                                        for excerpt in source_excerpts for form in formats):
+            verified_date = proposed.isoformat()
+    return [{
+        "name": author["name"], "openalex_id": author.get("id"), "orcid": orcid or None,
+        "honor": honor, "award_year": year, "award_date": verified_date,
+        "announcement_date": announcement_date, "source_url": response.url,
+        "source_excerpt": " · ".join(source_excerpts), "source_excerpts": source_excerpts,
+        "identity_basis": {"match": ("official_source_orcid" if orcid_match else
+                                     "award_roster_name_and_affiliation" if basis == "awarding_organization"
+                                     else f"name_and_{basis}"),
+                           "institution_id": organization_id},
+    }]
 
 
 class HonorFollowup:

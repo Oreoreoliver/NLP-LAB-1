@@ -5,8 +5,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from bs4 import BeautifulSoup
+
 from citation_screening import load_citation_scoring
-from evidence_followup import verify_official_honor
+from evidence_followup import announcement_recipient, verify_official_honor
 from fetch_citing_works import rank_candidate_pool
 from staged_retrieval import StagedRun, possible_honor_entries
 
@@ -287,6 +289,35 @@ class StagedRetrievalTests(unittest.TestCase):
         self.assertEqual(verify(), [])
         page.text = page.text.replace("Another Institution", "Example University").replace("2024", "2024 finalists")
         self.assertEqual(verify(), [])
+
+    def test_cohort_honor_connects_headline_recipient_and_award_year(self):
+        html = """<article><h1>Two researchers named Example Society Fellows</h1>
+            <time datetime="2022-12-07">December 7, 2022</time>
+            <p>Robin Author and Taylor Example join a list of select members of the society.</p>
+            <p>View a complete list of fellows in the class of 2023.</p></article>"""
+        page = BeautifulSoup(html, "html.parser")
+        excerpts, year = announcement_recipient(page, {"taylor example"}, "Example Society Fellow", 2023)
+        self.assertEqual(year, 2023)
+        self.assertEqual(len(excerpts), 3)
+        self.assertIn("Taylor Example", excerpts[1])
+        self.assertEqual(announcement_recipient(page, {"taylor example"}, "Example Society Fellow", 2022),
+                         ([], None))
+        self.assertEqual(announcement_recipient(page, {"taylor example"}, "Example Society Fellow", None)[1],
+                         2023)
+
+    def test_cohort_honor_ignores_attendees_and_unrelated_article_years(self):
+        html = """<main><article><h1>Two researchers elected Example Society Fellows for 2026</h1>
+            <p>Sam Author, Professor in Computing, receives the distinction.</p>
+            <p>Alex Guest congratulated the honorees.</p>
+            <p>Taylor Example was elected chair of the department.</p></article>
+            <article><h1>Previous cohorts</h1><p>Alex Guest is a fellow from the class of 2018.</p></article></main>"""
+        page = BeautifulSoup(html, "html.parser")
+        self.assertEqual(announcement_recipient(page, {"sam author"}, "Example Society Fellow", 2026)[1], 2026)
+        for person in ("alex guest", "taylor example"):
+            self.assertEqual(announcement_recipient(page, {person}, "Example Society Fellow", 2026), ([], None))
+        page.h1.string = "Two researchers nominated as Example Society Fellows for 2026"
+        self.assertEqual(announcement_recipient(page, {"sam author"}, "Example Society Fellow", 2026),
+                         ([], None))
 
     def test_finishing_ambiguous_identity_records_stopping_decision(self):
         self.run.transition(self.state, "identity_review")
