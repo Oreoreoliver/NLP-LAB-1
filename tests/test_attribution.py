@@ -1,7 +1,9 @@
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
-from run_retrieval import orcid_dois, verify_catalog
+from run_retrieval import collect_verified_catalog, orcid_dois, verify_catalog
 
 
 class AttributionTests(unittest.TestCase):
@@ -30,6 +32,36 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual(verified, [reviewed])
         self.assertEqual(audit[0]["evidence"], [{**evidence, "provider": "manual_review"}])
         self.assertEqual(audit[1]["status"], "needs_review")
+
+    def test_recovers_exact_reviewed_work_outside_the_author_catalog(self):
+        identity = SimpleNamespace(orcid="0000-0001-8687-4806", dblp_pid=None)
+        work = SimpleNamespace(work_id="openalex:W1", openalex_id="W1", doi=None, title="Attributed work")
+        evidence = {"url": "https://example.org/paper", "basis": "author affiliation"}
+        args = SimpleNamespace(
+            output_dir=Path("unused"),
+            reviewed_sources={"scholar_orcid": identity.orcid, "works": {"W1": evidence}},
+        )
+        payload = {"results": [
+            {"id": "https://openalex.org/W1"},
+            {"id": "https://openalex.org/W2"},
+        ]}
+        http = Mock()
+        http.get_json.side_effect = [{}, payload]
+        openalex = SimpleNamespace(BASE_URL="https://api.openalex.org", _work=Mock(return_value=work))
+        context = SimpleNamespace(
+            config=SimpleNamespace(max_works=100, openalex_api_key=None), http=http, openalex=openalex,
+            normalize_doi=lambda doi: doi, normalize_orcid=lambda orcid: orcid,
+            write_json=Mock(), build_catalog=Mock(return_value=(identity, [], {}, [])),
+            merge_catalog=list.copy, http_error=OSError,
+        )
+
+        _, verified = collect_verified_catalog(args, context, SimpleNamespace(identity=identity))
+
+        http.get_json.assert_called_with(
+            "https://api.openalex.org/works", params={"filter": "openalex:W1", "per_page": 1}
+        )
+        openalex._work.assert_called_once_with(payload["results"][0])
+        self.assertEqual(verified, [work])
 
     def test_orcid_only_accepts_self_dois(self):
         payload = {"group": [{"work-summary": [{

@@ -4,6 +4,7 @@ import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
+import re
 import sys
 from types import SimpleNamespace
 from urllib.error import URLError
@@ -100,23 +101,39 @@ def collect_verified_catalog(args, ctx, decision):
         except (ctx.http_error, ValueError) as error:
             diagnostics.append({"provider": "orcid", "error": type(error).__name__})
 
-    # Look up missing, independently attested DOIs by work rather than by author.
-    # These records can be missing from a split or incomplete author profile.
+    reviewed_works = {}
+    if args.reviewed_sources:
+        reviewed_orcid = normalize_orcid(args.reviewed_sources["scholar_orcid"])
+        if reviewed_orcid and reviewed_orcid == normalize_orcid(identity.orcid):
+            reviewed_works = args.reviewed_sources["works"]
+            write_json(args.output_dir / "work_attribution_sources.json", args.reviewed_sources)
+        else:
+            diagnostics.append({"provider": "manual_review", "error": "scholar_orcid_mismatch"})
+
+    # Recover independently attributed works omitted by a split author profile.
     existing_dois = {work.doi for work in catalog if work.openalex_id}
     missing_dois = sorted(set(records) - existing_dois)
-    for start in range(0, len(missing_dois), 25):
-        doi_batch = missing_dois[start:start + 25]
-        params = {"filter": "doi:" + "|".join(doi_batch), "per_page": len(doi_batch)}
-        if config.openalex_api_key:
-            params["api_key"] = config.openalex_api_key
-        try:
-            data = http.get_json(f"{openalex.BASE_URL}/works", params=params)
-        except ctx.http_error as error:
-            diagnostics.append({"provider": "openalex_doi_lookup", "error": type(error).__name__,
-                                "dois": doi_batch})
-            continue
-        catalog.extend(openalex._work(record) for record in data.get("results", [])
-                       if normalize_doi(record.get("doi")) in doi_batch)
+    existing_ids = {work.openalex_id for work in catalog}
+    missing_ids = sorted(
+        work_id for work_id in reviewed_works.keys() - existing_ids if re.fullmatch(r"W[0-9]+", work_id)
+    )
+    for field, missing, result_id in (
+        ("doi", missing_dois, lambda row: normalize_doi(row.get("doi"))),
+        ("openalex", missing_ids, lambda row: (row.get("id") or "").rsplit("/", 1)[-1]),
+    ):
+        for start in range(0, len(missing), 25):
+            batch = missing[start:start + 25]
+            params = {"filter": f"{field}:" + "|".join(batch), "per_page": len(batch)}
+            if config.openalex_api_key:
+                params["api_key"] = config.openalex_api_key
+            try:
+                data = http.get_json(f"{openalex.BASE_URL}/works", params=params)
+            except ctx.http_error as error:
+                diagnostics.append({"provider": f"openalex_{field}_lookup", "error": type(error).__name__,
+                                    "dois" if field == "doi" else "work_ids": batch})
+                continue
+            catalog.extend(openalex._work(record) for record in data.get("results", [])
+                           if result_id(record) in batch)
 
     catalog = ctx.merge_catalog(catalog)
     write_json(args.output_dir / "02_work_catalog.json", {"works": catalog, "diagnostics": diagnostics})
@@ -128,14 +145,6 @@ def collect_verified_catalog(args, ctx, decision):
                      "record_url": f"https://dblp.org/rec/{work.dblp_key}.html"}]
         return []
 
-    reviewed_works = {}
-    if args.reviewed_sources:
-        reviewed_orcid = normalize_orcid(args.reviewed_sources["scholar_orcid"])
-        if reviewed_orcid and reviewed_orcid == normalize_orcid(identity.orcid):
-            reviewed_works = args.reviewed_sources["works"]
-            write_json(args.output_dir / "work_attribution_sources.json", args.reviewed_sources)
-        else:
-            diagnostics.append({"provider": "manual_review", "error": "scholar_orcid_mismatch"})
     verified, audit = verify_catalog(catalog, records, dblp_evidence, reviewed_works)
     write_json(args.output_dir / "03_attribution.json", {"verified_count": len(verified), "works": audit,
                "diagnostics": diagnostics,
