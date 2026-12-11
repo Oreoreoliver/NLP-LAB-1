@@ -4,13 +4,15 @@
   var DATA_GLOBAL = "MODULE4_DASHBOARD_DATA";
   var DEFAULT_DATA_FILE = "data/dashboard-data.js";
 
-  var R_INNER = 0.34;
-  var R_MID = 0.53;
-  var R_OUTER = 0.72;
-  var R_UNKNOWN = 0.88;
+  var R_INNER = 0.32;
+  var R_OUTER = 0.85;
+  var R_UNKNOWN = 0.95;
   var GOLDEN_ANGLE = 2.399963229728653;
   var ANGLE_OFFSET = 0.62;
   var SVG_NS = "http://www.w3.org/2000/svg";
+  var LABEL_COUNT = 4;
+  var LABEL_COUNT_NARROW = 1;
+  var NARROW_QUERY = "(max-width: 720px)";
 
   var LABEL_NAMES = {
     method_adoption: "方法采用",
@@ -92,6 +94,12 @@
     ambiguous: "成组归因歧义",
     pending: "候选待核"
   };
+  var STAR_STATUS_SHORT = {
+    confirmed: "已确认",
+    unconfirmed: "已核查",
+    ambiguous: "归因歧义",
+    pending: "待核"
+  };
   var SCORE_CONTRIBUTION_NAMES = {
     relevance: "相关性",
     fulltext: "全文线索",
@@ -143,7 +151,9 @@
     filters: { target: null, verify: "all", honor: "all", band: "all", source: "all", query: "" },
     selectedKey: null,
     lastTrigger: null,
-    topLabelStar: null
+    hoverKey: null,
+    hoverScope: null,
+    pane: "graph"
   };
 
   var drawer = document.getElementById("paper-drawer");
@@ -329,6 +339,11 @@
     return words.length > 26 ? words.slice(0, 25).trim() + "…" : words;
   }
 
+  function yearText(star) {
+    if (star.publicationYear === null || star.publicationYear === undefined || star.publicationYear === "") return "";
+    return String(star.publicationYear);
+  }
+
   function fieldRow(term, valueNode) {
     return h("div", { className: "field-row" }, [
       h("dt", { text: term }),
@@ -496,7 +511,7 @@
     }, children);
   }
 
-  /* 星点构建：账本与 graph_candidates 按规范化论文对合并 */
+  /* 节点构建：账本与 graph_candidates 按规范化论文对合并 */
 
   function normalizeHonors(raw) {
     if (!Array.isArray(raw)) return [];
@@ -873,7 +888,7 @@
     });
   }
 
-  /* 渲染：星图控件 */
+  /* 渲染：页头与筛选控件 */
 
   function optionNode(value, text) {
     return h("option", { text: text, attrs: { value: value } });
@@ -891,7 +906,7 @@
     var options = state.targets.map(function (target) {
       return {
         value: target.id,
-        text: target.title + (target.id ? "（" + target.id + "）" : "") + " · " + target.stars.length + " 颗星"
+        text: target.title + (target.id ? "（" + target.id + "）" : "") + " · " + target.stars.length + " 篇"
       };
     });
     fillSelect(select, options);
@@ -911,7 +926,7 @@
     options.forEach(function (option) {
       var active = state.filters[facet] === option.value;
       container.appendChild(h("button", {
-        className: "facet-chip" + (active ? " facet-chip-active" : ""),
+        className: "btn btn-sm facet-chip" + (active ? " facet-chip-active" : ""),
         attrs: {
           type: "button",
           "data-facet": facet,
@@ -932,87 +947,89 @@
     renderFacet("facet-priority-chips", "band", target ? bandOptions(target) : []);
   }
 
-  function renderTargetBlock() {
-    var titleNode = document.getElementById("atlas-target-title");
-    var summaryNode = document.getElementById("atlas-target-summary");
+  function renderHeader() {
+    var titleNode = document.getElementById("target-title");
+    var countsNode = document.getElementById("target-counts");
+    var tagNode = document.getElementById("source-tag");
     var target = currentTarget();
 
     titleNode.textContent = target ? target.title : "";
-    summaryNode.textContent = "";
-    if (!target) return;
+    countsNode.textContent = "";
 
-    var checked = target.stars.filter(function (star) { return !!star.ledgerRow; }).length;
-    summaryNode.appendChild(h("span", { className: "num", text: String(target.stars.length) }));
-    summaryNode.appendChild(document.createTextNode(" 篇候选 · "));
-    summaryNode.appendChild(h("span", { className: "num", text: String(checked) }));
-    summaryNode.appendChild(document.createTextNode(" 个核查记录 · "));
-    summaryNode.appendChild(h("span", { className: "num", text: String(target.stars.length - checked) }));
-    summaryNode.appendChild(document.createTextNode(" 篇待核"));
-  }
-
-  function renderSourceBadge() {
-    var badge = document.getElementById("atlas-source-badge");
-    var target = currentTarget();
     if (!target) {
-      badge.hidden = true;
-      badge.textContent = "";
+      tagNode.hidden = true;
+      tagNode.textContent = "";
       return;
     }
+
+    var total = target.stars.length;
+    var checked = target.stars.filter(function (star) { return !!star.ledgerRow; }).length;
+    countsNode.textContent = total + " 篇候选引用 · " + checked + " 条核查记录 · " + (total - checked) + " 篇待核";
 
     var pilotCount = target.stars.filter(function (star) { return star.pilot; }).length;
-    badge.hidden = false;
+    tagNode.hidden = false;
     if (!pilotCount) {
-      badge.className = "atlas-source-badge atlas-source-formal";
-      badge.textContent = "正式检索";
+      tagNode.className = "tag tag-formal";
+      tagNode.textContent = "正式检索";
+    } else {
+      tagNode.className = "tag tag-pilot";
+      tagNode.textContent = pilotCount === total
+        ? "练习样例 · 不计入正式统计"
+        : "含练习样例 " + pilotCount + " / " + total + " · 不计入正式统计";
+    }
+  }
+
+  function renderCore() {
+    var core = document.getElementById("atlas-core");
+    var label = document.getElementById("atlas-core-label");
+    var target = currentTarget();
+
+    if (!target) {
+      label.textContent = "";
+      core.setAttribute("aria-label", "目标代表作");
       return;
     }
 
-    badge.className = "atlas-source-badge atlas-source-pilot";
-    badge.textContent = pilotCount === target.stars.length
-      ? "练习样例 · 不计入正式统计"
-      : "含练习样例 " + pilotCount + " / " + target.stars.length + " · 练习样例不计入正式统计";
+    label.textContent = "代表作";
+    core.setAttribute("aria-label", "目标代表作：" + target.title);
   }
 
-  /* 渲染：星图画布 */
+  /* 渲染：图谱 */
 
-  function renderRings(showUnknown) {
-    var svg = document.getElementById("atlas-rings");
+  function renderGuides(hasUnknown) {
+    var svg = document.getElementById("atlas-guides");
     svg.textContent = "";
 
     var defs = [
-      { radius: R_INNER, className: "ring ring-major" },
-      { radius: R_MID, className: "ring ring-minor" },
-      { radius: R_OUTER, className: "ring ring-major" }
+      { radius: R_INNER, className: "guide" },
+      { radius: R_OUTER, className: "guide guide-major" }
     ];
-    if (showUnknown) defs.push({ radius: R_UNKNOWN, className: "ring ring-unknown" });
+    if (hasUnknown) defs.push({ radius: R_UNKNOWN, className: "guide guide-unknown" });
 
     defs.forEach(function (def) {
       var circle = document.createElementNS(SVG_NS, "circle");
       circle.setAttribute("cx", "50");
       circle.setAttribute("cy", "50");
-      circle.setAttribute("r", String(def.radius * 50));
+      circle.setAttribute("r", (def.radius * 50).toFixed(2));
       circle.setAttribute("class", def.className);
       svg.appendChild(circle);
     });
-
-    var line = document.createElementNS(SVG_NS, "line");
-    line.setAttribute("id", "atlas-radius-line");
-    line.setAttribute("class", "ring radius-line");
-    line.setAttribute("x1", "50");
-    line.setAttribute("y1", "50");
-    line.setAttribute("x2", "50");
-    line.setAttribute("y2", "50");
-    svg.appendChild(line);
   }
 
-  function syncLegend(target, hasUnknown) {
-    var mixed = !!target &&
-      target.stars.some(function (star) { return star.pilot; }) &&
-      target.stars.some(function (star) { return !star.pilot; });
+  function renderSpokes(visible) {
+    var svg = document.getElementById("atlas-spokes");
+    svg.textContent = "";
 
-    document.getElementById("legend-unknown").hidden = !hasUnknown;
-    document.getElementById("legend-pilot").hidden = !mixed;
-    document.getElementById("atlas-stars").setAttribute("data-pilot-mixed", mixed ? "true" : "false");
+    visible.forEach(function (star) {
+      var line = document.createElementNS(SVG_NS, "line");
+      line.setAttribute("x1", "50");
+      line.setAttribute("y1", "50");
+      line.setAttribute("x2", (star.geometry.x * 100).toFixed(3));
+      line.setAttribute("y2", (star.geometry.y * 100).toFixed(3));
+      line.setAttribute("class", "spoke spoke-" + star.status);
+      line.setAttribute("data-star-key", star.key);
+      svg.appendChild(line);
+    });
   }
 
   function starAriaLabel(star) {
@@ -1027,9 +1044,9 @@
   }
 
   function starNode(star) {
-    var classes = ["star", "star-" + star.status];
-    if (star.pilot) classes.push("star-pilot");
-    if (star.verifiedHonors.length) classes.push("star-honor");
+    var classes = ["node", "node-" + star.status];
+    if (star.pilot) classes.push("node-pilot");
+    if (star.verifiedHonors.length) classes.push("node-honor");
 
     var node = h("button", {
       className: classes.join(" "),
@@ -1045,69 +1062,112 @@
         "aria-label": starAriaLabel(star),
         style: "left:" + (star.geometry.x * 100).toFixed(3) + "%;top:" + (star.geometry.y * 100).toFixed(3) + "%"
       }
-    }, [h("span", { className: "star-mark", attrs: { "aria-hidden": "true" } })]);
+    }, [h("span", { className: "node-mark", attrs: { "aria-hidden": "true" } })]);
 
     if (star.verifiedHonors.length) {
-      node.appendChild(h("span", { className: "star-halo", attrs: { "aria-hidden": "true" } }));
+      node.appendChild(h("span", { className: "node-ring", attrs: { "aria-hidden": "true" } }));
     }
     return node;
   }
 
-  function placeTopLabel(container, label, star) {
-    var size = container.clientWidth;
+  function labelCount() {
+    if (window.matchMedia && window.matchMedia(NARROW_QUERY).matches) return LABEL_COUNT_NARROW;
+    return LABEL_COUNT;
+  }
+
+  function labelCandidates(visible) {
+    return visible
+      .filter(function (star) { return star.rank !== null && briefTitle(star.citingTitle); })
+      .sort(function (a, b) { return a.rank - b.rank; })
+      .slice(0, labelCount());
+  }
+
+  function renderLabels(visible) {
+    var container = document.getElementById("atlas-labels");
+    container.textContent = "";
+
+    labelCandidates(visible).forEach(function (star) {
+      container.appendChild(h("span", {
+        className: "node-label",
+        text: briefTitle(star.citingTitle),
+        attrs: { "data-star-key": star.key }
+      }));
+    });
+
+    positionLabels();
+  }
+
+  function coreRect() {
+    var core = document.getElementById("atlas-core");
+    if (!core || !core.offsetWidth) return null;
+    return {
+      x: core.offsetLeft - core.offsetWidth / 2,
+      y: core.offsetTop - core.offsetHeight / 2,
+      w: core.offsetWidth,
+      h: core.offsetHeight
+    };
+  }
+
+  function placeLabelRect(size, star, width, height, placed, core) {
+    var pad = 6;
+    var gap = Math.max(11, size * 0.024);
+    var cx = star.geometry.x * size;
+    var cy = star.geometry.y * size;
+
+    var candidates = [
+      [cx + gap, cy - height / 2],
+      [cx - gap - width, cy - height / 2],
+      [cx - width / 2, cy - gap - height],
+      [cx - width / 2, cy + gap],
+      [cx + gap, cy - gap - height],
+      [cx - gap - width, cy - gap - height],
+      [cx + gap, cy + gap],
+      [cx - gap - width, cy + gap]
+    ];
+
+    var best = null;
+    var bestPenalty = Infinity;
+
+    candidates.forEach(function (candidate, index) {
+      var x = clamp(candidate[0], pad, size - width - pad);
+      var y = clamp(candidate[1], pad, size - height - pad);
+      var penalty = index;
+      if (core && overlaps(x, y, width, height, core.x, core.y, core.w, core.h)) penalty += 100;
+      placed.forEach(function (rect) {
+        if (overlaps(x, y, width, height, rect.x, rect.y, rect.w, rect.h)) penalty += 50;
+      });
+      if (penalty < bestPenalty) {
+        bestPenalty = penalty;
+        best = { x: x, y: y, w: width, h: height };
+      }
+    });
+
+    return best;
+  }
+
+  function positionLabels() {
+    var field = document.getElementById("atlas-field");
+    var container = document.getElementById("atlas-labels");
+    if (!field || !container) return;
+
+    var size = field.clientWidth;
     if (!size) return;
 
-    var width = label.offsetWidth;
-    var height = label.offsetHeight;
-    var pad = 6;
-    var gap = Math.max(12, size * 0.03);
-    var center = size / 2;
-    var coreHalf = size * 0.1;
-    var starX = star.geometry.x * size;
-    var starY = star.geometry.y * size;
+    var core = coreRect();
+    var placed = [];
+    var labels = container.querySelectorAll(".node-label");
 
-    var left = starX >= center ? starX + gap : starX - gap - width;
-    var top = starY - height / 2;
-
-    if (left < pad || left + width > size - pad) {
-      left = starX >= center ? starX - gap - width : starX + gap;
-      top = starY >= center ? starY + gap : starY - gap - height;
-    }
-
-    if (overlaps(left, top, width, height, center - coreHalf, center - coreHalf, coreHalf * 2, coreHalf * 2)) {
-      top = starY >= center ? center + coreHalf + pad : center - coreHalf - height - pad;
-    }
-
-    label.style.left = clamp(left, pad, size - width - pad).toFixed(1) + "px";
-    label.style.top = clamp(top, pad, size - height - pad).toFixed(1) + "px";
-  }
-
-  function positionTopLabel() {
-    var container = document.getElementById("atlas-stars");
-    var label = container.querySelector(".star-top-label");
-    if (!label || !state.topLabelStar) return;
-    placeTopLabel(container, label, state.topLabelStar);
-  }
-
-  function renderTopLabel(container, visible) {
-    var top = null;
-    visible.forEach(function (star) {
-      if (star.rank === null) return;
-      if (!top || star.rank < top.rank) top = star;
+    Array.prototype.forEach.call(labels, function (label) {
+      var star = starByKey(label.getAttribute("data-star-key"));
+      if (!star || !star.geometry) return;
+      var width = label.offsetWidth;
+      var height = label.offsetHeight;
+      if (!width || !height) return;
+      var spot = placeLabelRect(size, star, width, height, placed, core);
+      label.style.left = spot.x.toFixed(1) + "px";
+      label.style.top = spot.y.toFixed(1) + "px";
+      placed.push(spot);
     });
-    if (!top) return;
-
-    var text = briefTitle(top.citingTitle);
-    if (!text) return;
-
-    state.topLabelStar = top;
-    var label = h("span", {
-      className: "star-top-label",
-      text: text,
-      attrs: { "aria-hidden": "true" }
-    });
-    container.appendChild(label);
-    placeTopLabel(container, label, top);
   }
 
   function showCanvasEmpty(message) {
@@ -1116,49 +1176,120 @@
     empty.textContent = message;
   }
 
-  function renderCanvas() {
+  function renderPlot() {
     var container = document.getElementById("atlas-stars");
     var empty = document.getElementById("atlas-empty");
     container.textContent = "";
     empty.hidden = true;
-    state.topLabelStar = null;
+    state.hoverKey = null;
+    state.hoverScope = null;
+    hideTip();
 
     var target = currentTarget();
     var visible = target ? visibleStars() : [];
     var hasUnknown = visible.some(function (star) { return !star.scoreKnown; });
 
-    renderRings(hasUnknown);
-    syncLegend(target, hasUnknown);
+    renderCore();
+    renderGuides(hasUnknown);
+    renderSpokes(visible);
+
+    var mixed = !!target &&
+      target.stars.some(function (star) { return star.pilot; }) &&
+      target.stars.some(function (star) { return !star.pilot; });
+    container.setAttribute("data-pilot-mixed", mixed ? "true" : "false");
 
     if (!state.data) {
       showCanvasEmpty("尚未加载数据文件。");
     } else if (!target) {
       showCanvasEmpty("数据中没有可展示的论文对。");
     } else if (!visible.length) {
-      showCanvasEmpty("当前筛选没有匹配的星点。可在“筛选论文”中重置筛选，恢复全部 " + target.stars.length + " 颗星。");
+      showCanvasEmpty("当前筛选没有匹配的论文。可在“筛选”中重置筛选，恢复全部 " + target.stars.length + " 篇。");
     } else {
       visible.forEach(function (star) {
         container.appendChild(starNode(star));
       });
-      renderTopLabel(container, visible);
+      renderLabels(visible);
     }
 
-    updateRadiusLine();
+    syncHighlight();
   }
 
-  function updateRadiusLine() {
-    var line = document.getElementById("atlas-radius-line");
-    if (!line) return;
-    var star = starByKey(state.selectedKey);
-    if (!star || !star.geometry || !starMatches(star, null)) {
-      line.setAttribute("x2", "50");
-      line.setAttribute("y2", "50");
-      line.setAttribute("class", "ring radius-line");
-      return;
-    }
-    line.setAttribute("x2", String(star.geometry.x * 100));
-    line.setAttribute("y2", String(star.geometry.y * 100));
-    line.setAttribute("class", "ring radius-line radius-line-active");
+  /* 悬停与选中联动 */
+
+  function toggleClass(nodes, className, key) {
+    Array.prototype.forEach.call(nodes, function (node) {
+      node.classList.toggle(className, node.getAttribute("data-star-key") === key);
+    });
+  }
+
+  function syncHighlight() {
+    var key = state.selectedKey;
+    var hover = state.hoverKey;
+
+    toggleClass(document.querySelectorAll("#atlas-stars [data-star-key]"), "is-active", key);
+    toggleClass(document.querySelectorAll("#atlas-spokes [data-star-key]"), "is-active", key);
+    toggleClass(document.querySelectorAll("#atlas-stars [data-star-key]"), "is-hover", hover);
+    toggleClass(document.querySelectorAll("#atlas-spokes [data-star-key]"), "is-hover", hover);
+    toggleClass(document.querySelectorAll("#atlas-list [data-star-key]"), "is-hover", hover);
+
+    var field = document.getElementById("atlas-field");
+    if (field) field.setAttribute("data-hover", hover ? "true" : "false");
+  }
+
+  function tipMeta(star) {
+    var parts = [];
+    var year = yearText(star);
+    if (year) parts.push(year);
+    parts.push(star.rank === null ? "分值未知" : "排名 #" + star.rank);
+    parts.push(STAR_STATUS_NAMES[star.status]);
+    return parts.join(" · ");
+  }
+
+  function positionTip(star) {
+    var tip = document.getElementById("atlas-tip");
+    var field = document.getElementById("atlas-field");
+    if (!tip || !field) return;
+
+    var size = field.clientWidth;
+    if (!size) return;
+
+    var width = tip.offsetWidth;
+    var height = tip.offsetHeight;
+    var cx = star.geometry.x * size;
+    var cy = star.geometry.y * size;
+    var above = cy - 18 - height;
+    var top = above < 4 ? cy + 18 : above;
+    var left = clamp(cx - width / 2, 4, Math.max(4, size - width - 4));
+
+    tip.style.left = left.toFixed(1) + "px";
+    tip.style.top = top.toFixed(1) + "px";
+  }
+
+  function showTip(star) {
+    var tip = document.getElementById("atlas-tip");
+    if (!tip || !star || !star.geometry) return;
+
+    tip.textContent = "";
+    tip.appendChild(h("span", { className: "tip-title", text: star.citingTitle || star.citingId || "未命名引用论文" }));
+    tip.appendChild(h("span", { className: "tip-meta", text: tipMeta(star) }));
+    tip.hidden = false;
+    positionTip(star);
+  }
+
+  function hideTip() {
+    var tip = document.getElementById("atlas-tip");
+    if (tip) tip.hidden = true;
+  }
+
+  function setHover(key, scope) {
+    if (state.hoverKey === key && state.hoverScope === scope) return;
+    state.hoverKey = key;
+    state.hoverScope = scope;
+    syncHighlight();
+
+    var star = key ? starByKey(key) : null;
+    if (star && scope === "stars") showTip(star);
+    else hideTip();
   }
 
   /* 渲染：论文抽屉 */
@@ -1198,26 +1329,34 @@
 
   function drawerBadges(star) {
     var row = star.ledgerRow;
-    var badges = [
-      h("span", {
-        className: "badge " + (star.pilot ? "badge-pilot" : "badge-formal"),
-        text: star.sourceLabel
-      }),
-      h("span", {
-        className: "badge badge-" + (star.status === "confirmed" ? "ok" : star.status === "pending" ? "muted" : "warn"),
-        text: STAR_STATUS_NAMES[star.status]
-      })
-    ];
+    var badges = [];
+    var seen = {};
+
+    function add(badge) {
+      var text = badge.textContent;
+      if (seen[text]) return;
+      seen[text] = true;
+      badges.push(badge);
+    }
+
+    add(h("span", {
+      className: "badge " + (star.pilot ? "badge-pilot" : "badge-formal"),
+      text: star.sourceLabel
+    }));
+    add(h("span", {
+      className: "badge badge-" + (star.status === "confirmed" ? "ok" : star.status === "pending" ? "muted" : "warn"),
+      text: STAR_STATUS_NAMES[star.status]
+    }));
     if (row) {
-      badges.push(statusBadge("context", contextStatus(row)));
-      badges.push(statusBadge("fulltext", (row.fulltext || {}).status || null));
-      badges.push(statusBadge("reference", (row.reference_match || {}).status || null));
+      add(statusBadge("context", contextStatus(row)));
+      add(statusBadge("fulltext", (row.fulltext || {}).status || null));
+      add(statusBadge("reference", (row.reference_match || {}).status || null));
     }
     return h("div", { className: "badge-row" }, badges);
   }
 
   function evidenceSection(star) {
-    var children = [h("h4", { className: "drawer-subtitle", text: "正文证据" })];
+    var children = [h("h3", { className: "drawer-subtitle", text: "正文证据" })];
 
     if (!star.ledgerRow) {
       children.push(h("p", { className: "note note-empty", text: "候选待核：账本中没有该论文对，模块四未生成证据片段。" }));
@@ -1239,7 +1378,7 @@
     var hasOverlap = Array.isArray(overlap);
 
     return h("section", { className: "drawer-section" }, [
-      h("h4", { className: "drawer-subtitle", text: "归因与参考文献" }),
+      h("h3", { className: "drawer-subtitle", text: "归因与参考文献" }),
       h("dl", { className: "field-list detail-fields" }, [
         fieldRow("与目标学者重合", h("span", {
           className: hasOverlap && overlap.length ? "overlap overlap-yes" : "overlap",
@@ -1254,7 +1393,7 @@
 
   function honorSection(star) {
     return h("section", { className: "drawer-section" }, [
-      h("h4", { className: "drawer-subtitle", text: "荣誉" }),
+      h("h3", { className: "drawer-subtitle", text: "荣誉" }),
       star.honors.length
         ? h("ul", { className: "honor-list" }, star.honors.map(honorNode))
         : h("p", { className: "note note-empty", text: "无荣誉记录。" })
@@ -1266,9 +1405,9 @@
     var rows = [
       fieldRow("检索分值", h("span", { className: "detail-score", text: star.scoreKnown ? formatScore(star.priorityScore) : "未知" })),
       fieldRow("本代表作内排名", h("span", {
-        text: star.rank === null
+        text: star.rank === null || !target
           ? "不参与排名（分值未知）"
-          : "第 " + star.rank + " 名 / 共 " + target.stars.length + " 颗星（分值已知 " + target.knownCount + " 颗）"
+          : "第 " + star.rank + " 名 / 共 " + target.stars.length + " 篇（分值已知 " + target.knownCount + " 篇）"
       })),
       fieldRow("发表年份", h("span", { text: describe(star.publicationYear) }))
     ];
@@ -1338,9 +1477,8 @@
     var meta = document.getElementById("drawer-meta");
     meta.textContent = "";
     meta.appendChild(h("code", { text: star.citingId || "无引用作品 ID" }));
-    if (star.publicationYear !== null && star.publicationYear !== undefined && star.publicationYear !== "") {
-      meta.appendChild(h("span", { className: "num", text: String(star.publicationYear) }));
-    }
+    var year = yearText(star);
+    if (year) meta.appendChild(h("span", { className: "num", text: year }));
     if (star.citingDoi) meta.appendChild(linkNode(star.citingDoi, star.citingDoi));
 
     [
@@ -1366,7 +1504,40 @@
     if (drawer.open) drawer.close();
   }
 
-  /* 渲染：列表视图 */
+  /* 渲染：论文索引 */
+
+  function allStarsPilot() {
+    var target = currentTarget();
+    return !!target && target.stars.length > 0 && target.stars.every(function (star) { return star.pilot; });
+  }
+
+  function indexRow(star) {
+    var active = state.selectedKey === star.key;
+    var meta = [];
+    var year = yearText(star);
+    if (year) meta.push(h("span", { className: "index-year", text: year }));
+    meta.push(h("span", { className: "index-status index-status-" + star.status }, [
+      h("span", { className: "status-dot", attrs: { "aria-hidden": "true" } }),
+      h("span", { text: STAR_STATUS_SHORT[star.status] })
+    ]));
+    if (star.verifiedHonors.length) meta.push(h("span", { className: "index-honor", text: "荣誉 " + star.verifiedHonors.length }));
+    if (star.pilot && !allStarsPilot()) meta.push(h("span", { className: "index-pilot", text: "练习样例" }));
+
+    return h("button", {
+      className: "list-group-item list-group-item-action index-row" + (active ? " is-active" : ""),
+      attrs: {
+        type: "button",
+        "data-star-key": star.key,
+        "aria-pressed": active ? "true" : "false"
+      }
+    }, [
+      h("span", { className: "index-rank", text: star.rank === null ? "—" : "#" + star.rank }),
+      h("span", { className: "index-main" }, [
+        h("span", { className: "index-title", text: star.citingTitle || star.citingId || "未命名引用论文" }),
+        h("span", { className: "index-meta" }, meta)
+      ])
+    ]);
+  }
 
   function renderList() {
     var list = document.getElementById("atlas-list");
@@ -1375,7 +1546,7 @@
 
     if (!state.data) {
       count.textContent = "";
-      list.appendChild(h("li", { className: "atlas-list-empty", text: "尚未加载数据文件。" }));
+      list.appendChild(h("p", { className: "index-empty", text: "尚未加载数据文件。" }));
       return;
     }
 
@@ -1387,42 +1558,25 @@
       return a.citingId < b.citingId ? -1 : 1;
     });
 
-    count.textContent = stars.length + " 条";
+    count.textContent = stars.length + " 篇";
 
     if (!stars.length) {
-      list.appendChild(h("li", { className: "atlas-list-empty", text: "没有符合当前筛选条件的论文对。" }));
+      list.appendChild(h("p", { className: "index-empty", text: "没有符合当前筛选条件的论文。" }));
       return;
     }
 
     stars.forEach(function (star) {
-      var active = state.selectedKey === star.key;
-      list.appendChild(h("li", {}, [
-        h("button", {
-          className: "list-row" + (active ? " list-row-active" : ""),
-          attrs: {
-            type: "button",
-            "data-star-key": star.key,
-            "aria-pressed": active ? "true" : "false"
-          }
-        }, [
-          h("span", { className: "list-rank", text: star.rank === null ? "—" : "#" + star.rank }),
-          h("span", { className: "list-title", text: star.citingTitle || star.citingId || "未命名引用论文" }),
-          h("span", { className: "list-meta" }, [
-            h("span", { className: "list-status list-status-" + star.status, text: STAR_STATUS_NAMES[star.status] }),
-            h("span", { text: star.scoreKnown ? "分值 " + formatScore(star.priorityScore) : "分值未知" }),
-            star.verifiedHonors.length ? h("span", { className: "list-honor", text: "荣誉 " + star.verifiedHonors.length }) : null,
-            star.pilot ? h("span", { className: "list-pilot", text: "练习样例" }) : null
-          ])
-        ])
-      ]));
+      list.appendChild(indexRow(star));
     });
+
+    syncHighlight();
   }
 
   function syncListSelection() {
     var rows = document.querySelectorAll("#atlas-list [data-star-key]");
     Array.prototype.forEach.call(rows, function (row) {
       var active = row.getAttribute("data-star-key") === state.selectedKey;
-      row.className = "list-row" + (active ? " list-row-active" : "");
+      row.classList.toggle("is-active", active);
       row.setAttribute("aria-pressed", active ? "true" : "false");
     });
   }
@@ -1439,10 +1593,10 @@
     }
 
     var visible = visibleStars();
-    countNode.textContent = visible.length + " / " + target.stars.length + " 颗星" + (isFiltered() ? " · 已筛选" : "");
-    detail.textContent = "显示 " + visible.length + " / " + target.stars.length + " 颗星（待核候选 " +
+    countNode.textContent = "显示 " + visible.length + " / " + target.stars.length + (isFiltered() ? " · 已筛选" : "");
+    detail.textContent = "显示 " + visible.length + " / " + target.stars.length + " 篇（待核候选 " +
       visible.filter(function (star) { return star.status === "pending"; }).length +
-      " 颗）。当前视图计数，不改变 coverage.json 的统计口径。";
+      " 篇）。当前视图计数，不改变 coverage.json 的统计口径。";
   }
 
   /* 渲染：次级分区 */
@@ -1474,8 +1628,8 @@
     container.appendChild(fieldRow("账本论文对", h("span", {
       text: ledger.length + " 对（其中练习样例 " + pilotCount + " 对）"
     })));
-    container.appendChild(fieldRow("星图候选", h("span", {
-      text: state.stars.length + " 颗星（含账本论文对 " + ledger.length + " 对）"
+    container.appendChild(fieldRow("图谱候选", h("span", {
+      text: state.stars.length + " 篇（含账本论文对 " + ledger.length + " 对）"
     })));
   }
 
@@ -1693,9 +1847,8 @@
     renderSourceSummary();
     renderTargetSelect();
     renderFacets();
-    renderTargetBlock();
-    renderSourceBadge();
-    renderCanvas();
+    renderHeader();
+    renderPlot();
     renderList();
     renderFilterSummary();
     renderEvidence();
@@ -1731,7 +1884,9 @@
   function selectStar(key, scope) {
     state.selectedKey = key;
     state.lastTrigger = { key: key, scope: scope };
-    renderCanvas();
+    state.hoverKey = null;
+    state.hoverScope = null;
+    renderPlot();
     syncListSelection();
     renderDrawer();
     openDrawer();
@@ -1741,7 +1896,7 @@
     state.filters[facet] = state.filters[facet] === value ? "all" : value;
     pruneSelection();
     renderFacets();
-    renderCanvas();
+    renderPlot();
     renderList();
     renderFilterSummary();
     renderEvidence();
@@ -1777,9 +1932,8 @@
 
     pruneSelection();
     renderFacets();
-    renderTargetBlock();
-    renderSourceBadge();
-    renderCanvas();
+    renderHeader();
+    renderPlot();
     renderList();
     renderFilterSummary();
     renderEvidence();
@@ -1820,6 +1974,39 @@
         target.focus();
       }
     }
+  }
+
+  function bindDisclosure(buttonId, panelId) {
+    var button = document.getElementById(buttonId);
+    var panel = document.getElementById(panelId);
+    if (!button || !panel) return;
+    button.addEventListener("click", function () {
+      var open = panel.hidden;
+      panel.hidden = !open;
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+      if (!open) return;
+      if (panelId === "filter-panel") {
+        var first = panel.querySelector("select, input, button");
+        if (first) focusNode(first);
+      }
+      if (panelId === "legend-panel") positionLabels();
+    });
+  }
+
+  function setPane(pane) {
+    state.pane = pane;
+    var workspace = document.getElementById("workspace");
+    workspace.setAttribute("data-pane", pane);
+
+    var tabs = document.querySelectorAll(".ws-tab");
+    Array.prototype.forEach.call(tabs, function (tab) {
+      var active = tab.getAttribute("data-pane") === pane;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+      tab.tabIndex = active ? 0 : -1;
+    });
+
+    if (pane === "graph") positionLabels();
   }
 
   /* 数据加载 */
@@ -1881,7 +2068,7 @@
     var trigger = state.lastTrigger;
     state.selectedKey = null;
     state.lastTrigger = null;
-    renderCanvas();
+    renderPlot();
     syncListSelection();
     if (trigger) focusNode(findStarButton(trigger.key, trigger.scope));
   });
@@ -1944,17 +2131,84 @@
     }
   });
 
+  function hoverTrigger(event) {
+    if (!event.target || !event.target.closest) return null;
+    return event.target.closest("[data-star-key]");
+  }
+
+  function hoverScopeOf(trigger) {
+    if (trigger.closest("#atlas-stars")) return "stars";
+    if (trigger.closest("#atlas-list")) return "list";
+    return null;
+  }
+
+  function onPointerEnter(event) {
+    var trigger = hoverTrigger(event);
+    if (!trigger) return;
+    var scope = hoverScopeOf(trigger);
+    if (!scope) return;
+    setHover(trigger.getAttribute("data-star-key"), scope);
+  }
+
+  function onPointerLeave(event) {
+    var trigger = hoverTrigger(event);
+    if (!trigger) return;
+    var next = event.relatedTarget && event.relatedTarget.closest
+      ? event.relatedTarget.closest("[data-star-key]")
+      : null;
+    if (next === trigger) return;
+    setHover(null, null);
+  }
+
+  document.addEventListener("mouseover", onPointerEnter);
+  document.addEventListener("mouseout", onPointerLeave);
+  document.addEventListener("focusin", onPointerEnter);
+  document.addEventListener("focusout", onPointerLeave);
+
   document.getElementById("control-target").addEventListener("change", applyFilters);
   document.getElementById("control-search").addEventListener("input", applyFilters);
   document.getElementById("control-source").addEventListener("change", applyFilters);
   document.getElementById("control-reset").addEventListener("click", resetFilters);
+
+  bindDisclosure("legend-toggle", "legend-panel");
+  bindDisclosure("filter-toggle", "filter-panel");
+
+  Array.prototype.forEach.call(document.querySelectorAll(".ws-tab"), function (tab) {
+    tab.addEventListener("click", function () {
+      setPane(tab.getAttribute("data-pane"));
+    });
+    tab.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      event.preventDefault();
+      var next = event.key === "ArrowRight"
+        ? tab.nextElementSibling || tab.parentNode.firstElementChild
+        : tab.previousElementSibling || tab.parentNode.lastElementChild;
+      if (!next || !next.classList.contains("ws-tab")) return;
+      setPane(next.getAttribute("data-pane"));
+      focusNode(next);
+    });
+  });
 
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape" && event.key !== "Esc") return;
     closeDrawer();
   });
 
-  window.addEventListener("resize", positionTopLabel);
+  window.addEventListener("resize", function () {
+    positionLabels();
+    var star = state.hoverScope === "stars" ? starByKey(state.hoverKey) : null;
+    if (star) positionTip(star);
+  });
 
+  if (window.matchMedia) {
+    var narrowQuery = window.matchMedia(NARROW_QUERY);
+    var onNarrowChange = function () {
+      if (state.data) renderPlot();
+    };
+    if (narrowQuery.addEventListener) narrowQuery.addEventListener("change", onNarrowChange);
+    else if (narrowQuery.addListener) narrowQuery.addListener(onNarrowChange);
+  }
+
+  setPane("graph");
   loadData();
 })();

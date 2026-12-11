@@ -3,131 +3,204 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>模块四 引文星图 · 引用证据阅览台</title>
+<title>引用证据阅览台 · 模块四</title>
+<link rel="stylesheet" href="vendor/tabler/tabler.min.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<a class="skip-link" href="#atlas">跳到引文星图</a>
+<a class="skip-link" href="#workspace">跳到引文图谱</a>
 
-<header class="page-head">
-  <div class="head-inner">
-    <h1>引用证据阅览台</h1>
-    <nav class="page-nav" aria-label="页面分区">
-      <a href="#atlas">引文星图</a>
-      <a href="#evidence" data-open="evidence">证据账本</a>
-      <a href="#coverage" data-open="coverage">覆盖统计</a>
-      <a href="#ecosystem" data-open="ecosystem">论文之外的影响</a>
+<header class="appbar">
+  <div class="appbar-inner">
+    <a class="brand" href="#workspace">
+      <svg class="brand-mark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+        <g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".45">
+          <path d="M12 12 5 6.5"/>
+          <path d="M12 12 19 8.5"/>
+          <path d="M12 12 8 19"/>
+          <path d="M12 12 18 17"/>
+        </g>
+        <circle cx="12" cy="12" r="3.1" fill="currentColor"/>
+        <circle cx="5" cy="6.5" r="1.9" fill="currentColor"/>
+        <circle cx="19" cy="8.5" r="1.9" fill="currentColor"/>
+        <circle cx="8" cy="19" r="1.6" fill="currentColor"/>
+        <circle cx="18" cy="17" r="1.6" fill="currentColor"/>
+      </svg>
+      <span class="brand-name">引用证据阅览台</span>
+    </a>
+    <nav class="appnav" aria-label="页面分区">
+      <a class="appnav-link" href="#workspace">引文图谱</a>
+      <a class="appnav-link" href="#evidence" data-open="evidence">证据账本</a>
+      <a class="appnav-link" href="#coverage" data-open="coverage">覆盖统计</a>
+      <a class="appnav-link" href="#ecosystem" data-open="ecosystem">论文之外的影响</a>
     </nav>
   </div>
 </header>
 
 <p id="data-warning" class="data-warning" hidden></p>
 
-<main>
-  <section id="atlas" class="atlas-hero" aria-labelledby="atlas-title">
-    <div class="atlas-inner">
-      <div class="atlas-head">
-        <h2 id="atlas-title">引文星图</h2>
-        <p id="atlas-source-badge" class="atlas-source-badge" hidden></p>
-      </div>
+<main class="shell">
 
-      <div class="atlas-stage">
-        <div class="atlas-target">
-          <p class="atlas-target-kicker">目标代表作</p>
-          <p id="atlas-target-title" class="atlas-target-title"></p>
-          <p id="atlas-target-summary" class="atlas-target-summary"></p>
-        </div>
-
-        <details id="atlas-filters" class="filter-drawer">
-          <summary class="filter-drawer-summary">
-            <span class="filter-drawer-title">筛选论文</span>
-            <span id="filter-summary-count" class="filter-drawer-count"></span>
-          </summary>
-          <div class="filter-drawer-body">
-            <div class="control-block">
-              <label for="control-target">目标代表作</label>
-              <select id="control-target"></select>
-            </div>
-
-            <div class="control-block">
-              <label for="control-search">引用论文标题检索</label>
-              <input type="search" id="control-search" placeholder="输入标题关键词" autocomplete="off">
-            </div>
-
-            <fieldset class="facet" id="facet-verify">
-              <legend>核查与引用性质</legend>
-              <div class="facet-chips" id="facet-verify-chips" role="group" aria-label="核查与引用性质"></div>
-            </fieldset>
-
-            <fieldset class="facet" id="facet-honor">
-              <legend>已核验荣誉</legend>
-              <div class="facet-chips" id="facet-honor-chips" role="group" aria-label="已核验荣誉"></div>
-            </fieldset>
-
-            <fieldset class="facet" id="facet-priority">
-              <legend>优先级</legend>
-              <div class="facet-chips" id="facet-priority-chips" role="group" aria-label="优先级"></div>
-            </fieldset>
-
-            <fieldset class="control-block control-source" id="control-source">
-              <legend>数据来源</legend>
-              <label><input type="radio" name="atlas-source" value="all" checked> 全部</label>
-              <label><input type="radio" name="atlas-source" value="formal"> 仅正式检索</label>
-              <label><input type="radio" name="atlas-source" value="pilot"> 仅练习样例</label>
-            </fieldset>
-
-            <div class="control-actions">
-              <button type="button" id="control-reset">重置筛选</button>
-              <p id="filter-summary" class="atlas-summary" role="status"></p>
-            </div>
-          </div>
-        </details>
-
-        <div id="atlas-canvas" class="atlas-canvas">
-          <svg id="atlas-rings" class="atlas-rings" viewBox="0 0 100 100" aria-hidden="true" focusable="false"></svg>
-          <div id="atlas-core" class="atlas-core" aria-hidden="true">
-            <span class="core-mark"></span>
-            <span class="core-text">代表作</span>
-          </div>
-          <div id="atlas-stars" class="atlas-stars" role="group" aria-label="引用论文星点"></div>
-          <p id="atlas-empty" class="atlas-empty" hidden></p>
-        </div>
-
-        <p class="atlas-distance">越靠近中心，越优先核查</p>
-
-        <ul id="atlas-legend" class="atlas-legend">
-          <li><span class="legend-mark legend-confirmed" aria-hidden="true"></span>已确认引用性质（有正文证据）</li>
-          <li><span class="legend-mark legend-unconfirmed" aria-hidden="true"></span>已核查 · 性质未确认</li>
-          <li><span class="legend-mark legend-pending" aria-hidden="true"></span>候选待核（无正文证据）</li>
-          <li><span class="legend-mark legend-ambiguous" aria-hidden="true"></span>成组归因歧义</li>
-          <li><span class="legend-mark legend-halo" aria-hidden="true"></span>金色光环＝带来源链接的荣誉</li>
-          <li id="legend-unknown" hidden><span class="legend-mark legend-unknown" aria-hidden="true"></span>最外圈虚线＝分值未知</li>
-          <li id="legend-pilot" hidden><span class="legend-mark legend-pilot" aria-hidden="true"></span>虚线外圈＝练习样例</li>
-        </ul>
-      </div>
-
-      <details id="atlas-list-details" class="list-drawer">
-        <summary class="list-drawer-summary">
-          <span class="list-drawer-title">论文列表</span>
-          <span id="atlas-list-count" class="list-drawer-count"></span>
-        </summary>
-        <ul id="atlas-list" class="atlas-list"></ul>
-      </details>
-    </div>
+  <section class="pagehead" aria-labelledby="target-title">
+    <p class="pagehead-kicker">目标代表作</p>
+    <h1 id="target-title" class="pagehead-title"></h1>
+    <p class="pagehead-meta">
+      <span id="source-tag" class="tag" hidden></span>
+      <span id="target-counts" class="pagehead-counts"></span>
+    </p>
   </section>
 
-  <details id="evidence" class="panel panel-secondary">
+  <div class="ws-tabs" role="tablist" aria-label="图谱与论文切换">
+    <button type="button" class="ws-tab is-active" id="tab-graph" role="tab"
+            data-pane="graph" aria-controls="pane-graph" aria-selected="true" aria-label="显示引文图谱">图谱</button>
+    <button type="button" class="ws-tab" id="tab-list" role="tab"
+            data-pane="list" aria-controls="pane-list" aria-selected="false" aria-label="显示论文索引">论文</button>
+  </div>
+
+  <section id="workspace" class="workspace" data-pane="graph" aria-label="引文图谱与论文索引">
+
+    <div class="card ws-graph" id="pane-graph">
+      <div class="ws-graph-head">
+        <div class="ws-graph-head-text">
+          <h2 class="ws-graph-title" id="graph-heading">引文关系图</h2>
+          <p class="ws-graph-caption">中心为目标代表作，周围为引用它的论文</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost-secondary" id="legend-toggle"
+                aria-expanded="false" aria-controls="legend-panel" aria-label="显示图例与读图说明">图例</button>
+      </div>
+
+      <div id="legend-panel" class="legend-panel" hidden>
+        <ul class="legend-list">
+          <li><span class="mark mark-confirmed" aria-hidden="true"></span>已确认引用性质（有正文证据）</li>
+          <li><span class="mark mark-unconfirmed" aria-hidden="true"></span>已核查 · 性质未确认</li>
+          <li><span class="mark mark-pending" aria-hidden="true"></span>候选待核（无正文证据）</li>
+          <li><span class="mark mark-ambiguous" aria-hidden="true"></span>成组归因歧义</li>
+          <li><span class="mark mark-core" aria-hidden="true"></span>中心节点：目标代表作</li>
+          <li><span class="mark mark-honor" aria-hidden="true"></span>外环：带来源链接的已核验荣誉</li>
+          <li><span class="mark mark-pilot" aria-hidden="true"></span>虚线外圈：练习样例</li>
+          <li><span class="mark mark-unknown" aria-hidden="true"></span>最外圈虚线：分值未知</li>
+        </ul>
+        <p class="legend-note">连线只表示“该论文引用了目标代表作”。节点之间没有连线，本图不表示论文之间的相似性。</p>
+      </div>
+
+      <div id="atlas-canvas" class="plot">
+        <div id="atlas-field" class="field">
+          <svg id="atlas-guides" class="guides" viewBox="0 0 100 100" aria-hidden="true" focusable="false"></svg>
+          <svg id="atlas-spokes" class="spokes" viewBox="0 0 100 100" aria-hidden="true" focusable="false"></svg>
+          <div id="atlas-core" class="core" role="img">
+            <svg class="core-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M6.5 3.2h7.4l4.6 4.3v13.3H6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+              <path d="M13.7 3.4v4.3h4.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+              <path d="M9.4 11.6h6.2M9.4 14.6h6.2M9.4 17.6h3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <span id="atlas-core-label" class="core-text"></span>
+          </div>
+          <div id="atlas-stars" class="stars" role="group" aria-label="引用论文节点"></div>
+          <div id="atlas-labels" class="labels" aria-hidden="true"></div>
+          <div id="atlas-tip" class="node-tip" hidden></div>
+          <p id="atlas-empty" class="plot-empty" hidden></p>
+        </div>
+      </div>
+
+      <p class="plot-foot">
+        <span class="foot-wide">越靠近中心，优先级越高；点击节点或右侧论文可查看证据。</span>
+        <span class="foot-narrow">越靠近中心，优先级越高；点击节点，或切到“论文”标签点选条目，可查看证据。</span>
+      </p>
+    </div>
+
+    <aside class="card ws-index" id="pane-list" aria-label="引用论文索引">
+      <div class="index-head">
+        <div class="index-head-row">
+          <h2 class="index-heading" id="index-heading">引用论文</h2>
+          <span id="atlas-list-count" class="index-count"></span>
+        </div>
+
+        <div class="index-search-row">
+          <label class="visually-hidden" for="control-search">检索引用论文标题</label>
+          <div class="input-icon index-search">
+            <span class="input-icon-addon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" focusable="false">
+                <circle cx="10.5" cy="10.5" r="6.2"/>
+                <path d="M15.2 15.2 20 20"/>
+              </svg>
+            </span>
+            <input type="search" id="control-search" class="form-control form-control-sm"
+                   placeholder="检索引用论文标题" autocomplete="off">
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary btn-icon index-filter-btn" id="filter-toggle"
+                  aria-expanded="false" aria-controls="filter-panel" aria-label="展开筛选工具箱" title="筛选">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M4 5h16l-6.3 7.4v5.6l-3.4 1.9v-7.5z"/>
+            </svg>
+          </button>
+        </div>
+
+        <p id="filter-summary-count" class="index-count index-filter-count"></p>
+      </div>
+
+      <div id="filter-panel" class="filter-panel" hidden>
+        <div class="filter-field">
+          <label class="form-label" for="control-target">目标代表作</label>
+          <select id="control-target" class="form-select form-select-sm"></select>
+        </div>
+
+        <fieldset class="filter-group">
+          <legend>核查与引用性质</legend>
+          <div class="facet-chips" id="facet-verify-chips" role="group" aria-label="核查与引用性质"></div>
+        </fieldset>
+
+        <fieldset class="filter-group">
+          <legend>已核验荣誉</legend>
+          <div class="facet-chips" id="facet-honor-chips" role="group" aria-label="已核验荣誉"></div>
+        </fieldset>
+
+        <fieldset class="filter-group">
+          <legend>优先级</legend>
+          <div class="facet-chips" id="facet-priority-chips" role="group" aria-label="优先级"></div>
+        </fieldset>
+
+        <fieldset class="filter-group" id="control-source">
+          <legend>数据来源</legend>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="atlas-source" id="source-all" value="all" checked>
+            <label class="form-check-label" for="source-all">全部</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="atlas-source" id="source-formal" value="formal">
+            <label class="form-check-label" for="source-formal">仅正式检索</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="atlas-source" id="source-pilot" value="pilot">
+            <label class="form-check-label" for="source-pilot">仅练习样例</label>
+          </div>
+        </fieldset>
+
+        <div class="filter-actions">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="control-reset"
+                  aria-label="重置全部筛选条件">重置筛选</button>
+          <p id="filter-summary" class="filter-summary" role="status"></p>
+        </div>
+      </div>
+
+      <div id="atlas-list" class="list-group list-group-flush index-list" role="group" aria-label="引用论文索引"></div>
+    </aside>
+
+  </section>
+
+  <details id="evidence" class="card panel">
     <summary class="panel-summary">
       <span class="panel-summary-title">证据账本</span>
       <span id="evidence-count" class="panel-summary-count"></span>
     </summary>
     <div class="panel-body">
-      <p class="panel-note">每条结论都带 <code>evidence_id</code>、原文位置和来源链接；全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。账本范围跟随上方星图的筛选。</p>
+      <p class="panel-note">每条结论都带 <code>evidence_id</code>、原文位置和来源链接；全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。账本范围跟随上方图谱的筛选。</p>
       <div id="evidence-body"></div>
     </div>
   </details>
 
-  <details id="coverage" class="panel panel-secondary">
+  <details id="coverage" class="card panel">
     <summary class="panel-summary">
       <span class="panel-summary-title">覆盖统计</span>
       <span id="coverage-count" class="panel-summary-count">coverage.json</span>
@@ -142,7 +215,7 @@
     </div>
   </details>
 
-  <details id="ecosystem" class="panel panel-secondary">
+  <details id="ecosystem" class="card panel">
     <summary class="panel-summary">
       <span class="panel-summary-title">论文之外的影响</span>
       <span id="ecosystem-count" class="panel-summary-count"></span>
@@ -152,6 +225,10 @@
       <div id="ecosystem-body"></div>
     </div>
   </details>
+
+  <footer class="page-foot">
+    <p>账本、覆盖统计与生态证据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。图谱候选来自数据文件中的可选 <code>graph_candidates</code>，未提供时只显示账本中的论文对。</p>
+  </footer>
 </main>
 
 <dialog id="paper-drawer" class="paper-drawer" aria-labelledby="drawer-title">
@@ -159,18 +236,14 @@
     <header class="drawer-head">
       <div class="drawer-head-text">
         <p class="drawer-kicker">引用论文</p>
-        <h3 id="drawer-title" class="drawer-title"></h3>
+        <h2 id="drawer-title" class="drawer-title"></h2>
         <p id="drawer-meta" class="drawer-meta"></p>
       </div>
-      <button type="button" id="drawer-close" class="drawer-close">关闭</button>
+      <button type="button" id="drawer-close" class="btn btn-sm btn-outline-secondary" aria-label="关闭论文详情">关闭</button>
     </header>
     <div id="drawer-body" class="drawer-body"></div>
   </div>
 </dialog>
-
-<footer class="page-foot">
-  <p>账本、覆盖统计与生态证据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。星图候选来自数据文件中的可选 <code>graph_candidates</code>，未提供时只显示账本中的论文对。</p>
-</footer>
 
 <script src="app.js"></script>
 </body>
