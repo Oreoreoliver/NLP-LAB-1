@@ -160,6 +160,11 @@
     return parts.length ? parts.join("；") : "未记录";
   }
 
+  function describeOr(value, fallback) {
+    if (value === null || value === undefined || value === "") return fallback;
+    return describe(value);
+  }
+
   function statusBadge(kind, value) {
     var names = STATUS_MAPS[kind] || {};
     var hasValue = value !== null && value !== undefined && value !== "";
@@ -228,12 +233,215 @@
     ]);
   }
 
+  function hasExcerpt(occurrence) {
+    return typeof occurrence.excerpt === "string" && occurrence.excerpt.trim() !== "";
+  }
+
+  function displayableOccurrence(row) {
+    var occurrences = row.occurrences || [];
+    for (var index = 0; index < occurrences.length; index += 1) {
+      if (hasExcerpt(occurrences[index])) return occurrences[index];
+    }
+    return null;
+  }
+
+  function pairAnchorId(index) {
+    return "pair-" + (index + 1);
+  }
+
+  function railItem(className, key, value) {
+    return h("span", { className: "rail-item " + className }, [
+      h("span", { className: "rail-key", text: key }),
+      h("span", { className: "rail-value", text: value })
+    ]);
+  }
+
+  function stripRail(occurrence) {
+    return h("div", { className: "occurrence-head strip-rail" }, [
+      h("code", { className: "evidence-id", text: occurrence.evidence_id || "无编号" }),
+      railItem("occurrence-marker", "标记", describe(occurrence.marker)),
+      railItem("occurrence-locator", "位置", locatorText(occurrence.locator)),
+      statusBadge("attribution", occurrence.attribution_status || null)
+    ]);
+  }
+
+  function citationStrip(row, occurrence) {
+    var ambiguous = isAmbiguousOccurrence(row, occurrence);
+
+    var body = [h("blockquote", { className: "excerpt", text: occurrence.excerpt || "尚无可引用原文" })];
+
+    if (ambiguous) {
+      body.push(h("p", {
+        className: "occurrence-ambiguous",
+        text: "成组歧义，未确认目标论文贡献；不据此记方法采用或正面评价。"
+      }));
+    } else if ((occurrence.labels || []).length) {
+      body.push(h("p", { className: "occurrence-labels" }, [h("span", { className: "row-label", text: "引用性质：" })].concat(
+        occurrence.labels.map(labelChip)
+      )));
+    } else {
+      body.push(h("p", { className: "occurrence-labels occurrence-labels-none", text: "引用性质：用途未确认" }));
+    }
+
+    if (occurrence.reason) {
+      body.push(h("p", { className: "reason", text: "判断理由：" + occurrence.reason }));
+    }
+    if (occurrence.evidence_key) {
+      body.push(h("p", { className: "evidence-key", text: "模块三 evidence_key：" + occurrence.evidence_key }));
+    }
+    if (occurrence.source_url) {
+      body.push(h("p", { className: "occurrence-source" }, [
+        h("span", { className: "row-label", text: "原文来源：" }),
+        linkNode(occurrence.source_url, occurrence.source_url)
+      ]));
+    }
+
+    return h("li", {
+      className: "occurrence strip" + (ambiguous ? " occurrence-ambiguous" : "")
+    }, [stripRail(occurrence), h("div", { className: "strip-body" }, body)]);
+  }
+
+  function heroStrip(row, occurrence) {
+    var body = [h("blockquote", { className: "excerpt", text: occurrence.excerpt || "尚无可引用原文" })];
+    var labels = occurrence.labels || [];
+
+    if (!isAmbiguousOccurrence(row, occurrence)) {
+      if (labels.length) {
+        body.push(h("p", { className: "occurrence-labels" }, [h("span", { className: "row-label", text: "引用性质：" })].concat(
+          labels.map(labelChip)
+        )));
+      } else {
+        body.push(h("p", { className: "occurrence-labels occurrence-labels-none", text: "引用性质：用途未确认" }));
+      }
+    }
+
+    return h("li", { className: "occurrence strip strip-hero" }, [
+      stripRail(occurrence),
+      h("div", { className: "strip-body" }, body)
+    ]);
+  }
+
+  function heroDetailBody(row, occurrence) {
+    var rows = [];
+    if (occurrence.reason) {
+      rows.push(fieldRow("判断理由", h("span", { text: occurrence.reason })));
+    }
+    if (occurrence.evidence_key) {
+      rows.push(fieldRow("模块三 evidence_key", h("code", { text: occurrence.evidence_key })));
+    }
+    if (occurrence.source_url) {
+      rows.push(fieldRow("原文来源", linkNode(occurrence.source_url, occurrence.source_url)));
+    }
+
+    var children = [h("dl", { className: "field-list field-list-plain" }, rows.concat(pairFieldRows(row)))];
+    var notes = pairNotes(row);
+    if (notes.length) children.push(h("div", { className: "note-group" }, notes));
+
+    return h("div", { className: "spotlight-detail-body" }, children);
+  }
+
+  function pairWorks(row) {
+    return h("div", { className: "pair-works" }, [
+      h("div", { className: "work work-target" }, [
+        h("p", { className: "pair-role", text: "目标代表作" }),
+        h("h3", { className: "pair-title", text: row.target_title || row.target_work_id || "未命名代表作" })
+      ]),
+      h("div", { className: "work-link", attrs: { "aria-hidden": "true" } }, [
+        h("span", { className: "work-link-label", text: "引用" })
+      ]),
+      h("div", { className: "work work-citing" }, [
+        h("p", { className: "pair-role", text: "引用论文" }),
+        h("h4", { className: "pair-citing", text: row.citing_title || row.citing_work_id || "未命名引用论文" })
+      ])
+    ]);
+  }
+
+  function pairHead(row, options) {
+    var fulltext = row.fulltext || {};
+    var reference = row.reference_match || {};
+    var pilot = isPilot(row);
+
+    var badges = [
+      h("span", {
+        className: "badge " + (pilot ? "badge-pilot" : "badge-formal"),
+        text: pilot ? "练习样例" : "正式记录"
+      }),
+      statusBadge("context", contextStatus(row)),
+      statusBadge("fulltext", fulltext.status || null),
+      statusBadge("reference", reference.status || null)
+    ];
+
+    if (options && options.ambiguityWarning && isAmbiguousRow(row)) {
+      badges.push(h("span", {
+        className: "badge badge-warn",
+        text: "成组歧义 · 不据此确认方法采用或正面评价"
+      }));
+    }
+
+    return h("header", { className: "pair-head" }, [
+      pairWorks(row),
+      h("div", { className: "badge-row" }, badges)
+    ]);
+  }
+
+  function pairFieldRows(row) {
+    var fulltext = row.fulltext || {};
+    var reference = row.reference_match || {};
+
+    return [
+      fieldRow("目标作品 ID", h("code", { text: describe(row.target_work_id) })),
+      fieldRow("引用作品 ID", h("code", { text: describe(row.citing_work_id) })),
+      fieldRow("引用论文 DOI", row.citing_doi ? linkNode(row.citing_doi, row.citing_doi) : h("span", { text: "未知" })),
+      fieldRow("引用论文作者", h("span", { text: describe(row.citing_authors) })),
+      fieldRow("与目标学者重合", h("span", {
+        className: (row.author_overlap || []).length ? "overlap overlap-yes" : "overlap",
+        text: describe(row.author_overlap)
+      })),
+      fieldRow("全文状态", statusBadge("fulltext", fulltext.status || null)),
+      fieldRow("全文版本", h("span", { text: describe(fulltext.version) })),
+      fieldRow("解析工具", h("span", { text: describe(fulltext.parser) })),
+      fieldRow("核查日期", h("span", { text: describe(fulltext.checked_at) })),
+      fieldRow("全文地址", (fulltext.final_url || fulltext.url)
+        ? linkNode(fulltext.final_url || fulltext.url, fulltext.final_url || fulltext.url)
+        : h("span", { text: "未知" })),
+      fieldRow("参考文献标记", h("span", { text: describe(reference.marker || reference.citation_marker) })),
+      fieldRow("参考文献位置", h("span", { text: locatorText(reference.locator || reference.page) }))
+    ];
+  }
+
+  function pairFields(row) {
+    return h("dl", { className: "field-list" }, pairFieldRows(row));
+  }
+
+  function pairNotes(row) {
+    var notes = [];
+    if (isPilot(row)) {
+      notes.push(h("p", { className: "note note-pilot", text: "试跑练习记录，不计入正式覆盖统计，也不作为课程结论。" }));
+    }
+    if (isAmbiguousRow(row)) {
+      notes.push(h("p", { className: "note note-ambiguous", text: "成组引文无法将贡献单独归到目标代表作，不据此确认正面评价或方法采用。" }));
+    }
+    if ((row.author_overlap || []).length) {
+      notes.push(h("p", { className: "note note-overlap", text: "该引用论文与目标学者存在作者重合。共同署名只说明身份与参与，不能代替正文依据；是否属于独立外部引用需结合正文证据判断。" }));
+    }
+    return notes;
+  }
+
+  function pairClassName(row) {
+    return "pair" + (isPilot(row) ? " pair-pilot" : "") + (isAmbiguousRow(row) ? " pair-ambiguous" : "");
+  }
+
+  function setWarning(text, kind) {
+    var warning = document.getElementById("data-warning");
+    warning.textContent = text || "";
+    warning.className = "data-warning" + (kind ? " data-warning-" + kind : "");
+    warning.hidden = !text;
+  }
+
   function renderSourceSummary() {
     var container = document.getElementById("source-summary");
-    var warning = document.getElementById("data-warning");
     container.textContent = "";
-    warning.hidden = true;
-    warning.textContent = "";
+    setWarning("", "");
 
     if (!state.data) {
       container.appendChild(fieldRow("数据文件", h("span", { text: "未加载" })));
@@ -253,8 +461,7 @@
     })));
 
     if (ledger.length && pilotCount === ledger.length) {
-      warning.hidden = false;
-      warning.textContent = "当前账本只含练习样例（pilot），正式覆盖统计为空属预期。练习样例不得作为课程结论或独立外部影响证据。";
+      setWarning("开发样例 · 已从正式统计中排除", "pilot");
     }
   }
 
@@ -299,12 +506,25 @@
     }
 
     var coverage = state.data.coverage || {};
-    var meta = h("dl", { className: "meta-list" }, [
+    body.appendChild(h("dl", { className: "meta-list" }, [
       fieldRow("统计范围", h("code", { text: describe(coverage.scope) })),
       fieldRow("计数单位", h("span", { text: describe(coverage.counting_unit) })),
       fieldRow("排除的练习样例记录", h("span", { text: describe(coverage.pilot_records_excluded) }))
-    ]);
-    body.appendChild(meta);
+    ]));
+
+    var provenance = coverage.provenance;
+    if (provenance) {
+      body.appendChild(h("h3", { className: "sub-title", text: "输入来源" }));
+      body.appendChild(h("dl", { className: "meta-list" }, [
+        fieldRow("证据输入", h("code", { text: describeOr(provenance.evidence_input, "未提供") })),
+        fieldRow("检索输入", h("code", { text: describeOr(provenance.retrieval_input, "未提供") })),
+        fieldRow("代表作输入", h("code", { text: describeOr(provenance.selected_works_input, "未提供") })),
+        fieldRow("正式过滤规则", h("code", { text: describeOr(provenance.formal_filter, "未提供") })),
+        fieldRow("正式论文对", h("span", { text: describe(provenance.formal_pair_count) })),
+        fieldRow("代表作 ID", h("span", { text: describe(provenance.representative_work_ids) })),
+        fieldRow("全文检查日期", h("span", { text: describe(provenance.fulltext_checked_at) }))
+      ]));
+    }
 
     var stages = h("ol", { className: "stage-list" });
     COVERAGE_STAGES.forEach(function (def) {
@@ -324,7 +544,7 @@
     });
     body.appendChild(labelList);
     body.appendChild(h("p", {
-      className: "panel-note",
+      className: "panel-note panel-note-tight",
       text: "成组归因歧义的论文对不计入任何已确认引用性质。"
     }));
   }
@@ -402,108 +622,107 @@
     return true;
   }
 
-  function occurrenceNode(row, occurrence) {
-    var ambiguous = isAmbiguousOccurrence(row, occurrence);
-    var head = h("div", { className: "occurrence-head" }, [
-      h("code", { className: "evidence-id", text: occurrence.evidence_id || "无编号" }),
-      h("span", { className: "occurrence-marker", text: "引用标记：" + describe(occurrence.marker) }),
-      h("span", { className: "occurrence-locator", text: "位置：" + locatorText(occurrence.locator) }),
-      statusBadge("attribution", occurrence.attribution_status || null)
-    ]);
+  function renderSpotlight() {
+    var body = document.getElementById("spotlight-body");
+    var note = document.getElementById("spotlight-note");
+    body.textContent = "";
+    note.textContent = "";
 
-    var labelRow;
-    if (ambiguous) {
-      labelRow = h("p", { className: "occurrence-ambiguous", text: "成组歧义，未确认目标论文贡献；不据此记方法采用或正面评价。" });
-    } else if ((occurrence.labels || []).length) {
-      labelRow = h("p", { className: "occurrence-labels" }, [h("span", { className: "row-label", text: "引用性质：" })].concat(
-        occurrence.labels.map(labelChip)
-      ));
-    } else {
-      labelRow = h("p", { className: "occurrence-labels occurrence-labels-none", text: "引用性质：用途未确认" });
+    if (!state.data) {
+      body.appendChild(h("p", { className: "empty", text: "尚未加载数据文件。" }));
+      return;
     }
 
-    var children = [head, labelRow];
-    children.push(h("blockquote", { className: "excerpt", text: occurrence.excerpt || "尚无可引用原文" }));
-    if (occurrence.reason) {
-      children.push(h("p", { className: "reason", text: "判断理由：" + occurrence.reason }));
+    var ledger = state.data.ledger || [];
+    var rows = ledger.filter(matchesFilters);
+    var index = -1;
+    var occurrence = null;
+
+    for (var cursor = 0; cursor < rows.length; cursor += 1) {
+      var candidate = displayableOccurrence(rows[cursor]);
+      if (candidate) {
+        index = cursor;
+        occurrence = candidate;
+        break;
+      }
     }
-    if (occurrence.evidence_key) {
-      children.push(h("p", { className: "evidence-key", text: "模块三 evidence_key：" + occurrence.evidence_key }));
+
+    if (index === -1) {
+      body.appendChild(h("div", { className: "empty" }, [
+        h("p", {
+          text: rows.length
+            ? "当前视图的论文对都没有可展示的正文短引。"
+            : "当前筛选没有论文对。"
+        }),
+        h("p", { className: "empty-hint" }, [
+          rows.length
+            ? h("a", { text: "在证据账本中查看缺失说明", attrs: { href: "#evidence" } })
+            : h("a", { text: "调整筛选条件", attrs: { href: "#filters" } })
+        ])
+      ]));
+      return;
     }
-    if (occurrence.source_url) {
-      children.push(h("p", { className: "occurrence-source" }, [h("span", { className: "row-label", text: "原文来源：" }), linkNode(occurrence.source_url, occurrence.source_url)]));
+
+    var row = rows[index];
+    var anchorId = pairAnchorId(index);
+    var total = (row.occurrences || []).length;
+
+    note.textContent = "当前视图共 " + rows.length + " 个论文对，此处展示第 " + (index + 1) + " 个的首处短引。";
+
+    var children = [
+      pairHead(row, { ambiguityWarning: true }),
+      h("ol", { className: "occurrence-list" }, [heroStrip(row, occurrence)])
+    ];
+
+    if (total > 1) {
+      children.push(h("p", { className: "spotlight-more" }, [
+        h("span", { text: "该论文对共有 " + total + " 处正文引用，此处显示首处可展示短引。" }),
+        h("a", {
+          className: "action-link",
+          text: "在证据账本中查看全部",
+          attrs: { href: "#" + anchorId, "data-jump": anchorId }
+        })
+      ]));
     }
-    return h("li", { className: "occurrence" + (ambiguous ? " occurrence-ambiguous" : "") }, children);
+
+    children.push(h("div", { className: "spotlight-actions" }, [
+      h("a", {
+        className: "action action-primary",
+        text: "跳到证据账本中的该论文对",
+        attrs: { href: "#" + anchorId, "data-jump": anchorId }
+      })
+    ]));
+
+    children.push(h("details", { className: "spotlight-details" }, [
+      h("summary", { className: "action", text: "展开详情" }),
+      heroDetailBody(row, occurrence)
+    ]));
+
+    body.appendChild(h("article", { className: pairClassName(row) + " pair-spotlight" }, children));
   }
 
-  function pairNode(row) {
-    var fulltext = row.fulltext || {};
-    var reference = row.reference_match || {};
-    var pilot = isPilot(row);
-    var ambiguous = isAmbiguousRow(row);
-
-    var badges = h("div", { className: "badge-row" }, [
-      h("span", { className: "badge " + (pilot ? "badge-pilot" : "badge-formal"), text: pilot ? "练习样例" : "正式记录" }),
-      statusBadge("context", contextStatus(row)),
-      statusBadge("fulltext", fulltext.status || null),
-      statusBadge("reference", reference.status || null)
-    ]);
-
-    var head = h("header", { className: "pair-head" }, [
-      h("p", { className: "pair-role", text: "目标代表作" }),
-      h("h3", { className: "pair-title", text: row.target_title || row.target_work_id || "未命名代表作" }),
-      h("p", { className: "pair-role", text: "引用论文" }),
-      h("h4", { className: "pair-citing", text: row.citing_title || row.citing_work_id || "未命名引用论文" }),
-      badges
-    ]);
-
-    var fields = h("dl", { className: "field-list" }, [
-      fieldRow("目标作品 ID", h("code", { text: describe(row.target_work_id) })),
-      fieldRow("引用作品 ID", h("code", { text: describe(row.citing_work_id) })),
-      fieldRow("引用论文 DOI", row.citing_doi ? linkNode(row.citing_doi, row.citing_doi) : h("span", { text: "未知" })),
-      fieldRow("引用论文作者", h("span", { text: describe(row.citing_authors) })),
-      fieldRow("与目标学者重合", h("span", {
-        className: (row.author_overlap || []).length ? "overlap overlap-yes" : "overlap",
-        text: describe(row.author_overlap)
-      })),
-      fieldRow("全文版本", h("span", { text: describe(fulltext.version) })),
-      fieldRow("解析工具", h("span", { text: describe(fulltext.parser) })),
-      fieldRow("核查日期", h("span", { text: describe(fulltext.checked_at) })),
-      fieldRow("全文地址", (fulltext.final_url || fulltext.url)
-        ? linkNode(fulltext.final_url || fulltext.url, fulltext.final_url || fulltext.url)
-        : h("span", { text: "未知" })),
-      fieldRow("参考文献标记", h("span", { text: describe(reference.marker || reference.citation_marker) })),
-      fieldRow("参考文献位置", h("span", { text: locatorText(reference.locator || reference.page) }))
-    ]);
-
-    var notes = [];
-    if (pilot) {
-      notes.push(h("p", { className: "note note-pilot", text: "试跑练习记录，不计入正式覆盖统计，也不作为课程结论。" }));
-    }
-    if (ambiguous) {
-      notes.push(h("p", { className: "note note-ambiguous", text: "成组引文无法将贡献单独归到目标代表作，不据此确认正面评价或方法采用。" }));
-    }
-    if ((row.author_overlap || []).length) {
-      notes.push(h("p", { className: "note note-overlap", text: "该引用论文与目标学者存在作者重合。共同署名只说明身份与参与，不能代替正文依据；是否属于独立外部引用需结合正文证据判断。" }));
-    }
-
+  function pairNode(row, anchorId) {
     var occurrences = row.occurrences || [];
-    var body;
+    var children = [pairHead(row)].concat(pairNotes(row));
+
     if (!occurrences.length) {
-      body = h("p", { className: "note note-empty", text: "无正文片段：全文不可得或引用未定位，模块四不生成证据片段。" });
+      children.push(h("p", { className: "note note-empty", text: "无正文片段：全文不可得或引用未定位，模块四不生成证据片段。" }));
     } else {
-      body = h("ol", { className: "occurrence-list" }, occurrences.map(function (occurrence) {
-        return occurrenceNode(row, occurrence);
-      }));
+      children.push(h("ol", { className: "occurrence-list" }, occurrences.map(function (occurrence) {
+        return citationStrip(row, occurrence);
+      })));
     }
 
-    var raw = h("details", { className: "raw-record" }, [
+    children.push(pairFields(row));
+    children.push(h("details", { className: "raw-record" }, [
       h("summary", { text: "查看原始账本记录" }),
       h("pre", { text: JSON.stringify(row, null, 2) })
-    ]);
+    ]));
 
-    return h("article", { className: "pair" + (pilot ? " pair-pilot" : "") + (ambiguous ? " pair-ambiguous" : "") },
-      [head].concat(fields, notes, [body, raw]));
+    return h("article", {
+      className: pairClassName(row),
+      attrs: { id: anchorId, tabindex: "-1" }
+    }, children);
   }
 
   function renderEvidence() {
@@ -530,8 +749,8 @@
     }
 
     var list = h("div", { className: "pair-list" });
-    rows.forEach(function (row) {
-      list.appendChild(pairNode(row));
+    rows.forEach(function (row, index) {
+      list.appendChild(pairNode(row, pairAnchorId(index)));
     });
     body.appendChild(list);
   }
@@ -562,7 +781,7 @@
     if (extraKeys.length) {
       children.push(h("div", { className: "propagation" }, [
         h("p", { className: "propagation-note", text: "传播指标与其他来源字段（单独列示，不作为实际采用证据）：" }),
-        h("dl", { className: "field-list" }, extraKeys.map(function (key) {
+        h("dl", { className: "field-list field-list-plain" }, extraKeys.map(function (key) {
           return fieldRow(key, h("span", { text: describe(record[key]) }));
         }))
       ]));
@@ -584,7 +803,7 @@
     var impact = (state.data.coverage && state.data.coverage.ecosystem_impact) || {};
 
     body.appendChild(h("p", {
-      className: "panel-note",
+      className: "panel-note panel-note-tight",
       text: "生态记录 " + describe(impact.record_count) + " 条，涉及代表作 " + describe(impact.representative_work_count) +
         " 篇；是否提供生态输入：" + (impact.input_provided ? "是" : "否") + "。"
     }));
@@ -615,6 +834,7 @@
 
   function renderAll() {
     renderSourceSummary();
+    renderSpotlight();
     renderCoverage();
     renderEvidence();
     renderEcosystem();
@@ -626,6 +846,7 @@
     state.filters.context = document.getElementById("filter-context").value;
     var checked = document.querySelector('input[name="source"]:checked');
     state.filters.source = checked ? checked.value : "all";
+    renderSpotlight();
     renderEvidence();
   }
 
@@ -636,6 +857,24 @@
     var all = document.querySelector('input[name="source"][value="all"]');
     if (all) all.checked = true;
     applyFilters();
+  }
+
+  function jumpTo(anchorId) {
+    var target = document.getElementById(anchorId);
+    if (!target) return;
+    target.scrollIntoView({ block: "start" });
+    try {
+      window.history.replaceState(null, "", "#" + anchorId);
+    } catch (error) {
+      window.location.hash = anchorId;
+    }
+    if (typeof target.focus === "function") {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (error) {
+        target.focus();
+      }
+    }
   }
 
   function requestedDataFile() {
@@ -669,15 +908,24 @@
   }
 
   function showLoadFailure(path) {
-    var warning = document.getElementById("data-warning");
-    warning.hidden = false;
-    warning.textContent = "未能加载数据文件 " + path +
+    setWarning("未能加载数据文件 " + path +
       "。请先运行 python dashboard/build_dashboard_data.py --data-dir <后端输出目录> 生成数据文件；" +
-      "开发验证可使用 ?data=data/pilot-dev-data.js 加载 pilot 样例。";
+      "开发验证可使用 ?data=data/pilot-dev-data.js 加载 pilot 样例。", "error");
   }
 
   document.getElementById("filter-form").addEventListener("change", applyFilters);
+  document.getElementById("filter-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+  });
   document.getElementById("filter-reset").addEventListener("click", resetFilters);
+  document.addEventListener("click", function (event) {
+    var trigger = event.target && event.target.closest ? event.target.closest("[data-jump]") : null;
+    if (!trigger) return;
+    var anchorId = trigger.getAttribute("data-jump");
+    if (!document.getElementById(anchorId)) return;
+    event.preventDefault();
+    jumpTo(anchorId);
+  });
 
   loadData();
 })();

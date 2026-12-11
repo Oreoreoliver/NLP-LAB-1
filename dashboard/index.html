@@ -3,33 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>模块四 引用证据看板</title>
+<title>模块四 引用证据阅览台</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<a class="skip-link" href="#spotlight">跳到引文首屏</a>
+
 <header class="page-head">
-  <p class="eyebrow">模块四 · 证据账本</p>
-  <h1>引用证据交互看板</h1>
-  <p class="lede">本页读取后端生成的 <code>ledger.jsonl</code>、<code>coverage.json</code> 和 <code>ecosystem_evidence.jsonl</code>，不重新解析模块三记录，也不另算覆盖率。</p>
-  <dl id="source-summary" class="source-summary"></dl>
-  <p id="data-warning" class="data-warning" hidden></p>
+  <div class="head-inner">
+    <h1>引用证据阅览台</h1>
+    <nav class="page-nav" aria-label="页面分区">
+      <a href="#spotlight">引文</a>
+      <a href="#filters">筛选</a>
+      <a href="#evidence">证据账本</a>
+      <a href="#coverage">覆盖统计</a>
+      <a href="#ecosystem">论文之外的影响</a>
+    </nav>
+  </div>
 </header>
 
-<nav class="page-nav" aria-label="页面分区">
-  <a href="#coverage">覆盖统计</a>
-  <a href="#filters">筛选</a>
-  <a href="#evidence">证据账本</a>
-  <a href="#ecosystem">论文之外的影响</a>
-</nav>
+<p id="data-warning" class="data-warning" hidden></p>
 
 <main>
-  <section id="coverage" class="panel" aria-labelledby="coverage-title">
-    <h2 id="coverage-title">覆盖统计</h2>
-    <p class="panel-note">数值原样取自 <code>coverage.json</code>。计数单位为“目标代表作—引用论文”唯一论文对，同一论文对的多处正文引用只保留片段，不重复增加论文数。分母为上一阶段的实际论文对数；未知分母显示为“未知”，不做反推。</p>
-    <div id="coverage-body"></div>
+  <section id="spotlight" class="panel panel-spotlight" aria-labelledby="spotlight-title">
+    <div class="panel-head">
+      <h2 id="spotlight-title">引文</h2>
+      <p id="spotlight-note" class="panel-note"></p>
+    </div>
+    <div id="spotlight-body"></div>
   </section>
 
-  <section id="filters" class="panel" aria-labelledby="filters-title">
+  <section id="filters" class="panel panel-filters" aria-labelledby="filters-title">
     <h2 id="filters-title">筛选</h2>
     <form id="filter-form" class="filter-grid" autocomplete="off">
       <div class="field">
@@ -59,13 +63,23 @@
 
   <section id="evidence" class="panel" aria-labelledby="evidence-title">
     <h2 id="evidence-title">证据账本</h2>
-    <p class="panel-note">每条结论都带 <code>evidence_id</code>、原文位置和来源链接。全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。</p>
+    <p class="panel-note">每条结论都带 <code>evidence_id</code>、原文位置和来源链接；全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。</p>
     <div id="evidence-body"></div>
+  </section>
+
+  <section id="coverage" class="panel panel-coverage" aria-labelledby="coverage-title">
+    <h2 id="coverage-title">覆盖统计</h2>
+    <p class="panel-note">数值原样取自 <code>coverage.json</code>。计数单位为“目标代表作—引用论文”唯一论文对；未知分母显示为“未知”，不做反推。</p>
+    <div id="coverage-body"></div>
+    <details class="source-details">
+      <summary>数据来源</summary>
+      <dl id="source-summary" class="source-summary"></dl>
+    </details>
   </section>
 
   <section id="ecosystem" class="panel" aria-labelledby="ecosystem-title">
     <h2 id="ecosystem-title">论文之外的影响</h2>
-    <p class="panel-note">只展示能从代表作追溯到第三方代码、模型、数据集、产品或社区使用的记录。结论原样呈现 <code>allowed_conclusion</code>；下载量、星标等传播指标单独列出，不推断为实际采用。</p>
+    <p class="panel-note">只展示能从代表作追溯到第三方代码、模型、数据集、产品或社区使用的记录。结论原样呈现 <code>allowed_conclusion</code>，传播指标单独列示，不推断为实际采用。</p>
     <div id="ecosystem-body"></div>
   </section>
 </main>
