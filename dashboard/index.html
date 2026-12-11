@@ -129,23 +129,25 @@
                    placeholder="检索引用论文标题" autocomplete="off">
           </div>
           <button type="button" class="btn btn-sm btn-outline-secondary index-filter-btn" id="filter-toggle"
-                  aria-expanded="false" aria-controls="filter-panel" aria-label="展开筛选工具箱" title="筛选">
+                  aria-expanded="false" aria-controls="filter-panel" aria-label="展开更多筛选工具箱" title="更多筛选">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M4 5h16l-6.3 7.4v5.6l-3.4 1.9v-7.5z"/>
-            </svg>筛选
+            </svg>更多筛选
           </button>
+        </div>
+
+        <div class="filter-field index-outcome">
+          <label class="form-label" for="control-outcome">按引用结论筛选</label>
+          <select id="control-outcome" class="form-select form-select-sm">
+            <option value="all">全部引用结论</option>
+          </select>
         </div>
 
         <p id="filter-summary-count" class="index-count index-filter-count"></p>
       </div>
 
       <div id="filter-panel" class="filter-panel" hidden>
-        <div class="filter-field">
-          <label class="form-label" for="control-target">目标代表作</label>
-          <select id="control-target" class="form-select form-select-sm"></select>
-        </div>
-
         <fieldset class="filter-group">
           <legend>引用性质</legend>
           <div class="facet-chips" id="facet-nature-chips" role="group" aria-label="引用性质"></div>
@@ -160,6 +162,11 @@
           <legend>引用作者头衔</legend>
           <div class="facet-chips" id="facet-honor-chips" role="group" aria-label="已核验荣誉"></div>
         </fieldset>
+
+        <div class="filter-field">
+          <label class="form-label" for="control-target">目标代表作</label>
+          <select id="control-target" class="form-select form-select-sm"></select>
+        </div>
 
         <details class="retrieval-filters">
           <summary>检索筛选与交接</summary>

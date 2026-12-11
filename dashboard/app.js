@@ -128,6 +128,22 @@
   ];
   var PROGRESS_NAMES = {};
   PROGRESS_DEFS.forEach(function (def) { PROGRESS_NAMES[def.value] = def.name; });
+  var POSITIVE_LABELS = ["method_adoption", "extension", "resource_reuse", "positive_evaluation"];
+  var OUTCOMES = [
+    { key: "positive", name: "全部正向影响证据", matches: s => s.confirmedLabels.some(label => POSITIVE_LABELS.includes(label)) },
+    { key: "honor_method_praise", name: "有核验头衔作者参与 · 方法采用且获明确肯定", matches: s =>
+      s.verifiedHonors.length > 0 && s.confirmedLabels.includes("method_adoption") && s.confirmedLabels.includes("positive_evaluation") },
+    { key: "method", name: "直接采用方法", matches: s => s.confirmedLabels.includes("method_adoption") },
+    { key: "praise", name: "明确正面评价", matches: s => s.confirmedLabels.includes("positive_evaluation") },
+    { key: "extension", name: "基于原作扩展", matches: s => s.confirmedLabels.includes("extension") },
+    { key: "resource_only", name: "数据或资源复用（未确认方法采用或扩展）", matches: s =>
+      s.confirmedLabels.includes("resource_reuse") && !s.confirmedLabels.includes("method_adoption") && !s.confirmedLabels.includes("extension") },
+    { key: "limitation", name: "负向评价或局限讨论", matches: s => s.confirmedLabels.includes("limitation_criticism") },
+    { key: "background_only", name: "仅背景提及", matches: s => s.confirmedLabels.length === 1 && s.confirmedLabels[0] === "background_mention" },
+    { key: "no_fulltext", name: "缺少全文 · 用途未知", matches: s => s.progress === "fulltext_unavailable" },
+    { key: "ambiguous", name: "合引归因不明", matches: s => s.progress === "grouped_ambiguous" },
+    { key: "pending", name: "尚无正文核查记录", matches: s => !s.ledgerRow }
+  ];
   var FACET_CONTAINERS = {
     nature: "facet-nature-chips",
     progress: "facet-progress-chips",
@@ -177,6 +193,7 @@
     targets: [],
     filters: {
       target: null,
+      outcome: "all",
       nature: "all",
       progress: "all",
       honor: "all",
@@ -686,6 +703,7 @@
       ? "pending"
       : star.confirmedLabels.length ? "confirmed" : star.ambiguous ? "ambiguous" : "unconfirmed";
     star.verifiedHonors = star.honors.filter(function (honor) { return honor.verified; });
+    star.outcomes = OUTCOMES.filter(outcome => outcome.matches(star)).map(outcome => outcome.key);
     star.scoreKnown = typeof star.priorityScore === "number" && isFinite(star.priorityScore);
     star.pilot = star.sourceKind !== "formal";
     star.sourceLabel = star.sourceKind === "formal"
@@ -928,6 +946,7 @@
   function starMatches(star, skipFacet) {
     var filters = state.filters;
     if (filters.target !== null && star.targetId !== filters.target) return false;
+    if (skipFacet !== "outcome" && filters.outcome !== "all" && !star.outcomes.includes(filters.outcome)) return false;
     var matches = Object.keys(FACET_CONTAINERS).every(function (facet) {
       return facet === skipFacet || filters[facet] === "all" || facetValueMatches(star, facet, filters[facet]);
     });
@@ -957,7 +976,7 @@
 
   function isFiltered() {
     var filters = state.filters;
-    return filters.nature !== "all" || filters.progress !== "all" || filters.honor !== "all" ||
+    return filters.outcome !== "all" || filters.nature !== "all" || filters.progress !== "all" || filters.honor !== "all" ||
       filters.screen !== "all" || filters.scholar !== "all" || filters.handoff !== "all" ||
       filters.source !== "all" || !!filters.query;
   }
@@ -1072,6 +1091,15 @@
 
   function renderFacets() {
     var target = currentTarget();
+    var outcomeSelect = document.getElementById("control-outcome");
+    var candidates = target ? target.stars.filter(star => starMatches(star, "outcome")) : [];
+    fillSelect(outcomeSelect, [{ value: "all", text: "全部引用结论 · " + candidates.length + " 篇" }].concat(
+      OUTCOMES.map(outcome => ({
+        value: outcome.key,
+        text: outcome.name + " · " + candidates.filter(star => star.outcomes.includes(outcome.key)).length + " 篇"
+      }))
+    ));
+    outcomeSelect.value = state.filters.outcome;
     renderFacet(FACET_CONTAINERS.nature, "nature", target ? natureOptions() : []);
     renderFacet(FACET_CONTAINERS.progress, "progress", target ? progressOptions(target) : []);
     renderFacet(FACET_CONTAINERS.honor, "honor", target ? honorOptions(target) : []);
@@ -2062,6 +2090,7 @@
   }
 
   function clearFacetFilters() {
+    state.filters.outcome = "all";
     Object.keys(FACET_CONTAINERS).forEach(function (key) { state.filters[key] = "all"; });
   }
 
@@ -2308,6 +2337,10 @@
   document.addEventListener("focusout", onPointerLeave);
 
   document.getElementById("control-target").addEventListener("change", applyFilters);
+  document.getElementById("control-outcome").addEventListener("change", function () {
+    state.filters.outcome = this.value;
+    applyFilters();
+  });
   document.getElementById("control-search").addEventListener("input", applyFilters);
   document.getElementById("control-source").addEventListener("change", applyFilters);
   document.getElementById("control-reset").addEventListener("click", resetFilters);
