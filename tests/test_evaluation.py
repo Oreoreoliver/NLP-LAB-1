@@ -99,6 +99,18 @@ class EvaluationTests(unittest.TestCase):
         self.assertIsNone(metrics["precision"])
         self.assertEqual(metrics["recall"], 0.0)
         self.assertEqual(metrics["f1"], 0.0)
+        self.assertEqual(metrics["total_judgments"], 6)
+        self.assertEqual(metrics["correct_judgments"], 5)
+        self.assertEqual(metrics["accuracy"], 5 / 6)
+
+    def test_label_order_does_not_create_an_error_case(self):
+        sample = case("label-order", gold_labels=["method_adoption", "extension"])
+        sample["predictions"]["full"]["labels"] = ["extension", "method_adoption"]
+
+        metrics = evaluate([sample])["conditions"]["full"]
+
+        self.assertEqual(metrics["errors"], [])
+        self.assertEqual(metrics["label_micro"]["accuracy"], 1.0)
 
     def test_grouped_attribution_is_explicit_in_report_and_not_counted_as_impact(self):
         row = {

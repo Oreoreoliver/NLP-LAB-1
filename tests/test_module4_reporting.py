@@ -81,6 +81,43 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual((output / "ecosystem_evidence.jsonl").read_text(encoding="utf-8"), "")
             self.assertNotIn("论文之外的影响证据", report)
 
+    def test_report_records_formal_scope_and_dsh_queue_source(self):
+        row = record("W1")
+        row["fulltext"]["checked_at"] = "2026-12-11"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "citation_evidence.jsonl"
+            source.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            retrieval = root / "05_citing_candidates.json"
+            retrieval.write_text(json.dumps([{
+                "target_work_id": "W-target",
+                "candidates": [{"citing_work_id": "W1"}],
+                "fulltext_handoff": [{"citing_work_id": "W1"}],
+            }]), encoding="utf-8")
+            selected = root / "04_selected_works.json"
+            selected.write_text(json.dumps({"works": [{
+                "openalex_id": "W-target",
+                "selection_reasons": ["career_coverage=mid-career"],
+                "model_selection_reason": "Representative method paper",
+            }]}), encoding="utf-8")
+
+            coverage = build(source, root / "out", retrieval_input=retrieval, selected_input=selected)
+            report = (root / "out" / "report.html").read_text(encoding="utf-8")
+
+        self.assertEqual(coverage["provenance"], {
+            "evidence_input": "citation_evidence.jsonl",
+            "retrieval_input": "05_citing_candidates.json",
+            "selected_works_input": "04_selected_works.json",
+            "formal_filter": "source_kind != pilot",
+            "formal_pair_count": 1,
+            "representative_work_ids": ["W-target"],
+            "fulltext_checked_at": ["2026-12-11"],
+        })
+        self.assertIn("全文检查时间：2026-12-11", report)
+        self.assertIn("筛选规则：source_kind != pilot", report)
+        self.assertIn("代表作选篇理由：career_coverage=mid-career", report)
+        self.assertIn("模型选择理由：Representative method paper", report)
+
     def test_ecosystem_records_are_stable_preserved_escaped_and_counted(self):
         records = [
             {

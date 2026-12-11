@@ -195,6 +195,26 @@ def _coverage(ledger: list[dict], retrieval_counts: tuple[int | None, int | None
     }
 
 
+def _provenance(
+    ledger: list[dict], input_path: Path, retrieval_input: Path | None, selected_input: Path | None
+) -> dict:
+    formal = [row for row in ledger if row["source_kind"] != "pilot"]
+    checked_at = sorted({
+        row["fulltext"].get("checked_at")
+        for row in formal
+        if row["fulltext"].get("checked_at")
+    })
+    return {
+        "evidence_input": input_path.name,
+        "retrieval_input": retrieval_input.name if retrieval_input else None,
+        "selected_works_input": selected_input.name if selected_input else None,
+        "formal_filter": "source_kind != pilot",
+        "formal_pair_count": len({_pair_key(row) for row in formal}),
+        "representative_work_ids": sorted({row["target_work_id"] for row in formal if row["target_work_id"]}),
+        "fulltext_checked_at": checked_at,
+    }
+
+
 def _safe_link(url: str | None, label: str = "来源") -> str:
     if not url:
         return ""
@@ -205,7 +225,9 @@ def _safe_link(url: str | None, label: str = "来源") -> str:
     return f'<a href="{escaped}" rel="noreferrer">{html.escape(label)}</a>'
 
 
-def _render_html(ledger: list[dict], coverage: dict, ecosystem_records: list[dict]) -> str:
+def _render_html(
+    ledger: list[dict], coverage: dict, ecosystem_records: list[dict], selected_works: dict
+) -> str:
     sections = []
     for row in ledger:
         entries = []
@@ -236,6 +258,10 @@ def _render_html(ledger: list[dict], coverage: dict, ecosystem_records: list[dic
         fulltext = row["fulltext"]
         reference = row["reference_match"]
         context_status = row["citation_context"].get("status")
+        selection = selected_works.get(row.get("target_work_id"), {})
+        selection_reasons = selection.get("selection_reasons") or []
+        selection_text = "；".join(str(reason) for reason in selection_reasons) or "未提供"
+        model_reason = selection.get("model_selection_reason")
         ambiguity_note = ""
         if context_status in AMBIGUOUS_CONTEXT_STATUSES:
             ambiguity_note = (
@@ -245,6 +271,8 @@ def _render_html(ledger: list[dict], coverage: dict, ecosystem_records: list[dic
         sections.append(
             f"<section><h2>{html.escape(row.get('target_title') or row.get('target_work_id') or '代表作')}</h2>"
             f"<h3>{html.escape(row.get('citing_title') or row.get('citing_work_id') or '引用论文')}</h3>"
+            f"<p>代表作选篇理由：{html.escape(selection_text)} · "
+            f"模型选择理由：{html.escape(str(model_reason or '未提供'))}</p>"
             f"<p>引用作者：{authors} · 与目标学者重合：{overlap}</p>"
             f"<p>核查状态：{html.escape(str(context_status or '未知'))} · "
             f"全文：{html.escape(str(fulltext.get('status') or '未知'))} · "
@@ -282,11 +310,23 @@ def _render_html(ledger: list[dict], coverage: dict, ecosystem_records: list[dic
         )
     ecosystem_html = f"<h2>论文之外的影响证据</h2>{''.join(ecosystem_sections)}" if ecosystem_sections else ""
     coverage_text = html.escape(json.dumps(coverage, ensure_ascii=False, indent=2))
+    provenance = coverage["provenance"]
+    checked_at = ", ".join(provenance["fulltext_checked_at"]) or "未提供"
+    representative_ids = ", ".join(provenance["representative_work_ids"]) or "无"
+    provenance_html = (
+        "<h2>数据范围</h2><p>正式证据来源："
+        f"{html.escape(provenance['evidence_input'])}；检索队列来源："
+        f"{html.escape(provenance['retrieval_input'] or '未提供')}；代表作来源："
+        f"{html.escape(provenance['selected_works_input'] or '未提供')}；"
+        f"筛选规则：{html.escape(provenance['formal_filter'])}；"
+        f"全文检查时间：{html.escape(checked_at)}；"
+        f"样本：{provenance['formal_pair_count']} 个论文对，代表作 {html.escape(representative_ids)}</p>"
+    )
     return """<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>引用证据报告</title>
 <style>body{font:16px/1.6 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#202124}section{border-top:1px solid #ccc;padding:1rem 0}article{border-top:1px solid #ddd;padding:.75rem 0}blockquote{margin:.5rem 0;padding:.5rem 1rem;border-left:3px solid #55746b;background:#f5f7f5}pre{white-space:pre-wrap;background:#f4f4f4;padding:1rem}.note{color:#805a00}</style>
-<h1>引用证据报告</h1><h2>覆盖统计</h2><pre>""" + coverage_text + """</pre>
+<h1>引用证据报告</h1>""" + provenance_html + """<h2>覆盖统计</h2><pre>""" + coverage_text + """</pre>
 <h2>逐篇证据</h2>""" + "".join(sections) + ecosystem_html + "</html>"
 
 
@@ -295,11 +335,19 @@ def build(
     output_dir: Path,
     retrieval_input: Path | None = None,
     ecosystem_input: Path | None = None,
+    selected_input: Path | None = None,
 ) -> dict:
     rows = _read_input(input_path)
     ledger = _records_to_ledger(rows)
     ecosystem_records = _ecosystem_records(ecosystem_input)
     coverage = _coverage(ledger, _retrieval_counts(retrieval_input))
+    selected_works = {}
+    if selected_input:
+        selected_payload = json.loads(selected_input.read_text(encoding="utf-8"))
+        selected_works = {
+            work["openalex_id"]: work for work in selected_payload.get("works", [])
+        }
+    coverage["provenance"] = _provenance(ledger, input_path, retrieval_input, selected_input)
     coverage["ecosystem_impact"] = {
         "input_provided": ecosystem_input is not None,
         "record_count": len(ecosystem_records),
@@ -313,7 +361,9 @@ def build(
     (output_dir / "ecosystem_evidence.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in ecosystem_records), encoding="utf-8"
     )
-    (output_dir / "report.html").write_text(_render_html(ledger, coverage, ecosystem_records), encoding="utf-8")
+    (output_dir / "report.html").write_text(
+        _render_html(ledger, coverage, ecosystem_records, selected_works), encoding="utf-8"
+    )
     return coverage
 
 
@@ -323,8 +373,9 @@ def main() -> None:
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--retrieval-input", type=Path, help="05_citing_candidates.json for retrieval/queue denominators")
     parser.add_argument("--ecosystem-input", type=Path, help="ecosystem_evidence.jsonl with external-impact evidence")
+    parser.add_argument("--selected-input", type=Path, help="04_selected_works.json for representative-work reasons")
     args = parser.parse_args()
-    coverage = build(args.input, args.output_dir, args.retrieval_input, args.ecosystem_input)
+    coverage = build(args.input, args.output_dir, args.retrieval_input, args.ecosystem_input, args.selected_input)
     print(json.dumps(coverage, ensure_ascii=False, indent=2))
 
 

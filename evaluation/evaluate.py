@@ -70,8 +70,13 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
 
         differences = {}
         for field in PREDICTION_FIELDS:
-            if gold.get(field) != prediction.get(field):
-                differences[field] = {"gold": gold.get(field), "prediction": prediction.get(field)}
+            gold_value = gold.get(field)
+            predicted_value = prediction.get(field)
+            if field == "labels":
+                gold_value = sorted(gold_value or [])
+                predicted_value = sorted(predicted_value or [])
+            if gold_value != predicted_value:
+                differences[field] = {"gold": gold_value, "prediction": predicted_value}
         if differences:
             errors.append({"case_id": case["case_id"], "differences": differences})
 
@@ -81,6 +86,8 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
                 costs[field]["total"] += value
                 costs[field]["available_cases"] += 1
 
+    label_total = label_case_count * len(LABELS)
+    label_tn = label_total - label_tp - label_fp - label_fn
     label_precision = label_tp / (label_tp + label_fp) if label_tp + label_fp else None
     label_recall = label_tp / (label_tp + label_fn) if label_tp + label_fn else None
     label_f1_denominator = 2 * label_tp + label_fp + label_fn
@@ -101,6 +108,10 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
             "tp": label_tp,
             "fp": label_fp,
             "fn": label_fn,
+            "tn": label_tn,
+            "correct_judgments": label_tp + label_tn,
+            "total_judgments": label_total,
+            "accuracy": (label_tp + label_tn) / label_total if label_total else None,
             "precision": label_precision,
             "recall": label_recall,
             "f1": label_f1,
@@ -150,7 +161,9 @@ def _render_markdown(result: dict) -> str:
             f"状态准确：{metrics['status_accuracy']['correct']}/{metrics['status_accuracy']['total']}",
             f"模型/提示版本：`{json.dumps(metrics['versions_used'], ensure_ascii=False)}`",
             f"状态混淆计数：`{json.dumps(metrics['status_confusion'], ensure_ascii=False)}`",
-            f"标签 micro P/R/F1：{micro['precision']} / {micro['recall']} / {micro['f1']}，TP/FP/FN={micro['tp']}/{micro['fp']}/{micro['fn']}，可评案例={micro['eligible_cases']}",
+            f"标签 micro P/R/F1：{micro['precision']} / {micro['recall']} / {micro['f1']}，"
+            f"判断正确 {micro['correct_judgments']}/{micro['total_judgments']}（准确率 {micro['accuracy']}），"
+            f"TP/FP/FN={micro['tp']}/{micro['fp']}/{micro['fn']}，可评案例={micro['eligible_cases']}",
             f"未知保留：{unknown['retained']}/{unknown['total']}，错误确定={unknown['false_certain']}，错误确定率={unknown['false_certain_rate']}",
             f"定位正确：{metrics['locator_accuracy']['correct']}/{metrics['locator_accuracy']['total']}",
             "成本：",

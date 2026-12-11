@@ -5,10 +5,13 @@
 ```powershell
 python handoff/module4/build_report.py `
   --input handoff/module3/citation_evidence.jsonl `
+  --selected-input runs/dsh/<run_id>/result/04_selected_works.json `
   --retrieval-input runs/dsh/<run_id>/result/05_citing_candidates.json `
   --ecosystem-input handoff/module3/ecosystem_evidence.jsonl `
   --output-dir report/<run_id>
 ```
+
+`--selected-input` 可选，接收同一 DSH 运行的 `04_selected_works.json`，报告将呈现代表作的选篇理由。`coverage.json` 的 `provenance` 记录输入文件名、pilot 过滤规则、正式论文对数、代表作 ID 和全文检查日期；未提供的来源信息显示为未提供，不从其他字段推测。
 
 `--ecosystem-input` 可选，接收模块三的生态影响 JSONL。每行支持 `target_work_id`、`resource_type`、`resource_url`、`external_user_or_project`、`connection_basis`、`evidence_excerpt`、`checked_at`、`allowed_conclusion`，并保留其他来源字段。可额外提供 `source_url` 或 `evidence_url` 作为证据来源链接。生态证据独立输出到 `ecosystem_evidence.jsonl`，自动生成的 `ecosystem_evidence_id` 基于完整记录稳定生成。`coverage.json` 中分别报告生态记录数和关联代表作数。没有生态输入时输出空 JSONL，不显示生态案例。
 
@@ -22,7 +25,7 @@ python evaluation/evaluate.py `
   --output-dir evaluation/<run_id>/results
 ```
 
-评测输出 `evaluation.json`、`evaluation.md` 和 `evaluation.html`，分别保留机器可读指标及可浏览结果。报告逐条件列出状态混淆、标签 micro P/R/F1、未知保留与错误确定、定位准确、可用成本合计和错误案例。缺失成本的总数为 `null`，并附可统计案例数。无符合条件的样本时指标为 `null` 或零分母，不作跨样本推断。pilot 记录会被排除。
+评测输出 `evaluation.json`、`evaluation.md` 和 `evaluation.html`，分别保留机器可读指标及可浏览结果。报告逐条件列出状态混淆、标签正确判断数/总数与准确率、标签 micro P/R/F1、未知保留与错误确定、定位准确、可用成本合计和错误案例。多标签按集合比较，标签顺序不构成差异。缺失成本的总数为 `null`，并附可统计案例数。无符合条件的样本时指标为 `null` 或零分母，不作跨样本推断。pilot 记录会被排除。
 
 本地验证 pilot 时，把 `--input` 指向 `handoff/pilot/citation_context_pilot.json`。pilot 会显示在账本与报告中，并从正式覆盖统计中排除。
 
