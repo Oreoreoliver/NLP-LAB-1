@@ -3,21 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>模块四 引用证据阅览台</title>
+<title>模块四 引文星图 · 引用证据阅览台</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<a class="skip-link" href="#spotlight">跳到引文首屏</a>
+<a class="skip-link" href="#atlas">跳到引文星图</a>
 
 <header class="page-head">
   <div class="head-inner">
     <h1>引用证据阅览台</h1>
     <nav class="page-nav" aria-label="页面分区">
-      <a href="#spotlight">引文</a>
-      <a href="#filters">筛选</a>
-      <a href="#evidence">证据账本</a>
-      <a href="#coverage">覆盖统计</a>
-      <a href="#ecosystem">论文之外的影响</a>
+      <a href="#atlas">引文星图</a>
+      <a href="#evidence" data-open="evidence">证据账本</a>
+      <a href="#coverage" data-open="coverage">覆盖统计</a>
+      <a href="#ecosystem" data-open="ecosystem">论文之外的影响</a>
     </nav>
   </div>
 </header>
@@ -25,67 +24,152 @@
 <p id="data-warning" class="data-warning" hidden></p>
 
 <main>
-  <section id="spotlight" class="panel panel-spotlight" aria-labelledby="spotlight-title">
-    <div class="panel-head">
-      <h2 id="spotlight-title">引文</h2>
-      <p id="spotlight-note" class="panel-note"></p>
+  <section id="atlas" class="atlas-hero" aria-labelledby="atlas-title">
+    <div class="atlas-inner">
+      <div class="atlas-head">
+        <h2 id="atlas-title">引文星图</h2>
+        <p id="atlas-source-badge" class="atlas-source-badge" hidden></p>
+      </div>
+
+      <div class="atlas-stage">
+        <div class="atlas-target">
+          <p class="atlas-target-kicker">目标代表作</p>
+          <p id="atlas-target-title" class="atlas-target-title"></p>
+          <p id="atlas-target-summary" class="atlas-target-summary"></p>
+        </div>
+
+        <details id="atlas-filters" class="filter-drawer">
+          <summary class="filter-drawer-summary">
+            <span class="filter-drawer-title">筛选论文</span>
+            <span id="filter-summary-count" class="filter-drawer-count"></span>
+          </summary>
+          <div class="filter-drawer-body">
+            <div class="control-block">
+              <label for="control-target">目标代表作</label>
+              <select id="control-target"></select>
+            </div>
+
+            <div class="control-block">
+              <label for="control-search">引用论文标题检索</label>
+              <input type="search" id="control-search" placeholder="输入标题关键词" autocomplete="off">
+            </div>
+
+            <fieldset class="facet" id="facet-verify">
+              <legend>核查与引用性质</legend>
+              <div class="facet-chips" id="facet-verify-chips" role="group" aria-label="核查与引用性质"></div>
+            </fieldset>
+
+            <fieldset class="facet" id="facet-honor">
+              <legend>已核验荣誉</legend>
+              <div class="facet-chips" id="facet-honor-chips" role="group" aria-label="已核验荣誉"></div>
+            </fieldset>
+
+            <fieldset class="facet" id="facet-priority">
+              <legend>优先级</legend>
+              <div class="facet-chips" id="facet-priority-chips" role="group" aria-label="优先级"></div>
+            </fieldset>
+
+            <fieldset class="control-block control-source" id="control-source">
+              <legend>数据来源</legend>
+              <label><input type="radio" name="atlas-source" value="all" checked> 全部</label>
+              <label><input type="radio" name="atlas-source" value="formal"> 仅正式检索</label>
+              <label><input type="radio" name="atlas-source" value="pilot"> 仅练习样例</label>
+            </fieldset>
+
+            <div class="control-actions">
+              <button type="button" id="control-reset">重置筛选</button>
+              <p id="filter-summary" class="atlas-summary" role="status"></p>
+            </div>
+          </div>
+        </details>
+
+        <div id="atlas-canvas" class="atlas-canvas">
+          <svg id="atlas-rings" class="atlas-rings" viewBox="0 0 100 100" aria-hidden="true" focusable="false"></svg>
+          <div id="atlas-core" class="atlas-core" aria-hidden="true">
+            <span class="core-mark"></span>
+            <span class="core-text">代表作</span>
+          </div>
+          <div id="atlas-stars" class="atlas-stars" role="group" aria-label="引用论文星点"></div>
+          <p id="atlas-empty" class="atlas-empty" hidden></p>
+        </div>
+
+        <p class="atlas-distance">越靠近中心，越优先核查</p>
+
+        <ul id="atlas-legend" class="atlas-legend">
+          <li><span class="legend-mark legend-confirmed" aria-hidden="true"></span>已确认引用性质（有正文证据）</li>
+          <li><span class="legend-mark legend-unconfirmed" aria-hidden="true"></span>已核查 · 性质未确认</li>
+          <li><span class="legend-mark legend-pending" aria-hidden="true"></span>候选待核（无正文证据）</li>
+          <li><span class="legend-mark legend-ambiguous" aria-hidden="true"></span>成组归因歧义</li>
+          <li><span class="legend-mark legend-halo" aria-hidden="true"></span>金色光环＝带来源链接的荣誉</li>
+          <li id="legend-unknown" hidden><span class="legend-mark legend-unknown" aria-hidden="true"></span>最外圈虚线＝分值未知</li>
+          <li id="legend-pilot" hidden><span class="legend-mark legend-pilot" aria-hidden="true"></span>虚线外圈＝练习样例</li>
+        </ul>
+      </div>
+
+      <details id="atlas-list-details" class="list-drawer">
+        <summary class="list-drawer-summary">
+          <span class="list-drawer-title">论文列表</span>
+          <span id="atlas-list-count" class="list-drawer-count"></span>
+        </summary>
+        <ul id="atlas-list" class="atlas-list"></ul>
+      </details>
     </div>
-    <div id="spotlight-body"></div>
   </section>
 
-  <section id="filters" class="panel panel-filters" aria-labelledby="filters-title">
-    <h2 id="filters-title">筛选</h2>
-    <form id="filter-form" class="filter-grid" autocomplete="off">
-      <div class="field">
-        <label for="filter-target">代表作</label>
-        <select id="filter-target" name="target"></select>
-      </div>
-      <div class="field">
-        <label for="filter-label">引用性质</label>
-        <select id="filter-label" name="label"></select>
-      </div>
-      <div class="field">
-        <label for="filter-context">核查状态</label>
-        <select id="filter-context" name="context"></select>
-      </div>
-      <fieldset class="field field-source">
-        <legend>数据来源</legend>
-        <label><input type="radio" name="source" value="all" checked> 全部</label>
-        <label><input type="radio" name="source" value="formal"> 仅正式记录</label>
-        <label><input type="radio" name="source" value="pilot"> 仅练习样例</label>
-      </fieldset>
-      <div class="field field-actions">
-        <button type="button" id="filter-reset">重置筛选</button>
-      </div>
-    </form>
-    <p id="filter-summary" class="filter-summary" role="status"></p>
-  </section>
+  <details id="evidence" class="panel panel-secondary">
+    <summary class="panel-summary">
+      <span class="panel-summary-title">证据账本</span>
+      <span id="evidence-count" class="panel-summary-count"></span>
+    </summary>
+    <div class="panel-body">
+      <p class="panel-note">每条结论都带 <code>evidence_id</code>、原文位置和来源链接；全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。账本范围跟随上方星图的筛选。</p>
+      <div id="evidence-body"></div>
+    </div>
+  </details>
 
-  <section id="evidence" class="panel" aria-labelledby="evidence-title">
-    <h2 id="evidence-title">证据账本</h2>
-    <p class="panel-note">每条结论都带 <code>evidence_id</code>、原文位置和来源链接；全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。</p>
-    <div id="evidence-body"></div>
-  </section>
+  <details id="coverage" class="panel panel-secondary">
+    <summary class="panel-summary">
+      <span class="panel-summary-title">覆盖统计</span>
+      <span id="coverage-count" class="panel-summary-count">coverage.json</span>
+    </summary>
+    <div class="panel-body">
+      <p class="panel-note">数值原样取自 <code>coverage.json</code>。计数单位为“目标代表作—引用论文”唯一论文对；未知分母显示为“未知”，不做反推。</p>
+      <div id="coverage-body"></div>
+      <details class="source-details">
+        <summary>数据来源</summary>
+        <dl id="source-summary" class="source-summary"></dl>
+      </details>
+    </div>
+  </details>
 
-  <section id="coverage" class="panel panel-coverage" aria-labelledby="coverage-title">
-    <h2 id="coverage-title">覆盖统计</h2>
-    <p class="panel-note">数值原样取自 <code>coverage.json</code>。计数单位为“目标代表作—引用论文”唯一论文对；未知分母显示为“未知”，不做反推。</p>
-    <div id="coverage-body"></div>
-    <details class="source-details">
-      <summary>数据来源</summary>
-      <dl id="source-summary" class="source-summary"></dl>
-    </details>
-  </section>
-
-  <section id="ecosystem" class="panel" aria-labelledby="ecosystem-title">
-    <h2 id="ecosystem-title">论文之外的影响</h2>
-    <p class="panel-note">只展示能从代表作追溯到第三方代码、模型、数据集、产品或社区使用的记录。结论原样呈现 <code>allowed_conclusion</code>，传播指标单独列示，不推断为实际采用。</p>
-    <div id="ecosystem-body"></div>
-  </section>
+  <details id="ecosystem" class="panel panel-secondary">
+    <summary class="panel-summary">
+      <span class="panel-summary-title">论文之外的影响</span>
+      <span id="ecosystem-count" class="panel-summary-count"></span>
+    </summary>
+    <div class="panel-body">
+      <p class="panel-note">只展示能从代表作追溯到第三方代码、模型、数据集、产品或社区使用的记录。结论原样呈现 <code>allowed_conclusion</code>，传播指标单独列示，不推断为实际采用。</p>
+      <div id="ecosystem-body"></div>
+    </div>
+  </details>
 </main>
 
+<dialog id="paper-drawer" class="paper-drawer" aria-labelledby="drawer-title">
+  <div class="drawer-inner">
+    <header class="drawer-head">
+      <div class="drawer-head-text">
+        <p class="drawer-kicker">引用论文</p>
+        <h3 id="drawer-title" class="drawer-title"></h3>
+        <p id="drawer-meta" class="drawer-meta"></p>
+      </div>
+      <button type="button" id="drawer-close" class="drawer-close">关闭</button>
+    </header>
+    <div id="drawer-body" class="drawer-body"></div>
+  </div>
+</dialog>
+
 <footer class="page-foot">
-  <p>数据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。</p>
+  <p>账本、覆盖统计与生态证据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。星图候选来自数据文件中的可选 <code>graph_candidates</code>，未提供时只显示账本中的论文对。</p>
 </footer>
 
 <script src="app.js"></script>

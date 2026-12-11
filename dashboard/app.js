@@ -4,6 +4,14 @@
   var DATA_GLOBAL = "MODULE4_DASHBOARD_DATA";
   var DEFAULT_DATA_FILE = "data/dashboard-data.js";
 
+  var R_INNER = 0.34;
+  var R_MID = 0.53;
+  var R_OUTER = 0.72;
+  var R_UNKNOWN = 0.88;
+  var GOLDEN_ANGLE = 2.399963229728653;
+  var ANGLE_OFFSET = 0.62;
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
   var LABEL_NAMES = {
     method_adoption: "方法采用",
     resource_reuse: "资源复用",
@@ -26,6 +34,12 @@
     unavailable: "全文不可得",
     unreadable: "全文无法解析",
     parsed: "全文已解析"
+  };
+  var FULLTEXT_READ_TEXT = {
+    parsed: "已读取全文",
+    unavailable: "未读取正文：全文不可得",
+    unreadable: "未读取正文：全文无法解析",
+    not_attempted: "未读取正文：未尝试获取全文"
   };
   var REFERENCE_NAMES = {
     matched: "参考文献已匹配",
@@ -72,6 +86,24 @@
     not_attributable: "warn"
   };
 
+  var STAR_STATUS_NAMES = {
+    confirmed: "已确认引用性质",
+    unconfirmed: "已核查 · 性质未确认",
+    ambiguous: "成组归因歧义",
+    pending: "候选待核"
+  };
+  var SCORE_CONTRIBUTION_NAMES = {
+    relevance: "相关性",
+    fulltext: "全文线索",
+    prestige: "作者声望"
+  };
+  var PRIORITY_BANDS = [
+    { value: "top10", name: "排名 1–10", test: function (star) { return star.rank !== null && star.rank <= 10; } },
+    { value: "11-20", name: "排名 11–20", test: function (star) { return star.rank !== null && star.rank > 10 && star.rank <= 20; } },
+    { value: "21+", name: "排名 21 及以后", test: function (star) { return star.rank !== null && star.rank > 20; } },
+    { value: "unknown", name: "分值未知", test: function (star) { return star.rank === null; } }
+  ];
+
   var COVERAGE_STAGES = [
     { key: "retrieval_candidates", name: "检索候选", denominator: "候选池论文对总数" },
     { key: "entered_review_queue", name: "进入核查队列", denominator: "全文交接队列中的论文对" },
@@ -97,11 +129,24 @@
     evidence_url: true,
     ecosystem_evidence_id: true
   };
+  var HONOR_KNOWN_FIELDS = {
+    name: true,
+    honor: true,
+    source_url: true,
+    award_year: true
+  };
 
   var state = {
     data: null,
-    filters: { target: "all", label: "all", context: "all", source: "all" }
+    stars: [],
+    targets: [],
+    filters: { target: null, verify: "all", honor: "all", band: "all", source: "all", query: "" },
+    selectedKey: null,
+    lastTrigger: null,
+    topLabelStar: null
   };
+
+  var drawer = document.getElementById("paper-drawer");
 
   function h(tag, options, children) {
     var node = document.createElement(tag);
@@ -119,6 +164,14 @@
       node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
     });
     return node;
+  }
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function overlaps(ax, ay, aw, ah, bx, by, bw, bh) {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
   }
 
   function isSafeUrl(url) {
@@ -187,8 +240,40 @@
     });
   }
 
-  function pairKey(row) {
-    return String(row.target_work_id || "") + "\u0000" + String(row.citing_work_id || "");
+  function numberOrNull(value) {
+    if (typeof value === "number" && isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() !== "") {
+      var parsed = Number(value);
+      if (isFinite(parsed)) return parsed;
+    }
+    return null;
+  }
+
+  function formatScore(value) {
+    if (typeof value !== "number" || !isFinite(value)) return "未知";
+    return value.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+  }
+
+  function slug(value) {
+    var text = String(value === null || value === undefined ? "" : value)
+      .replace(/[^A-Za-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return text || "x";
+  }
+
+  function normalizeWorkId(value) {
+    if (value === null || value === undefined) return "";
+    var text = String(value).trim();
+    if (!text) return "";
+    var url = text.match(/^(?:https?:\/\/)?(?:www\.)?openalex\.org\/(W\d+)\/?$/i);
+    if (url) return url[1].toUpperCase();
+    var bare = text.match(/^(W\d+)$/i);
+    if (bare) return bare[1].toUpperCase();
+    return text;
+  }
+
+  function mergeKeyOf(targetId, citingId) {
+    return normalizeWorkId(targetId) + "\u0000" + normalizeWorkId(citingId);
   }
 
   function isPilot(row) {
@@ -220,10 +305,28 @@
     return labels;
   }
 
+  function isStarAmbiguous(row) {
+    if (isAmbiguousRow(row)) return true;
+    var occurrences = row.occurrences || [];
+    if (!occurrences.length) return false;
+    return occurrences.every(function (occurrence) {
+      return isAmbiguousOccurrence(row, occurrence);
+    });
+  }
+
   function locatorText(value) {
     if (value === null || value === undefined || value === "") return "未知";
     if (typeof value === "string") return value;
     return describe(value);
+  }
+
+  function briefTitle(title) {
+    var text = String(title === null || title === undefined ? "" : title).trim();
+    if (!text) return "";
+    var colon = text.indexOf(":");
+    if (colon > 0 && colon <= 26) return text.slice(0, colon).trim();
+    var words = text.split(/\s+/).slice(0, 3).join(" ");
+    return words.length > 26 ? words.slice(0, 25).trim() + "…" : words;
   }
 
   function fieldRow(term, valueNode) {
@@ -231,22 +334,6 @@
       h("dt", { text: term }),
       h("dd", {}, [valueNode])
     ]);
-  }
-
-  function hasExcerpt(occurrence) {
-    return typeof occurrence.excerpt === "string" && occurrence.excerpt.trim() !== "";
-  }
-
-  function displayableOccurrence(row) {
-    var occurrences = row.occurrences || [];
-    for (var index = 0; index < occurrences.length; index += 1) {
-      if (hasExcerpt(occurrences[index])) return occurrences[index];
-    }
-    return null;
-  }
-
-  function pairAnchorId(index) {
-    return "pair-" + (index + 1);
   }
 
   function railItem(className, key, value) {
@@ -301,45 +388,6 @@
     }, [stripRail(occurrence), h("div", { className: "strip-body" }, body)]);
   }
 
-  function heroStrip(row, occurrence) {
-    var body = [h("blockquote", { className: "excerpt", text: occurrence.excerpt || "尚无可引用原文" })];
-    var labels = occurrence.labels || [];
-
-    if (!isAmbiguousOccurrence(row, occurrence)) {
-      if (labels.length) {
-        body.push(h("p", { className: "occurrence-labels" }, [h("span", { className: "row-label", text: "引用性质：" })].concat(
-          labels.map(labelChip)
-        )));
-      } else {
-        body.push(h("p", { className: "occurrence-labels occurrence-labels-none", text: "引用性质：用途未确认" }));
-      }
-    }
-
-    return h("li", { className: "occurrence strip strip-hero" }, [
-      stripRail(occurrence),
-      h("div", { className: "strip-body" }, body)
-    ]);
-  }
-
-  function heroDetailBody(row, occurrence) {
-    var rows = [];
-    if (occurrence.reason) {
-      rows.push(fieldRow("判断理由", h("span", { text: occurrence.reason })));
-    }
-    if (occurrence.evidence_key) {
-      rows.push(fieldRow("模块三 evidence_key", h("code", { text: occurrence.evidence_key })));
-    }
-    if (occurrence.source_url) {
-      rows.push(fieldRow("原文来源", linkNode(occurrence.source_url, occurrence.source_url)));
-    }
-
-    var children = [h("dl", { className: "field-list field-list-plain" }, rows.concat(pairFieldRows(row)))];
-    var notes = pairNotes(row);
-    if (notes.length) children.push(h("div", { className: "note-group" }, notes));
-
-    return h("div", { className: "spotlight-detail-body" }, children);
-  }
-
   function pairWorks(row) {
     return h("div", { className: "pair-works" }, [
       h("div", { className: "work work-target" }, [
@@ -356,7 +404,7 @@
     ]);
   }
 
-  function pairHead(row, options) {
+  function pairHead(row) {
     var fulltext = row.fulltext || {};
     var reference = row.reference_match || {};
     var pilot = isPilot(row);
@@ -364,19 +412,12 @@
     var badges = [
       h("span", {
         className: "badge " + (pilot ? "badge-pilot" : "badge-formal"),
-        text: pilot ? "练习样例" : "正式记录"
+        text: pilot ? "练习样例" : "正式检索"
       }),
       statusBadge("context", contextStatus(row)),
       statusBadge("fulltext", fulltext.status || null),
       statusBadge("reference", reference.status || null)
     ];
-
-    if (options && options.ambiguityWarning && isAmbiguousRow(row)) {
-      badges.push(h("span", {
-        className: "badge badge-warn",
-        text: "成组歧义 · 不据此确认方法采用或正面评价"
-      }));
-    }
 
     return h("header", { className: "pair-head" }, [
       pairWorks(row),
@@ -431,6 +472,981 @@
     return "pair" + (isPilot(row) ? " pair-pilot" : "") + (isAmbiguousRow(row) ? " pair-ambiguous" : "");
   }
 
+  function pairNode(row, anchorId) {
+    var occurrences = row.occurrences || [];
+    var children = [pairHead(row)].concat(pairNotes(row));
+
+    if (!occurrences.length) {
+      children.push(h("p", { className: "note note-empty", text: "无正文片段：全文不可得或引用未定位，模块四不生成证据片段。" }));
+    } else {
+      children.push(h("ol", { className: "occurrence-list" }, occurrences.map(function (occurrence) {
+        return citationStrip(row, occurrence);
+      })));
+    }
+
+    children.push(pairFields(row));
+    children.push(h("details", { className: "raw-record" }, [
+      h("summary", { text: "查看原始账本记录" }),
+      h("pre", { text: JSON.stringify(row, null, 2) })
+    ]));
+
+    return h("article", {
+      className: pairClassName(row),
+      attrs: { id: anchorId, tabindex: "-1" }
+    }, children);
+  }
+
+  /* 星点构建：账本与 graph_candidates 按规范化论文对合并 */
+
+  function normalizeHonors(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (item) {
+      return item && typeof item === "object";
+    }).map(function (item) {
+      var sourceUrl = item.source_url || "";
+      return {
+        name: item.name || "",
+        honor: item.honor || "",
+        award_year: item.award_year === undefined ? null : item.award_year,
+        source_url: sourceUrl,
+        verified: isSafeUrl(sourceUrl),
+        extra: Object.keys(item).filter(function (key) {
+          return !HONOR_KNOWN_FIELDS[key];
+        }),
+        raw: item
+      };
+    });
+  }
+
+  function normalizeCandidate(raw) {
+    if (!raw || typeof raw !== "object" || !raw.citing_work_id) return null;
+    return {
+      target_work_id: raw.target_work_id || "",
+      target_title: raw.target_title || "",
+      citing_work_id: raw.citing_work_id,
+      citing_title: raw.citing_title || "",
+      citing_doi: raw.citing_doi || "",
+      publication_year: raw.publication_year === undefined ? null : raw.publication_year,
+      priority_score: numberOrNull(raw.priority_score),
+      score_contributions: raw.score_contributions || null,
+      honors: normalizeHonors(raw.honors),
+      source_kind: raw.source_kind || null
+    };
+  }
+
+  function mergeCandidate(star, candidate) {
+    if (!star.targetTitle && candidate.target_title) star.targetTitle = candidate.target_title;
+    if (!star.citingTitle && candidate.citing_title) star.citingTitle = candidate.citing_title;
+    if (!star.citingDoi && candidate.citing_doi) star.citingDoi = candidate.citing_doi;
+    if (star.publicationYear === null && candidate.publication_year !== null && candidate.publication_year !== undefined) {
+      star.publicationYear = candidate.publication_year;
+    }
+    if (star.priorityScore === null && candidate.priority_score !== null) star.priorityScore = candidate.priority_score;
+    if (!star.scoreContributions && candidate.score_contributions) star.scoreContributions = candidate.score_contributions;
+    if (candidate.honors.length) star.honors = candidate.honors;
+    if (candidate.source_kind === "pilot") star.sourceKind = "pilot";
+    else if (!star.sourceKind && candidate.source_kind) star.sourceKind = candidate.source_kind;
+  }
+
+  function decorateStar(star) {
+    var row = star.ledgerRow;
+    star.confirmedLabels = row ? confirmedLabels(row) : [];
+    star.contextStatusKey = row ? (contextStatus(row) || "missing") : null;
+    star.ambiguous = row ? isStarAmbiguous(row) : false;
+    star.occurrences = row ? (row.occurrences || []) : [];
+    star.status = !row
+      ? "pending"
+      : star.confirmedLabels.length ? "confirmed" : star.ambiguous ? "ambiguous" : "unconfirmed";
+    star.verifiedHonors = star.honors.filter(function (honor) { return honor.verified; });
+    star.scoreKnown = typeof star.priorityScore === "number" && isFinite(star.priorityScore);
+    star.pilot = star.sourceKind !== "formal";
+    star.sourceLabel = star.sourceKind === "formal"
+      ? "正式检索"
+      : star.sourceKind === "pilot" ? "练习样例" : "来源未标注 · 按练习样例处理";
+    star.searchText = (star.citingTitle + " " + star.citingId).toLowerCase();
+  }
+
+  function buildStars(data) {
+    var ledger = Array.isArray(data.ledger) ? data.ledger : [];
+    var byMergeKey = {};
+    var stars = [];
+
+    ledger.forEach(function (row) {
+      var mergeKey = mergeKeyOf(row.target_work_id, row.citing_work_id);
+      if (byMergeKey[mergeKey]) return;
+      var star = {
+        mergeKey: mergeKey,
+        targetId: normalizeWorkId(row.target_work_id),
+        targetTitle: row.target_title || "",
+        citingId: normalizeWorkId(row.citing_work_id),
+        citingTitle: row.citing_title || "",
+        citingDoi: row.citing_doi || "",
+        publicationYear: null,
+        priorityScore: null,
+        scoreContributions: null,
+        honors: [],
+        sourceKind: isPilot(row) ? "pilot" : "formal",
+        ledgerRow: row
+      };
+      byMergeKey[mergeKey] = star;
+      stars.push(star);
+    });
+
+    (Array.isArray(data.graph_candidates) ? data.graph_candidates : []).forEach(function (raw) {
+      var candidate = normalizeCandidate(raw);
+      if (!candidate) return;
+      var mergeKey = mergeKeyOf(candidate.target_work_id, candidate.citing_work_id);
+      var star = byMergeKey[mergeKey];
+      if (!star) {
+        star = {
+          mergeKey: mergeKey,
+          targetId: normalizeWorkId(candidate.target_work_id),
+          targetTitle: "",
+          citingId: normalizeWorkId(candidate.citing_work_id),
+          citingTitle: "",
+          citingDoi: "",
+          publicationYear: null,
+          priorityScore: null,
+          scoreContributions: null,
+          honors: [],
+          sourceKind: null,
+          ledgerRow: null
+        };
+        byMergeKey[mergeKey] = star;
+        stars.push(star);
+      }
+      mergeCandidate(star, candidate);
+    });
+
+    var usedKeys = {};
+    stars.forEach(function (star) {
+      var base = slug(star.targetId) + "-" + slug(star.citingId);
+      var key = base;
+      var counter = 2;
+      while (usedKeys[key]) {
+        key = base + "-" + counter;
+        counter += 1;
+      }
+      usedKeys[key] = true;
+      star.key = key;
+      star.anchorId = "ledger-" + key;
+      decorateStar(star);
+    });
+
+    return stars;
+  }
+
+  function buildTargets(stars) {
+    var map = {};
+    var list = [];
+
+    stars.forEach(function (star) {
+      var id = star.targetId;
+      var target = map[id];
+      if (!target) {
+        target = { id: id, title: star.targetTitle || id || "未注明代表作", stars: [] };
+        map[id] = target;
+        list.push(target);
+      } else if (star.targetTitle && !target.title) {
+        target.title = star.targetTitle;
+      }
+      target.stars.push(star);
+    });
+
+    list.forEach(layoutTarget);
+    return list;
+  }
+
+  function polar(radius, angle) {
+    return {
+      radius: radius,
+      angle: angle,
+      x: 0.5 + radius * 0.5 * Math.cos(angle),
+      y: 0.5 + radius * 0.5 * Math.sin(angle)
+    };
+  }
+
+  function placeStar(radius, angle, placed) {
+    if (!placed.length) return polar(radius, angle);
+    var best = null;
+    var bestClearance = -1;
+    for (var sample = 0; sample < 96; sample += 1) {
+      var spot = polar(radius, angle + sample * (Math.PI * 2 / 96));
+      var clearance = Infinity;
+      for (var index = 0; index < placed.length; index += 1) {
+        var dx = placed[index].x - spot.x;
+        var dy = placed[index].y - spot.y;
+        clearance = Math.min(clearance, dx * dx + dy * dy);
+      }
+      if (clearance > bestClearance) {
+        bestClearance = clearance;
+        best = spot;
+      }
+    }
+    return best;
+  }
+
+  function layoutTarget(target) {
+    var stars = target.stars;
+    var known = stars.filter(function (star) { return star.scoreKnown; });
+    var max = null;
+    var min = null;
+
+    known.forEach(function (star) {
+      if (max === null || star.priorityScore > max) max = star.priorityScore;
+      if (min === null || star.priorityScore < min) min = star.priorityScore;
+    });
+
+    stars.forEach(function (star) {
+      star.rank = star.scoreKnown
+        ? 1 + known.filter(function (other) { return other.priorityScore > star.priorityScore; }).length
+        : null;
+    });
+
+    var ordered = stars.slice().sort(function (a, b) {
+      if (a.scoreKnown !== b.scoreKnown) return a.scoreKnown ? -1 : 1;
+      if (a.scoreKnown && a.priorityScore !== b.priorityScore) return b.priorityScore - a.priorityScore;
+      return a.citingId < b.citingId ? -1 : a.citingId > b.citingId ? 1 : 0;
+    });
+
+    var placed = [];
+    ordered.forEach(function (star, index) {
+      var radius;
+      if (!star.scoreKnown) {
+        radius = R_UNKNOWN;
+      } else if (max === min) {
+        radius = R_INNER;
+      } else {
+        radius = R_INNER + (1 - (star.priorityScore - min) / (max - min)) * (R_OUTER - R_INNER);
+      }
+      var spot = placeStar(radius, index * GOLDEN_ANGLE + ANGLE_OFFSET, placed);
+      placed.push(spot);
+      star.geometry = spot;
+    });
+
+    target.scoreMax = max;
+    target.scoreMin = min;
+    target.knownCount = known.length;
+  }
+
+  /* 筛选 */
+
+  function currentTarget() {
+    var id = state.filters.target;
+    for (var index = 0; index < state.targets.length; index += 1) {
+      if (state.targets[index].id === id) return state.targets[index];
+    }
+    return null;
+  }
+
+  function starByKey(key) {
+    if (!key) return null;
+    for (var index = 0; index < state.stars.length; index += 1) {
+      if (state.stars[index].key === key) return state.stars[index];
+    }
+    return null;
+  }
+
+  function verifyMatches(star, value) {
+    if (value.indexOf("label:") === 0) return star.confirmedLabels.indexOf(value.slice(6)) !== -1;
+    if (value === "no_confirmed") return !!star.ledgerRow && star.confirmedLabels.length === 0;
+    if (value === "pending") return !star.ledgerRow;
+    if (value.indexOf("status:") === 0) return star.contextStatusKey === value.slice(7);
+    return false;
+  }
+
+  function honorTitle(honor) {
+    return honor.honor || "未注明荣誉名称";
+  }
+
+  function honorMatches(star, value) {
+    if (value === "none") return star.verifiedHonors.length === 0;
+    if (value.indexOf("honor:") !== 0) return false;
+    var title = value.slice(6);
+    return star.verifiedHonors.some(function (honor) {
+      return honorTitle(honor) === title;
+    });
+  }
+
+  function bandMatches(star, value) {
+    for (var index = 0; index < PRIORITY_BANDS.length; index += 1) {
+      if (PRIORITY_BANDS[index].value === value) return PRIORITY_BANDS[index].test(star);
+    }
+    return false;
+  }
+
+  function facetValueMatches(star, facet, value) {
+    if (facet === "verify") return verifyMatches(star, value);
+    if (facet === "honor") return honorMatches(star, value);
+    if (facet === "band") return bandMatches(star, value);
+    return false;
+  }
+
+  function starMatches(star, skipFacet) {
+    var filters = state.filters;
+    if (filters.target !== null && star.targetId !== filters.target) return false;
+    if (skipFacet !== "verify" && filters.verify !== "all" && !verifyMatches(star, filters.verify)) return false;
+    if (skipFacet !== "honor" && filters.honor !== "all" && !honorMatches(star, filters.honor)) return false;
+    if (skipFacet !== "band" && filters.band !== "all" && !bandMatches(star, filters.band)) return false;
+    if (filters.source === "formal" && star.pilot) return false;
+    if (filters.source === "pilot" && !star.pilot) return false;
+    if (filters.query && star.searchText.indexOf(filters.query) === -1) return false;
+    return true;
+  }
+
+  function visibleStars() {
+    var target = currentTarget();
+    if (!target) return [];
+    return target.stars.filter(function (star) { return starMatches(star, null); });
+  }
+
+  function facetCount(facet, value) {
+    var target = currentTarget();
+    if (!target) return 0;
+    var count = 0;
+    target.stars.forEach(function (star) {
+      if (!starMatches(star, facet)) return;
+      if (facetValueMatches(star, facet, value)) count += 1;
+    });
+    return count;
+  }
+
+  function isFiltered() {
+    var filters = state.filters;
+    return filters.verify !== "all" || filters.honor !== "all" || filters.band !== "all" ||
+      filters.source !== "all" || !!filters.query;
+  }
+
+  function verifyOptions(target) {
+    var seen = {};
+    target.stars.forEach(function (star) {
+      star.confirmedLabels.forEach(function (label) { seen["label:" + label] = true; });
+      if (star.ledgerRow && !star.confirmedLabels.length) seen.no_confirmed = true;
+      if (!star.ledgerRow) seen.pending = true;
+      if (star.contextStatusKey) seen["status:" + star.contextStatusKey] = true;
+    });
+
+    var options = [];
+    Object.keys(LABEL_NAMES).forEach(function (label) {
+      if (seen["label:" + label]) options.push({ value: "label:" + label, name: LABEL_NAMES[label] });
+    });
+    Object.keys(seen).forEach(function (key) {
+      if (key.indexOf("label:") !== 0) return;
+      var label = key.slice(6);
+      if (Object.prototype.hasOwnProperty.call(LABEL_NAMES, label)) return;
+      options.push({ value: key, name: label + "（未登记标签）" });
+    });
+    if (seen.no_confirmed) options.push({ value: "no_confirmed", name: "无已确认性质" });
+    if (seen.pending) options.push({ value: "pending", name: "候选待核" });
+    Object.keys(seen).filter(function (key) { return key.indexOf("status:") === 0; }).sort().forEach(function (key) {
+      var status = key.slice(7);
+      options.push({
+        value: key,
+        name: status === "missing"
+          ? "核查状态未知"
+          : Object.prototype.hasOwnProperty.call(CONTEXT_NAMES, status) ? CONTEXT_NAMES[status] : status + "（未登记取值）"
+      });
+    });
+    return options;
+  }
+
+  function honorOptions(target) {
+    var seen = {};
+    target.stars.forEach(function (star) {
+      star.verifiedHonors.forEach(function (honor) { seen[honorTitle(honor)] = true; });
+    });
+
+    var options = Object.keys(seen).sort().map(function (title) {
+      return { value: "honor:" + title, name: title };
+    });
+    if (target.stars.some(function (star) { return !star.verifiedHonors.length; })) {
+      options.push({ value: "none", name: "无已核验荣誉" });
+    }
+    return options;
+  }
+
+  function bandOptions(target) {
+    return PRIORITY_BANDS.filter(function (band) {
+      return target.stars.some(band.test);
+    }).map(function (band) {
+      return { value: band.value, name: band.name };
+    });
+  }
+
+  /* 渲染：星图控件 */
+
+  function optionNode(value, text) {
+    return h("option", { text: text, attrs: { value: value } });
+  }
+
+  function fillSelect(select, options) {
+    select.textContent = "";
+    options.forEach(function (option) {
+      select.appendChild(optionNode(option.value, option.text));
+    });
+  }
+
+  function renderTargetSelect() {
+    var select = document.getElementById("control-target");
+    var options = state.targets.map(function (target) {
+      return {
+        value: target.id,
+        text: target.title + (target.id ? "（" + target.id + "）" : "") + " · " + target.stars.length + " 颗星"
+      };
+    });
+    fillSelect(select, options);
+    if (state.filters.target !== null) select.value = state.filters.target;
+  }
+
+  function renderFacet(containerId, facet, options) {
+    var container = document.getElementById(containerId);
+    container.textContent = "";
+
+    if (!state.data) return;
+    if (!options.length) {
+      container.appendChild(h("p", { className: "facet-empty", text: "当前代表作没有可用选项。" }));
+      return;
+    }
+
+    options.forEach(function (option) {
+      var active = state.filters[facet] === option.value;
+      container.appendChild(h("button", {
+        className: "facet-chip" + (active ? " facet-chip-active" : ""),
+        attrs: {
+          type: "button",
+          "data-facet": facet,
+          "data-value": option.value,
+          "aria-pressed": active ? "true" : "false"
+        }
+      }, [
+        h("span", { className: "facet-name", text: option.name }),
+        h("span", { className: "facet-count", text: String(facetCount(facet, option.value)) })
+      ]));
+    });
+  }
+
+  function renderFacets() {
+    var target = currentTarget();
+    renderFacet("facet-verify-chips", "verify", target ? verifyOptions(target) : []);
+    renderFacet("facet-honor-chips", "honor", target ? honorOptions(target) : []);
+    renderFacet("facet-priority-chips", "band", target ? bandOptions(target) : []);
+  }
+
+  function renderTargetBlock() {
+    var titleNode = document.getElementById("atlas-target-title");
+    var summaryNode = document.getElementById("atlas-target-summary");
+    var target = currentTarget();
+
+    titleNode.textContent = target ? target.title : "";
+    summaryNode.textContent = "";
+    if (!target) return;
+
+    var checked = target.stars.filter(function (star) { return !!star.ledgerRow; }).length;
+    summaryNode.appendChild(h("span", { className: "num", text: String(target.stars.length) }));
+    summaryNode.appendChild(document.createTextNode(" 篇候选 · "));
+    summaryNode.appendChild(h("span", { className: "num", text: String(checked) }));
+    summaryNode.appendChild(document.createTextNode(" 个核查记录 · "));
+    summaryNode.appendChild(h("span", { className: "num", text: String(target.stars.length - checked) }));
+    summaryNode.appendChild(document.createTextNode(" 篇待核"));
+  }
+
+  function renderSourceBadge() {
+    var badge = document.getElementById("atlas-source-badge");
+    var target = currentTarget();
+    if (!target) {
+      badge.hidden = true;
+      badge.textContent = "";
+      return;
+    }
+
+    var pilotCount = target.stars.filter(function (star) { return star.pilot; }).length;
+    badge.hidden = false;
+    if (!pilotCount) {
+      badge.className = "atlas-source-badge atlas-source-formal";
+      badge.textContent = "正式检索";
+      return;
+    }
+
+    badge.className = "atlas-source-badge atlas-source-pilot";
+    badge.textContent = pilotCount === target.stars.length
+      ? "练习样例 · 不计入正式统计"
+      : "含练习样例 " + pilotCount + " / " + target.stars.length + " · 练习样例不计入正式统计";
+  }
+
+  /* 渲染：星图画布 */
+
+  function renderRings(showUnknown) {
+    var svg = document.getElementById("atlas-rings");
+    svg.textContent = "";
+
+    var defs = [
+      { radius: R_INNER, className: "ring ring-major" },
+      { radius: R_MID, className: "ring ring-minor" },
+      { radius: R_OUTER, className: "ring ring-major" }
+    ];
+    if (showUnknown) defs.push({ radius: R_UNKNOWN, className: "ring ring-unknown" });
+
+    defs.forEach(function (def) {
+      var circle = document.createElementNS(SVG_NS, "circle");
+      circle.setAttribute("cx", "50");
+      circle.setAttribute("cy", "50");
+      circle.setAttribute("r", String(def.radius * 50));
+      circle.setAttribute("class", def.className);
+      svg.appendChild(circle);
+    });
+
+    var line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("id", "atlas-radius-line");
+    line.setAttribute("class", "ring radius-line");
+    line.setAttribute("x1", "50");
+    line.setAttribute("y1", "50");
+    line.setAttribute("x2", "50");
+    line.setAttribute("y2", "50");
+    svg.appendChild(line);
+  }
+
+  function syncLegend(target, hasUnknown) {
+    var mixed = !!target &&
+      target.stars.some(function (star) { return star.pilot; }) &&
+      target.stars.some(function (star) { return !star.pilot; });
+
+    document.getElementById("legend-unknown").hidden = !hasUnknown;
+    document.getElementById("legend-pilot").hidden = !mixed;
+    document.getElementById("atlas-stars").setAttribute("data-pilot-mixed", mixed ? "true" : "false");
+  }
+
+  function starAriaLabel(star) {
+    var parts = [
+      "引用论文：" + (star.citingTitle || star.citingId || "未命名"),
+      "状态：" + STAR_STATUS_NAMES[star.status],
+      star.scoreKnown ? "优先级排名 " + star.rank + "，分值 " + formatScore(star.priorityScore) : "优先级分值未知",
+      star.sourceLabel
+    ];
+    if (star.verifiedHonors.length) parts.push("含已核验荣誉 " + star.verifiedHonors.length + " 项");
+    return parts.join("；");
+  }
+
+  function starNode(star) {
+    var classes = ["star", "star-" + star.status];
+    if (star.pilot) classes.push("star-pilot");
+    if (star.verifiedHonors.length) classes.push("star-honor");
+
+    var node = h("button", {
+      className: classes.join(" "),
+      attrs: {
+        type: "button",
+        "data-star-key": star.key,
+        "data-status": star.status,
+        "data-pilot": star.pilot ? "true" : "false",
+        "data-honor": star.verifiedHonors.length ? "true" : "false",
+        "data-rank": star.rank === null ? "" : String(star.rank),
+        "data-score": star.scoreKnown ? String(star.priorityScore) : "",
+        "aria-pressed": state.selectedKey === star.key ? "true" : "false",
+        "aria-label": starAriaLabel(star),
+        style: "left:" + (star.geometry.x * 100).toFixed(3) + "%;top:" + (star.geometry.y * 100).toFixed(3) + "%"
+      }
+    }, [h("span", { className: "star-mark", attrs: { "aria-hidden": "true" } })]);
+
+    if (star.verifiedHonors.length) {
+      node.appendChild(h("span", { className: "star-halo", attrs: { "aria-hidden": "true" } }));
+    }
+    return node;
+  }
+
+  function placeTopLabel(container, label, star) {
+    var size = container.clientWidth;
+    if (!size) return;
+
+    var width = label.offsetWidth;
+    var height = label.offsetHeight;
+    var pad = 6;
+    var gap = Math.max(12, size * 0.03);
+    var center = size / 2;
+    var coreHalf = size * 0.1;
+    var starX = star.geometry.x * size;
+    var starY = star.geometry.y * size;
+
+    var left = starX >= center ? starX + gap : starX - gap - width;
+    var top = starY - height / 2;
+
+    if (left < pad || left + width > size - pad) {
+      left = starX >= center ? starX - gap - width : starX + gap;
+      top = starY >= center ? starY + gap : starY - gap - height;
+    }
+
+    if (overlaps(left, top, width, height, center - coreHalf, center - coreHalf, coreHalf * 2, coreHalf * 2)) {
+      top = starY >= center ? center + coreHalf + pad : center - coreHalf - height - pad;
+    }
+
+    label.style.left = clamp(left, pad, size - width - pad).toFixed(1) + "px";
+    label.style.top = clamp(top, pad, size - height - pad).toFixed(1) + "px";
+  }
+
+  function positionTopLabel() {
+    var container = document.getElementById("atlas-stars");
+    var label = container.querySelector(".star-top-label");
+    if (!label || !state.topLabelStar) return;
+    placeTopLabel(container, label, state.topLabelStar);
+  }
+
+  function renderTopLabel(container, visible) {
+    var top = null;
+    visible.forEach(function (star) {
+      if (star.rank === null) return;
+      if (!top || star.rank < top.rank) top = star;
+    });
+    if (!top) return;
+
+    var text = briefTitle(top.citingTitle);
+    if (!text) return;
+
+    state.topLabelStar = top;
+    var label = h("span", {
+      className: "star-top-label",
+      text: text,
+      attrs: { "aria-hidden": "true" }
+    });
+    container.appendChild(label);
+    placeTopLabel(container, label, top);
+  }
+
+  function showCanvasEmpty(message) {
+    var empty = document.getElementById("atlas-empty");
+    empty.hidden = false;
+    empty.textContent = message;
+  }
+
+  function renderCanvas() {
+    var container = document.getElementById("atlas-stars");
+    var empty = document.getElementById("atlas-empty");
+    container.textContent = "";
+    empty.hidden = true;
+    state.topLabelStar = null;
+
+    var target = currentTarget();
+    var visible = target ? visibleStars() : [];
+    var hasUnknown = visible.some(function (star) { return !star.scoreKnown; });
+
+    renderRings(hasUnknown);
+    syncLegend(target, hasUnknown);
+
+    if (!state.data) {
+      showCanvasEmpty("尚未加载数据文件。");
+    } else if (!target) {
+      showCanvasEmpty("数据中没有可展示的论文对。");
+    } else if (!visible.length) {
+      showCanvasEmpty("当前筛选没有匹配的星点。可在“筛选论文”中重置筛选，恢复全部 " + target.stars.length + " 颗星。");
+    } else {
+      visible.forEach(function (star) {
+        container.appendChild(starNode(star));
+      });
+      renderTopLabel(container, visible);
+    }
+
+    updateRadiusLine();
+  }
+
+  function updateRadiusLine() {
+    var line = document.getElementById("atlas-radius-line");
+    if (!line) return;
+    var star = starByKey(state.selectedKey);
+    if (!star || !star.geometry || !starMatches(star, null)) {
+      line.setAttribute("x2", "50");
+      line.setAttribute("y2", "50");
+      line.setAttribute("class", "ring radius-line");
+      return;
+    }
+    line.setAttribute("x2", String(star.geometry.x * 100));
+    line.setAttribute("y2", String(star.geometry.y * 100));
+    line.setAttribute("class", "ring radius-line radius-line-active");
+  }
+
+  /* 渲染：论文抽屉 */
+
+  function honorNode(honor) {
+    var children = [
+      h("p", { className: "honor-title", text: honorTitle(honor) }),
+      h("p", { className: "honor-meta" }, [
+        h("span", { text: honor.name || "未注明获奖人" }),
+        h("span", { text: " · " }),
+        h("span", { text: honor.award_year === null || honor.award_year === undefined ? "年份未知" : String(honor.award_year) + " 年" })
+      ])
+    ];
+
+    if (honor.verified) {
+      children.push(h("p", { className: "honor-source" }, [
+        h("span", { className: "row-label", text: "来源：" }),
+        linkNode(honor.source_url, honor.source_url)
+      ]));
+    } else {
+      children.push(h("p", { className: "honor-source honor-unverified", text: "来源未提供，不作为已核验荣誉显示。" }));
+    }
+
+    if (honor.extra.length) {
+      children.push(h("p", { className: "honor-extra", text: "其他字段：" + honor.extra.map(function (key) {
+        return key + "：" + describe(honor.raw[key]);
+      }).join("；") }));
+    }
+
+    return h("li", { className: "honor" + (honor.verified ? "" : " honor-unverified-item") }, children);
+  }
+
+  function fulltextReadText(status) {
+    if (status === null || status === undefined || status === "") return "未记录全文状态";
+    return FULLTEXT_READ_TEXT[status] || "未读取正文：" + status;
+  }
+
+  function drawerBadges(star) {
+    var row = star.ledgerRow;
+    var badges = [
+      h("span", {
+        className: "badge " + (star.pilot ? "badge-pilot" : "badge-formal"),
+        text: star.sourceLabel
+      }),
+      h("span", {
+        className: "badge badge-" + (star.status === "confirmed" ? "ok" : star.status === "pending" ? "muted" : "warn"),
+        text: STAR_STATUS_NAMES[star.status]
+      })
+    ];
+    if (row) {
+      badges.push(statusBadge("context", contextStatus(row)));
+      badges.push(statusBadge("fulltext", (row.fulltext || {}).status || null));
+      badges.push(statusBadge("reference", (row.reference_match || {}).status || null));
+    }
+    return h("div", { className: "badge-row" }, badges);
+  }
+
+  function evidenceSection(star) {
+    var children = [h("h4", { className: "drawer-subtitle", text: "正文证据" })];
+
+    if (!star.ledgerRow) {
+      children.push(h("p", { className: "note note-empty", text: "候选待核：账本中没有该论文对，模块四未生成证据片段。" }));
+    } else if (!star.occurrences.length) {
+      children.push(h("p", { className: "note note-empty", text: "无正文片段：全文不可得或引用未定位，模块四不生成证据片段。" }));
+    } else {
+      children.push(h("ol", { className: "occurrence-list" }, star.occurrences.map(function (occurrence) {
+        return citationStrip(star.ledgerRow, occurrence);
+      })));
+    }
+
+    return h("section", { className: "drawer-section" }, children);
+  }
+
+  function attributionSection(row) {
+    if (!row) return null;
+    var reference = row.reference_match || {};
+    var overlap = row.author_overlap;
+    var hasOverlap = Array.isArray(overlap);
+
+    return h("section", { className: "drawer-section" }, [
+      h("h4", { className: "drawer-subtitle", text: "归因与参考文献" }),
+      h("dl", { className: "field-list detail-fields" }, [
+        fieldRow("与目标学者重合", h("span", {
+          className: hasOverlap && overlap.length ? "overlap overlap-yes" : "overlap",
+          text: !hasOverlap ? "未记录" : overlap.length ? describe(overlap) : "无重合"
+        })),
+        fieldRow("参考文献标记", h("span", { className: "mono", text: describe(reference.marker || reference.citation_marker) })),
+        fieldRow("参考文献位置", h("span", { className: "mono", text: locatorText(reference.locator || reference.page) })),
+        fieldRow("引用论文作者", h("span", { text: describe(row.citing_authors) }))
+      ])
+    ]);
+  }
+
+  function honorSection(star) {
+    return h("section", { className: "drawer-section" }, [
+      h("h4", { className: "drawer-subtitle", text: "荣誉" }),
+      star.honors.length
+        ? h("ul", { className: "honor-list" }, star.honors.map(honorNode))
+        : h("p", { className: "note note-empty", text: "无荣誉记录。" })
+    ]);
+  }
+
+  function scoreDetails(star) {
+    var target = currentTarget();
+    var rows = [
+      fieldRow("检索分值", h("span", { className: "detail-score", text: star.scoreKnown ? formatScore(star.priorityScore) : "未知" })),
+      fieldRow("本代表作内排名", h("span", {
+        text: star.rank === null
+          ? "不参与排名（分值未知）"
+          : "第 " + star.rank + " 名 / 共 " + target.stars.length + " 颗星（分值已知 " + target.knownCount + " 颗）"
+      })),
+      fieldRow("发表年份", h("span", { text: describe(star.publicationYear) }))
+    ];
+
+    var contributions = star.scoreContributions;
+    var keys = contributions && typeof contributions === "object" ? Object.keys(contributions) : [];
+    rows.push(fieldRow("分项得分", h("span", {
+      className: keys.length ? "mono" : "",
+      text: keys.length
+        ? keys.map(function (key) {
+          return (SCORE_CONTRIBUTION_NAMES[key] || key) + " " + formatScore(numberOrNull(contributions[key]));
+        }).join(" · ")
+        : "未记录"
+    })));
+
+    return h("details", { className: "drawer-details" }, [
+      h("summary", { text: "检索分值与分项" }),
+      h("dl", { className: "field-list detail-fields" }, rows)
+    ]);
+  }
+
+  function fulltextDetails(row) {
+    if (!row) return null;
+    var fulltext = row.fulltext || {};
+    var reference = row.reference_match || {};
+    var url = fulltext.final_url || fulltext.url;
+
+    return h("details", { className: "drawer-details" }, [
+      h("summary", { text: "全文与核查记录" }),
+      h("dl", { className: "field-list detail-fields" }, [
+        fieldRow("全文状态", statusBadge("fulltext", fulltext.status || null)),
+        fieldRow("是否已读全文", h("span", { text: fulltextReadText(fulltext.status) })),
+        fieldRow("全文版本", h("span", { text: describe(fulltext.version) })),
+        fieldRow("解析工具", h("span", { text: describe(fulltext.parser) })),
+        fieldRow("核查日期", h("span", { text: describe(fulltext.checked_at) })),
+        fieldRow("全文地址", url ? linkNode(url, url) : h("span", { text: "未知" })),
+        fieldRow("参考文献状态", statusBadge("reference", reference.status || null)),
+        fieldRow("目标作品 ID", h("code", { text: describe(row.target_work_id) })),
+        fieldRow("引用作品 ID", h("code", { text: describe(row.citing_work_id) }))
+      ])
+    ]);
+  }
+
+  function ledgerAction(star) {
+    if (!star.ledgerRow) return null;
+    return h("div", { className: "drawer-section" }, [
+      h("a", {
+        className: "action",
+        text: "在证据账本中查看该论文对",
+        attrs: { href: "#" + star.anchorId, "data-open": "evidence", "data-jump": star.anchorId }
+      })
+    ]);
+  }
+
+  function renderDrawer() {
+    var star = starByKey(state.selectedKey);
+    var body = document.getElementById("drawer-body");
+    body.textContent = "";
+
+    if (!star) {
+      closeDrawer();
+      return;
+    }
+
+    document.getElementById("drawer-title").textContent = star.citingTitle || star.citingId || "未命名引用论文";
+
+    var meta = document.getElementById("drawer-meta");
+    meta.textContent = "";
+    meta.appendChild(h("code", { text: star.citingId || "无引用作品 ID" }));
+    if (star.publicationYear !== null && star.publicationYear !== undefined && star.publicationYear !== "") {
+      meta.appendChild(h("span", { className: "num", text: String(star.publicationYear) }));
+    }
+    if (star.citingDoi) meta.appendChild(linkNode(star.citingDoi, star.citingDoi));
+
+    [
+      drawerBadges(star),
+      evidenceSection(star),
+      attributionSection(star.ledgerRow),
+      honorSection(star),
+      scoreDetails(star),
+      fulltextDetails(star.ledgerRow),
+      ledgerAction(star)
+    ].forEach(function (node) {
+      if (node) body.appendChild(node);
+    });
+  }
+
+  function openDrawer() {
+    if (drawer.open) return;
+    if (typeof drawer.showModal === "function") drawer.showModal();
+    else drawer.setAttribute("open", "");
+  }
+
+  function closeDrawer() {
+    if (drawer.open) drawer.close();
+  }
+
+  /* 渲染：列表视图 */
+
+  function renderList() {
+    var list = document.getElementById("atlas-list");
+    var count = document.getElementById("atlas-list-count");
+    list.textContent = "";
+
+    if (!state.data) {
+      count.textContent = "";
+      list.appendChild(h("li", { className: "atlas-list-empty", text: "尚未加载数据文件。" }));
+      return;
+    }
+
+    var stars = visibleStars().slice().sort(function (a, b) {
+      if (a.rank === null && b.rank === null) return a.citingId < b.citingId ? -1 : 1;
+      if (a.rank === null) return 1;
+      if (b.rank === null) return -1;
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return a.citingId < b.citingId ? -1 : 1;
+    });
+
+    count.textContent = stars.length + " 条";
+
+    if (!stars.length) {
+      list.appendChild(h("li", { className: "atlas-list-empty", text: "没有符合当前筛选条件的论文对。" }));
+      return;
+    }
+
+    stars.forEach(function (star) {
+      var active = state.selectedKey === star.key;
+      list.appendChild(h("li", {}, [
+        h("button", {
+          className: "list-row" + (active ? " list-row-active" : ""),
+          attrs: {
+            type: "button",
+            "data-star-key": star.key,
+            "aria-pressed": active ? "true" : "false"
+          }
+        }, [
+          h("span", { className: "list-rank", text: star.rank === null ? "—" : "#" + star.rank }),
+          h("span", { className: "list-title", text: star.citingTitle || star.citingId || "未命名引用论文" }),
+          h("span", { className: "list-meta" }, [
+            h("span", { className: "list-status list-status-" + star.status, text: STAR_STATUS_NAMES[star.status] }),
+            h("span", { text: star.scoreKnown ? "分值 " + formatScore(star.priorityScore) : "分值未知" }),
+            star.verifiedHonors.length ? h("span", { className: "list-honor", text: "荣誉 " + star.verifiedHonors.length }) : null,
+            star.pilot ? h("span", { className: "list-pilot", text: "练习样例" }) : null
+          ])
+        ])
+      ]));
+    });
+  }
+
+  function syncListSelection() {
+    var rows = document.querySelectorAll("#atlas-list [data-star-key]");
+    Array.prototype.forEach.call(rows, function (row) {
+      var active = row.getAttribute("data-star-key") === state.selectedKey;
+      row.className = "list-row" + (active ? " list-row-active" : "");
+      row.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function renderFilterSummary() {
+    var countNode = document.getElementById("filter-summary-count");
+    var detail = document.getElementById("filter-summary");
+    var target = currentTarget();
+
+    if (!state.data || !target) {
+      countNode.textContent = "";
+      detail.textContent = "";
+      return;
+    }
+
+    var visible = visibleStars();
+    countNode.textContent = visible.length + " / " + target.stars.length + " 颗星" + (isFiltered() ? " · 已筛选" : "");
+    detail.textContent = "显示 " + visible.length + " / " + target.stars.length + " 颗星（待核候选 " +
+      visible.filter(function (star) { return star.status === "pending"; }).length +
+      " 颗）。当前视图计数，不改变 coverage.json 的统计口径。";
+  }
+
+  /* 渲染：次级分区 */
+
   function setWarning(text, kind) {
     var warning = document.getElementById("data-warning");
     warning.textContent = text || "";
@@ -441,7 +1457,6 @@
   function renderSourceSummary() {
     var container = document.getElementById("source-summary");
     container.textContent = "";
-    setWarning("", "");
 
     if (!state.data) {
       container.appendChild(fieldRow("数据文件", h("span", { text: "未加载" })));
@@ -459,10 +1474,9 @@
     container.appendChild(fieldRow("账本论文对", h("span", {
       text: ledger.length + " 对（其中练习样例 " + pilotCount + " 对）"
     })));
-
-    if (ledger.length && pilotCount === ledger.length) {
-      setWarning("开发样例 · 已从正式统计中排除", "pilot");
-    }
+    container.appendChild(fieldRow("星图候选", h("span", {
+      text: state.stars.length + " 颗星（含账本论文对 " + ledger.length + " 对）"
+    })));
   }
 
   function ratioText(entry) {
@@ -549,208 +1563,48 @@
     }));
   }
 
-  function optionNode(value, text) {
-    return h("option", { text: text, attrs: { value: value } });
-  }
-
-  function fillSelect(select, options) {
-    select.textContent = "";
-    options.forEach(function (option) {
-      select.appendChild(optionNode(option.value, option.text));
-    });
-  }
-
-  function buildFilterOptions() {
+  function visibleLedgerStars() {
     var ledger = (state.data && state.data.ledger) || [];
+    var byMergeKey = {};
+    state.stars.forEach(function (star) { byMergeKey[star.mergeKey] = star; });
 
-    var targets = [];
-    var seenTargets = {};
+    var out = [];
+    var seen = {};
     ledger.forEach(function (row) {
-      var id = String(row.target_work_id || "");
-      if (seenTargets[id]) return;
-      seenTargets[id] = true;
-      targets.push({ value: id, text: (row.target_title || id || "未命名代表作") + (id ? "（" + id + "）" : "") });
-    });
-    targets.sort(function (a, b) { return a.text.localeCompare(b.text, "zh-CN"); });
-    fillSelect(document.getElementById("filter-target"), [{ value: "all", text: "全部代表作" }].concat(targets));
-
-    var labels = Object.keys(LABEL_NAMES);
-    ledger.forEach(function (row) {
-      confirmedLabels(row).forEach(function (label) {
-        if (labels.indexOf(label) === -1) labels.push(label);
-      });
-    });
-    fillSelect(document.getElementById("filter-label"), [{ value: "all", text: "全部引用性质" }]
-      .concat(labels.map(function (label) {
-        return { value: label, text: Object.prototype.hasOwnProperty.call(LABEL_NAMES, label) ? LABEL_NAMES[label] : label + "（未登记标签）" };
-      }))
-      .concat([{ value: "none", text: "无已确认引用性质" }]));
-
-    var statuses = [];
-    ledger.forEach(function (row) {
-      var status = contextStatus(row);
-      var value = status === null ? "missing" : status;
-      if (statuses.indexOf(value) === -1) statuses.push(value);
-    });
-    fillSelect(document.getElementById("filter-context"), [{ value: "all", text: "全部核查状态" }]
-      .concat(statuses.map(function (status) {
-        if (status === "missing") return { value: "missing", text: "未知（记录缺失）" };
-        return {
-          value: status,
-          text: Object.prototype.hasOwnProperty.call(CONTEXT_NAMES, status) ? CONTEXT_NAMES[status] : status + "（未登记取值）"
-        };
-      })));
-  }
-
-  function matchesFilters(row) {
-    var filters = state.filters;
-    if (filters.target !== "all" && String(row.target_work_id || "") !== filters.target) return false;
-    if (filters.context !== "all") {
-      var status = contextStatus(row);
-      if ((status === null ? "missing" : status) !== filters.context) return false;
-    }
-    if (filters.label !== "all") {
-      var labels = confirmedLabels(row);
-      if (filters.label === "none") {
-        if (labels.length) return false;
-      } else if (labels.indexOf(filters.label) === -1) {
-        return false;
+      var mergeKey = mergeKeyOf(row.target_work_id, row.citing_work_id);
+      if (seen[mergeKey]) return;
+      var star = byMergeKey[mergeKey];
+      if (star && starMatches(star, null)) {
+        seen[mergeKey] = true;
+        out.push(star);
       }
-    }
-    if (filters.source === "formal" && isPilot(row)) return false;
-    if (filters.source === "pilot" && !isPilot(row)) return false;
-    return true;
-  }
-
-  function renderSpotlight() {
-    var body = document.getElementById("spotlight-body");
-    var note = document.getElementById("spotlight-note");
-    body.textContent = "";
-    note.textContent = "";
-
-    if (!state.data) {
-      body.appendChild(h("p", { className: "empty", text: "尚未加载数据文件。" }));
-      return;
-    }
-
-    var ledger = state.data.ledger || [];
-    var rows = ledger.filter(matchesFilters);
-    var index = -1;
-    var occurrence = null;
-
-    for (var cursor = 0; cursor < rows.length; cursor += 1) {
-      var candidate = displayableOccurrence(rows[cursor]);
-      if (candidate) {
-        index = cursor;
-        occurrence = candidate;
-        break;
-      }
-    }
-
-    if (index === -1) {
-      body.appendChild(h("div", { className: "empty" }, [
-        h("p", {
-          text: rows.length
-            ? "当前视图的论文对都没有可展示的正文短引。"
-            : "当前筛选没有论文对。"
-        }),
-        h("p", { className: "empty-hint" }, [
-          rows.length
-            ? h("a", { text: "在证据账本中查看缺失说明", attrs: { href: "#evidence" } })
-            : h("a", { text: "调整筛选条件", attrs: { href: "#filters" } })
-        ])
-      ]));
-      return;
-    }
-
-    var row = rows[index];
-    var anchorId = pairAnchorId(index);
-    var total = (row.occurrences || []).length;
-
-    note.textContent = "当前视图共 " + rows.length + " 个论文对，此处展示第 " + (index + 1) + " 个的首处短引。";
-
-    var children = [
-      pairHead(row, { ambiguityWarning: true }),
-      h("ol", { className: "occurrence-list" }, [heroStrip(row, occurrence)])
-    ];
-
-    if (total > 1) {
-      children.push(h("p", { className: "spotlight-more" }, [
-        h("span", { text: "该论文对共有 " + total + " 处正文引用，此处显示首处可展示短引。" }),
-        h("a", {
-          className: "action-link",
-          text: "在证据账本中查看全部",
-          attrs: { href: "#" + anchorId, "data-jump": anchorId }
-        })
-      ]));
-    }
-
-    children.push(h("div", { className: "spotlight-actions" }, [
-      h("a", {
-        className: "action action-primary",
-        text: "跳到证据账本中的该论文对",
-        attrs: { href: "#" + anchorId, "data-jump": anchorId }
-      })
-    ]));
-
-    children.push(h("details", { className: "spotlight-details" }, [
-      h("summary", { className: "action", text: "展开详情" }),
-      heroDetailBody(row, occurrence)
-    ]));
-
-    body.appendChild(h("article", { className: pairClassName(row) + " pair-spotlight" }, children));
-  }
-
-  function pairNode(row, anchorId) {
-    var occurrences = row.occurrences || [];
-    var children = [pairHead(row)].concat(pairNotes(row));
-
-    if (!occurrences.length) {
-      children.push(h("p", { className: "note note-empty", text: "无正文片段：全文不可得或引用未定位，模块四不生成证据片段。" }));
-    } else {
-      children.push(h("ol", { className: "occurrence-list" }, occurrences.map(function (occurrence) {
-        return citationStrip(row, occurrence);
-      })));
-    }
-
-    children.push(pairFields(row));
-    children.push(h("details", { className: "raw-record" }, [
-      h("summary", { text: "查看原始账本记录" }),
-      h("pre", { text: JSON.stringify(row, null, 2) })
-    ]));
-
-    return h("article", {
-      className: pairClassName(row),
-      attrs: { id: anchorId, tabindex: "-1" }
-    }, children);
+    });
+    return out;
   }
 
   function renderEvidence() {
     var body = document.getElementById("evidence-body");
-    var summary = document.getElementById("filter-summary");
+    var count = document.getElementById("evidence-count");
     body.textContent = "";
 
     if (!state.data) {
-      summary.textContent = "";
+      count.textContent = "";
       body.appendChild(h("p", { className: "empty", text: "尚未加载数据文件。" }));
       return;
     }
 
+    var stars = visibleLedgerStars();
     var ledger = state.data.ledger || [];
-    var rows = ledger.filter(matchesFilters);
-    var pilotShown = rows.filter(isPilot).length;
+    count.textContent = stars.length + " / " + ledger.length + " 对";
 
-    summary.textContent = "筛选结果：" + rows.length + " / " + ledger.length + " 个论文对（其中练习样例 " + pilotShown +
-      " 对）。此为当前视图计数，不改变 coverage.json 的统计口径。";
-
-    if (!rows.length) {
-      body.appendChild(h("p", { className: "empty", text: "没有符合当前筛选条件的论文对。" }));
+    if (!stars.length) {
+      body.appendChild(h("p", { className: "empty", text: "没有符合当前筛选条件的账本论文对。" }));
       return;
     }
 
     var list = h("div", { className: "pair-list" });
-    rows.forEach(function (row, index) {
-      list.appendChild(pairNode(row, pairAnchorId(index)));
+    stars.forEach(function (star) {
+      list.appendChild(pairNode(star.ledgerRow, star.anchorId));
     });
     body.appendChild(list);
   }
@@ -792,15 +1646,18 @@
 
   function renderEcosystem() {
     var body = document.getElementById("ecosystem-body");
+    var count = document.getElementById("ecosystem-count");
     body.textContent = "";
 
     if (!state.data) {
+      count.textContent = "";
       body.appendChild(h("p", { className: "empty", text: "尚未加载数据文件。" }));
       return;
     }
 
     var records = state.data.ecosystem || [];
     var impact = (state.data.coverage && state.data.coverage.ecosystem_impact) || {};
+    count.textContent = records.length + " 条";
 
     body.appendChild(h("p", {
       className: "panel-note panel-note-tight",
@@ -834,29 +1691,117 @@
 
   function renderAll() {
     renderSourceSummary();
-    renderSpotlight();
-    renderCoverage();
+    renderTargetSelect();
+    renderFacets();
+    renderTargetBlock();
+    renderSourceBadge();
+    renderCanvas();
+    renderList();
+    renderFilterSummary();
     renderEvidence();
+    renderCoverage();
     renderEcosystem();
+    renderDrawer();
+  }
+
+  /* 交互 */
+
+  function findStarButton(key, scope) {
+    if (!key) return null;
+    var selector = scope === "list"
+      ? '#atlas-list [data-star-key="' + key + '"]'
+      : '#atlas-stars [data-star-key="' + key + '"]';
+    return document.querySelector(selector);
+  }
+
+  function focusNode(node) {
+    if (!node) return;
+    try {
+      node.focus({ preventScroll: true });
+    } catch (error) {
+      node.focus();
+    }
+  }
+
+  function pruneSelection() {
+    var star = starByKey(state.selectedKey);
+    if (star && !starMatches(star, null)) state.selectedKey = null;
+  }
+
+  function selectStar(key, scope) {
+    state.selectedKey = key;
+    state.lastTrigger = { key: key, scope: scope };
+    renderCanvas();
+    syncListSelection();
+    renderDrawer();
+    openDrawer();
+  }
+
+  function toggleFacet(facet, value) {
+    state.filters[facet] = state.filters[facet] === value ? "all" : value;
+    pruneSelection();
+    renderFacets();
+    renderCanvas();
+    renderList();
+    renderFilterSummary();
+    renderEvidence();
+    renderDrawer();
+
+    var container = document.getElementById(facet === "verify"
+      ? "facet-verify-chips"
+      : facet === "honor" ? "facet-honor-chips" : "facet-priority-chips");
+    if (!container) return;
+    var chips = container.querySelectorAll("[data-value]");
+    var active = state.filters[facet] === value ? value : null;
+    for (var index = 0; index < chips.length; index += 1) {
+      if (chips[index].getAttribute("data-value") === active) {
+        focusNode(chips[index]);
+        return;
+      }
+    }
+    if (chips.length) focusNode(chips[0]);
   }
 
   function applyFilters() {
-    state.filters.target = document.getElementById("filter-target").value;
-    state.filters.label = document.getElementById("filter-label").value;
-    state.filters.context = document.getElementById("filter-context").value;
-    var checked = document.querySelector('input[name="source"]:checked');
+    var target = document.getElementById("control-target");
+    if (target && target.value !== state.filters.target) {
+      state.filters.target = target.value;
+      state.filters.verify = "all";
+      state.filters.honor = "all";
+      state.filters.band = "all";
+      state.selectedKey = null;
+    }
+    state.filters.query = (document.getElementById("control-search").value || "").trim().toLowerCase();
+    var checked = document.querySelector('input[name="atlas-source"]:checked');
     state.filters.source = checked ? checked.value : "all";
-    renderSpotlight();
+
+    pruneSelection();
+    renderFacets();
+    renderTargetBlock();
+    renderSourceBadge();
+    renderCanvas();
+    renderList();
+    renderFilterSummary();
     renderEvidence();
+    renderDrawer();
   }
 
   function resetFilters() {
-    document.getElementById("filter-target").value = "all";
-    document.getElementById("filter-label").value = "all";
-    document.getElementById("filter-context").value = "all";
-    var all = document.querySelector('input[name="source"][value="all"]');
+    state.filters.verify = "all";
+    state.filters.honor = "all";
+    state.filters.band = "all";
+    state.filters.source = "all";
+    state.filters.query = "";
+    document.getElementById("control-search").value = "";
+    var all = document.querySelector('input[name="atlas-source"][value="all"]');
     if (all) all.checked = true;
     applyFilters();
+  }
+
+  function openSection(id) {
+    var node = document.getElementById(id);
+    if (node && node.tagName === "DETAILS") node.open = true;
+    return node;
   }
 
   function jumpTo(anchorId) {
@@ -877,55 +1822,139 @@
     }
   }
 
+  /* 数据加载 */
+
   function requestedDataFile() {
     var requested = new URLSearchParams(window.location.search).get("data");
-    if (!requested) return DEFAULT_DATA_FILE;
+    if (!requested) return null;
     if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(requested) || requested.indexOf("//") === 0 || requested.indexOf("..") !== -1) {
-      return DEFAULT_DATA_FILE;
+      return null;
     }
     return requested;
   }
 
+  function showLoadFailure(path) {
+    setWarning("未能加载数据文件 " + path +
+      "。请先运行 python dashboard/build_dashboard_data.py --data-dir <后端输出目录> 生成数据文件。", "error");
+  }
+
+  function adoptData(path) {
+    state.data = window[DATA_GLOBAL] || null;
+    if (!state.data) return false;
+
+    state.stars = buildStars(state.data);
+    state.targets = buildTargets(state.stars);
+    state.filters.target = state.targets.length ? state.targets[0].id : null;
+    state.filters.verify = "all";
+    state.filters.honor = "all";
+    state.filters.band = "all";
+    state.filters.source = "all";
+    state.filters.query = "";
+    state.selectedKey = null;
+    return true;
+  }
+
   function loadData() {
+    var path = requestedDataFile() || DEFAULT_DATA_FILE;
     var script = document.createElement("script");
-    script.src = requestedDataFile();
+    script.src = path;
     script.onload = function () {
-      state.data = window[DATA_GLOBAL] || null;
-      if (!state.data) {
+      if (!adoptData(path)) {
+        state.data = null;
         renderAll();
-        showLoadFailure(script.src);
+        showLoadFailure(path);
         return;
       }
-      buildFilterOptions();
       renderAll();
     };
     script.onerror = function () {
       state.data = null;
       renderAll();
-      showLoadFailure(script.src);
+      showLoadFailure(path);
     };
     document.body.appendChild(script);
   }
 
-  function showLoadFailure(path) {
-    setWarning("未能加载数据文件 " + path +
-      "。请先运行 python dashboard/build_dashboard_data.py --data-dir <后端输出目录> 生成数据文件；" +
-      "开发验证可使用 ?data=data/pilot-dev-data.js 加载 pilot 样例。", "error");
-  }
+  /* 事件 */
 
-  document.getElementById("filter-form").addEventListener("change", applyFilters);
-  document.getElementById("filter-form").addEventListener("submit", function (event) {
-    event.preventDefault();
+  drawer.addEventListener("close", function () {
+    var trigger = state.lastTrigger;
+    state.selectedKey = null;
+    state.lastTrigger = null;
+    renderCanvas();
+    syncListSelection();
+    if (trigger) focusNode(findStarButton(trigger.key, trigger.scope));
   });
-  document.getElementById("filter-reset").addEventListener("click", resetFilters);
+
+  drawer.addEventListener("click", function (event) {
+    if (event.target === drawer) drawer.close();
+  });
+
+  document.getElementById("drawer-close").addEventListener("click", function () {
+    closeDrawer();
+  });
+
   document.addEventListener("click", function (event) {
-    var trigger = event.target && event.target.closest ? event.target.closest("[data-jump]") : null;
-    if (!trigger) return;
-    var anchorId = trigger.getAttribute("data-jump");
-    if (!document.getElementById(anchorId)) return;
-    event.preventDefault();
-    jumpTo(anchorId);
+    var target = event.target;
+    if (!target || !target.closest) return;
+
+    var starTrigger = target.closest("[data-star-key]");
+    if (starTrigger) {
+      if (starTrigger.closest("#atlas-stars")) {
+        selectStar(starTrigger.getAttribute("data-star-key"), "stars");
+        return;
+      }
+      if (starTrigger.closest("#atlas-list")) {
+        selectStar(starTrigger.getAttribute("data-star-key"), "list");
+        return;
+      }
+    }
+
+    var facetTrigger = target.closest("[data-facet]");
+    if (facetTrigger) {
+      toggleFacet(facetTrigger.getAttribute("data-facet"), facetTrigger.getAttribute("data-value"));
+      return;
+    }
+
+    var openTrigger = target.closest("[data-open]");
+    if (openTrigger) {
+      var sectionId = openTrigger.getAttribute("data-open");
+      var jumpId = openTrigger.getAttribute("data-jump");
+      var insideDrawer = !!openTrigger.closest("#paper-drawer");
+      var section = openSection(sectionId);
+      event.preventDefault();
+      if (insideDrawer) {
+        state.lastTrigger = null;
+        closeDrawer();
+      }
+      if (jumpId && document.getElementById(jumpId)) {
+        jumpTo(jumpId);
+      } else if (section) {
+        jumpTo(sectionId);
+      }
+      return;
+    }
+
+    var jumpTrigger = target.closest("[data-jump]");
+    if (jumpTrigger) {
+      var anchorId = jumpTrigger.getAttribute("data-jump");
+      if (!document.getElementById(anchorId)) return;
+      event.preventDefault();
+      jumpTo(anchorId);
+    }
   });
+
+  document.getElementById("control-target").addEventListener("change", applyFilters);
+  document.getElementById("control-search").addEventListener("input", applyFilters);
+  document.getElementById("control-source").addEventListener("change", applyFilters);
+  document.getElementById("control-reset").addEventListener("click", resetFilters);
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" && event.key !== "Esc") return;
+    closeDrawer();
+  });
+
+  window.addEventListener("resize", positionTopLabel);
 
   loadData();
 })();

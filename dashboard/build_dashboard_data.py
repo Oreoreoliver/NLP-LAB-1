@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+from math import isfinite
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 DATA_GLOBAL = "MODULE4_DASHBOARD_DATA"
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "dashboard-data.js"
+WORK_ID = re.compile(r"(?:https?://(?:openalex\.org|api\.openalex\.org/works)/)?(W[0-9]+)/?", re.I)
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -19,7 +23,82 @@ def _read_jsonl(path: Path) -> list[dict]:
     ]
 
 
-def pack(data_dir: Path, output: Path = DEFAULT_OUTPUT) -> dict:
+def _work_key(value: str) -> str | None:
+    match = WORK_ID.fullmatch(value.strip())
+    return match[1].upper() if match else None
+
+
+def _sourced_honors(honors: list[dict]):
+    for honor in honors:
+        if not isinstance(honor, dict) or honor.get("status", "source_verified") != "source_verified":
+            continue
+        name = honor.get("name") or (honor.get("author") or {}).get("name")
+        source_url = honor.get("source_url")
+        if not all(isinstance(value, str) and value.strip() for value in (name, honor.get("honor"), source_url)):
+            continue
+        if any(char.isspace() for char in source_url):
+            continue
+        try:
+            source = urlsplit(source_url)
+        except ValueError:
+            continue
+        if source.scheme in ("http", "https") and source.hostname:
+            yield {**honor, "name": name, "award_year": honor.get("award_year"), "timing": honor.get("timing")}
+
+
+def _graph_candidates(path: Path, source_kind: str) -> list[dict]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    pilot = source_kind == "pilot"
+    if not isinstance(data, dict if pilot else list):
+        raise ValueError(f"{path} must contain {'one retrieval group' if pilot else 'a list of retrieval groups'}")
+
+    rows = {}
+    for group in [data] if pilot else data:
+        target_id = group.get("target_work_id")
+        target_key = _work_key(target_id or "")
+        if target_key is None:
+            continue
+        for field in ("candidates", "outside_budget", "important_scholar_citations"):
+            for candidate in group.get(field, []):
+                citing_id = candidate.get("citing_work_id")
+                citing_key = _work_key(citing_id or "")
+                if citing_key is None:
+                    continue
+                pair = (target_key, citing_key)
+                if pair not in rows:
+                    screening = candidate.get("screening") or {}
+                    score = screening.get("priority_score")
+                    if type(score) is not int and not (type(score) is float and isfinite(score)):
+                        score = None
+                    rows[pair] = {
+                        "target_work_id": target_id,
+                        "target_title": group.get("target_title"),
+                        "citing_work_id": citing_id,
+                        "citing_title": candidate.get("title"),
+                        "priority_score": score,
+                        "publication_year": candidate.get("publication_year"),
+                        "source_kind": source_kind,
+                        "honors": [],
+                        "citing_doi": candidate.get("doi"),
+                        "score_contributions": screening.get("score_contributions") or {},
+                    }
+                honors = rows[pair]["honors"]
+                for honor in _sourced_honors(candidate.get("honors") or []):
+                    if honor not in honors:
+                        honors.append(honor)
+    return list(rows.values())
+
+
+def pack(
+    data_dir: Path,
+    output: Path = DEFAULT_OUTPUT,
+    *,
+    retrieval_input: Path | None = None,
+    pilot_retrieval_input: Path | None = None,
+) -> dict:
+    if retrieval_input is not None and pilot_retrieval_input is not None:
+        raise ValueError("retrieval_input and pilot_retrieval_input are mutually exclusive")
+
     ledger_path = data_dir / "ledger.jsonl"
     coverage_path = data_dir / "coverage.json"
     ecosystem_path = data_dir / "ecosystem_evidence.jsonl"
@@ -33,7 +112,12 @@ def pack(data_dir: Path, output: Path = DEFAULT_OUTPUT) -> dict:
         "coverage": json.loads(coverage_path.read_text(encoding="utf-8")),
         "ledger": _read_jsonl(ledger_path),
         "ecosystem": _read_jsonl(ecosystem_path) if ecosystem_path.exists() else [],
+        "graph_candidates": [],
     }
+    if retrieval_input is not None:
+        payload["graph_candidates"] = _graph_candidates(retrieval_input, "formal")
+    elif pilot_retrieval_input is not None:
+        payload["graph_candidates"] = _graph_candidates(pilot_retrieval_input, "pilot")
     body = json.dumps(payload, ensure_ascii=False, indent=2)
     body = body.replace("</", "<\\/").replace("<!--", "<\\!--")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -45,8 +129,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Pack module 4 ledger and coverage for the dashboard")
     parser.add_argument("--data-dir", required=True, type=Path, help="directory with ledger.jsonl and coverage.json")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    retrieval = parser.add_mutually_exclusive_group()
+    retrieval.add_argument("--retrieval-input", type=Path, help="formal 05_citing_candidates.json")
+    retrieval.add_argument("--pilot-retrieval-input", type=Path, help="pilot openalex_retrieval.json")
     args = parser.parse_args()
-    payload = pack(args.data_dir, args.output)
+    payload = pack(
+        args.data_dir,
+        args.output,
+        retrieval_input=args.retrieval_input,
+        pilot_retrieval_input=args.pilot_retrieval_input,
+    )
     print(
         json.dumps(
             {

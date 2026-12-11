@@ -46,10 +46,11 @@ python -B -m unittest discover -s tests
 
 ## 交互看板
 
-看板是 `dashboard/` 下的静态页面（HTML/CSS/JS，无构建链），只读取后端输出，不重算覆盖率、不修改模块三记录。先把后端输出目录打包成浏览器可直接加载的数据文件：
+看板首页以一篇代表作为中心，每颗星代表一篇引用候选。距中心越近，表示上游给出的正文核查优先级越高。点击星点查看论文、归因状态和对应证据。在同一运行中打包模块四输出与 DSH 候选文件，即可离线浏览。
 
 ```powershell
-python dashboard/build_dashboard_data.py --data-dir report/<run_id>
+python dashboard/build_dashboard_data.py --data-dir report/<run_id> `
+  --retrieval-input runs/dsh/<run_id>/result/05_citing_candidates.json
 ```
 
 默认写入 `dashboard/data/dashboard-data.js`。随后直接用浏览器打开 `dashboard/index.html`（`file://` 即可，无需本地服务）。`--output` 可指定其他文件名，页面用 `?data=<相对路径>` 加载。
@@ -62,6 +63,7 @@ python handoff/module4/build_report.py `
   --output-dir report/pilot-dev
 python dashboard/build_dashboard_data.py `
   --data-dir report/pilot-dev `
+  --pilot-retrieval-input handoff/pilot/openalex_retrieval.json `
   --output dashboard/data/pilot-dev-data.js
 ```
 
@@ -69,23 +71,14 @@ python dashboard/build_dashboard_data.py `
 dashboard/index.html?data=data/pilot-dev-data.js
 ```
 
-pilot 只用于验证字段消费和歧义呈现，页面会显式标注“练习样例”并提示不计入正式统计。正式账本请打包到默认数据文件。
+两个打包参数对应不同来源。`--pilot-retrieval-input` 将整份检索数据标记为练习样例，包括仅在候选池出现的论文。省略检索输入时仍可浏览账本中已有的论文对，核查优先分显示为未知。星图包括预算之外的候选；正式覆盖数和分母以报告输出的 `coverage.json` 为准。
 
-页面内容：
+用开发包验收时可以沿着以下路径操作。
 
-- 覆盖统计原样呈现 `coverage.json` 的计数与分母，未知分母显示为“未知”。
-- 支持按代表作、引用性质、核查状态筛选，并可切换全部、仅正式记录、仅练习样例。
-- 每个论文对展示引用者关系、作者重合、每一处短引、页码/章节、来源链接和 `evidence_id`；无片段的论文对显示“无正文片段”。
-- `grouped_attribution_ambiguous` 的论文对和片段显式标注歧义，不显示为方法采用或正面评价。
-- 生态影响记录原样呈现 `allowed_conclusion`，其余来源字段（如星标、下载量）单独列示。
-
-浏览器验收步骤：
-
-1. 按上面的 pilot 命令打包后打开 `dashboard/index.html?data=data/pilot-dev-data.js`，确认顶部出现“只含练习样例”提示、覆盖统计为 0、成组引用显示为歧义且不显示引用性质。
-2. 打开 `dashboard/index.html`（未打包正式数据时）确认显示“未能加载数据文件”的提示而不是空白页。
-3. 用正式 `run_id` 打包后打开默认页面，依次切换引用性质、核查状态、代表作和数据来源，确认列表与 `ledger.jsonl` 一致，重置按钮恢复全部记录。
-4. 将窗口收窄到手机宽度，确认筛选区与卡片单列显示且无横向滚动。
-5. 核对页面中的 `evidence_id`、短引、页码与 `report.html` 和原始账本记录一致。
+1. 打开星图，确认有 33 篇候选。先看核查状态分布，再筛选成组归因歧义，应该只剩 AgentGraph。
+2. 点击 AgentGraph，核对账本中的证据编号 `E-2F2A7F6DC590`。正文第 2 页同时引用 [19]、[20]，参考文献第 13 页将 [20] 对应到目标代表作。该片段无法单独确认目标论文的方法被采用。
+3. 关闭详情，恢复全部候选。打开其余任意一颗星，论文尚待正文核查。切到仅正式来源时，此开发包应显示零篇。
+4. 查看覆盖统计，对照 `report/pilot-dev/coverage.json` 的正式论文对数和未知分母。正式运行中的外部影响记录可与 `ecosystem_evidence.jsonl` 核对。
 
 打包脚本测试：
 
