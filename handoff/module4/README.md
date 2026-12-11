@@ -2,6 +2,8 @@
 
 `build_report.py` 将模块三证据 JSONL 汇总为证据账本、覆盖统计和中文 HTML 报告。
 
+**从输入到结果。** 调研从 DeepSeek Harness（DSH）开始。按[项目启动说明](../../README.md#2-启动与复现)配置环境后，在 DSH 提示中给出学者姓名、机构或主页、研究重点与数量上限，也可以引用输入 JSON。检索结束时，DSH 返回 `run_id` 和产物路径。模块三从该运行的 `05_citing_candidates.json` 读取 `fulltext_handoff` 并核查原文。拿到模块三交付的证据 JSONL 后，运行下面的命令生成报告，再按本文“交互看板”一节打包并打开页面。当前 DSH Skill 的自动流程到检索交接为止。课程演示如需一次输入后直接获得报告和看板入口，还要在同一运行中串接模块三与模块四。
+
 ```powershell
 python handoff/module4/build_report.py `
   --input handoff/module3/citation_evidence.jsonl `

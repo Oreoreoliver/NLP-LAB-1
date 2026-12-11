@@ -71,6 +71,9 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual(coverage["pilot_records_excluded"], 1)
             self.assertEqual(coverage["fulltext_attempted"]["count"], 0)
             self.assertEqual(ledger_row["source_kind"], "pilot")
+            self.assertEqual(ledger_row["author_overlap"], ["Lu Chen"])
+            self.assertEqual(ledger_row["reference_match"]["citation_marker"], "[20]")
+            self.assertEqual(ledger_row["reference_match"]["page"], 13)
             self.assertIn("不计入正式覆盖统计", report)
             self.assertIn(ledger_row["occurrences"][0]["evidence_id"], report)
             self.assertEqual(coverage["ecosystem_impact"], {

@@ -36,6 +36,7 @@ def _read_input(path: Path) -> list[dict]:
         return [payload]
 
     context = payload.get("citation_context", {})
+    reference = payload.get("reference_match", {})
     occurrence = {
         "evidence_key": f"{payload.get('pilot_id', 'pilot')}:1",
         "marker": context.get("citation_marker"),
@@ -52,7 +53,8 @@ def _read_input(path: Path) -> list[dict]:
         "citing_title": payload.get("citing_title"),
         "citing_doi": payload.get("citing_doi"),
         "fulltext": payload.get("fulltext", {}),
-        "reference_match": {"status": "matched" if payload.get("reference_match", {}).get("status") == "matched" else payload.get("reference_match", {}).get("status")},
+        "author_overlap": payload.get("citation_relationship", {}).get("shared_target_authors", []),
+        "reference_match": reference,
         "citation_context": {"status": "grouped_attribution_ambiguous" if context.get("status") in AMBIGUOUS_CONTEXT_STATUSES else context.get("status")},
         "occurrences": [occurrence],
         "source_kind": "pilot",
