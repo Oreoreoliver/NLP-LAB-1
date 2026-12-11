@@ -6,8 +6,13 @@
 python handoff/module4/build_report.py `
   --input handoff/module3/citation_evidence.jsonl `
   --retrieval-input runs/dsh/<run_id>/result/05_citing_candidates.json `
+  --ecosystem-input handoff/module3/ecosystem_evidence.jsonl `
   --output-dir report/<run_id>
 ```
+
+`--ecosystem-input` 可选，接收模块三的生态影响 JSONL。每行支持 `target_work_id`、`resource_type`、`resource_url`、`external_user_or_project`、`connection_basis`、`evidence_excerpt`、`checked_at`、`allowed_conclusion`，并保留其他来源字段。可额外提供 `source_url` 或 `evidence_url` 作为证据来源链接。生态证据独立输出到 `ecosystem_evidence.jsonl`，自动生成的 `ecosystem_evidence_id` 基于完整记录稳定生成。`coverage.json` 中分别报告生态记录数和关联代表作数。没有生态输入时输出空 JSONL，不显示生态案例。
+
+报告原样呈现证据支持的 `allowed_conclusion`，不会从下载量、星标等传播数据推断实际采用。
 
 按 [对照评测协议](../../evaluation/PROTOCOL.md) 评估冻结后的仲裁 JSONL：
 
@@ -25,7 +30,7 @@ python evaluation/evaluate.py `
 
 `--retrieval-input` 接收 DSH 的 `05_citing_candidates.json`，统计 `candidates`、`important_scholar_citations` 的论文对并去重，再统计 `fulltext_handoff` 队列。省略该参数时，检索池和队列分母显示为未知，不从正文证据反推上游候选数。
 
-输出文件为 `ledger.jsonl`、`coverage.json` 和 `report.html`。覆盖统计按不同的目标代表作—引用论文对计数。全文尝试、可读、参考文献匹配和正文定位分别以实际进入上一阶段的论文对为分母。同一对论文的多个 occurrence 在账本和报告中分别保留，但标签覆盖只计一次。`evidence_id` 由论文对和 `evidence_key` 确定性生成。
+输出文件为 `ledger.jsonl`、`coverage.json`、`report.html` 和 `ecosystem_evidence.jsonl`。覆盖统计按不同的目标代表作—引用论文对计数。全文尝试、可读、参考文献匹配和正文定位分别以实际进入上一阶段的论文对为分母。同一对论文的多个 occurrence 在账本和报告中分别保留，但标签覆盖只计一次。正文 `evidence_id` 由论文对和 `evidence_key` 确定性生成。
 
 运行测试：
 
