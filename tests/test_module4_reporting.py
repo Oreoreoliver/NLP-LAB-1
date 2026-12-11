@@ -22,8 +22,9 @@ def record(citing_id, *, fulltext="parsed", context="reviewed", occurrences=None
 class ModuleFourReportingTests(unittest.TestCase):
     def test_multiple_occurrences_get_stable_ids_and_pair_level_counts(self):
         first = record("W1", occurrences=[
-            {"evidence_key": "first", "excerpt": "Method adopted", "labels": ["method_adoption"]},
-            {"evidence_key": "second", "excerpt": "Background mention", "labels": ["background_mention"]},
+            {"evidence_key": "first", "locator": {"page": 2}, "excerpt": "Method adopted", "labels": ["method_adoption"]},
+            {"evidence_key": "second", "location": "Section 3", "excerpt": "Also discussed as background", "attribution": None,
+             "labels": ["method_adoption", "background_mention"]},
         ])
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -40,6 +41,62 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual(coverage["confirmed_labels"]["background_mention"], {"count": 1, "denominator": 1})
             self.assertEqual(coverage["retrieval_candidates"]["denominator"], None)
 
+    def test_coverage_and_report_share_confirmation_rules(self):
+        occurrence = {
+            "excerpt": "Extension described in the paper",
+            "locator": {"page": 3},
+            "attribution": {"status": "attributed"},
+            "labels": ["extension", "unsupported_label"],
+        }
+        cases = {
+            "verified": ({}, {}),
+            "unparsed": ({"fulltext": {"status": "unreadable"}}, {}),
+            "unmatched": ({"reference_match": {"status": "not_matched"}}, {}),
+            "unreviewed": ({"citation_context": {"status": "citation_not_located"}}, {}),
+            "grouped": ({"citation_context": {"status": "grouped_attribution_ambiguous"}}, {}),
+            "ambiguous": ({}, {"attribution_status": "ambiguous"}),
+            "not-attributable": ({}, {"attribution": {"status": "not_attributable"}}),
+            "blank-excerpt": ({}, {"excerpt": " \t "}),
+            "missing-locator": ({}, {"locator": None}),
+            "blank-locator": ({}, {"locator": {"page": None, "section": " \t "}}),
+            "pilot": ({"source_kind": "pilot"}, {}),
+        }
+        rows = [
+            {
+                **record(name, occurrences=[{**occurrence, **details}]),
+                "reference_match": {"status": "found"},
+                **statuses,
+            }
+            for name, (statuses, details) in cases.items()
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "citation_evidence.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            output = root / "out"
+            coverage = build(source, output)
+            ledger = [json.loads(line) for line in (output / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+            report = (output / "report.html").read_text(encoding="utf-8")
+
+        self.assertEqual(coverage["confirmed_labels"]["extension"], {"count": 1, "denominator": 7})
+        self.assertNotIn("unsupported_label", coverage["confirmed_labels"])
+        self.assertNotIn("unsupported_label", report)
+        self.assertEqual(len(ledger), len(cases))
+        self.assertEqual(coverage["usage_unknown"], {"count": len(cases) - 2, "denominator": len(cases) - 1})
+        for row in ledger:
+            with self.subTest(citing_work_id=row["citing_work_id"]):
+                item, = row["occurrences"]
+                self.assertEqual(item["labels"], occurrence["labels"])
+                evidence_header = f"<strong>{item['evidence_id']}</strong>"
+                self.assertIn(evidence_header, report)
+                entry = report.split(evidence_header, 1)[1].split("</li>", 1)[0]
+                if row["citing_work_id"] in ("verified", "pilot"):
+                    self.assertIn("<span>extension</span>", entry)
+                elif row["citing_work_id"] == "ambiguous":
+                    self.assertIn("<span>成组歧义，未确认目标论文贡献</span>", entry)
+                else:
+                    self.assertIn("<span>用途未确认</span>", entry)
+
     def test_unknown_and_grouped_attribution_keep_distinct_status_counts(self):
         rows = [
             record("W-unlocated", fulltext="parsed", context="citation_not_located"),
@@ -47,7 +104,7 @@ class ModuleFourReportingTests(unittest.TestCase):
                 {"evidence_key": "grouped", "marker": "[12-15]", "excerpt": "grouped citation", "labels": []},
             ]),
             record("W-background", occurrences=[
-                {"evidence_key": "background", "excerpt": "background", "labels": ["background_mention"]},
+                {"evidence_key": "background", "excerpt": "background", "locator": {"page": 3}, "labels": ["background_mention"]},
             ]),
         ]
         with tempfile.TemporaryDirectory() as temp:

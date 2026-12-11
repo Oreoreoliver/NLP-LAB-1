@@ -17,10 +17,16 @@
   var LABEL_NAMES = {
     method_adoption: "方法采用",
     resource_reuse: "资源复用",
-    extension: "扩展",
-    positive_evaluation: "正面评价",
+    extension: "基于原作扩展",
+    positive_evaluation: "明确正面评价",
     background_mention: "背景提及",
     limitation_criticism: "局限讨论"
+  };
+  var TIMING_NAMES = {
+    before_publication: "获奖早于论文发表",
+    same_year: "获奖与论文同年",
+    after_publication: "获奖晚于论文发表",
+    unknown: "获奖时点未知"
   };
   var CONTEXT_NAMES = {
     not_checked: "未核查",
@@ -90,14 +96,14 @@
 
   var STAR_STATUS_NAMES = {
     confirmed: "已确认引用性质",
-    unconfirmed: "已核查 · 性质未确认",
-    ambiguous: "成组归因歧义",
-    pending: "候选待核"
+    unconfirmed: "引用性质待确认",
+    ambiguous: "合引归因不明",
+    pending: "尚无正文核查记录"
   };
   var STAR_STATUS_SHORT = {
     confirmed: "已确认",
-    unconfirmed: "已核查",
-    ambiguous: "归因歧义",
+    unconfirmed: "未确认",
+    ambiguous: "归因不明",
     pending: "待核"
   };
   var SCORE_CONTRIBUTION_NAMES = {
@@ -105,12 +111,31 @@
     fulltext: "全文线索",
     prestige: "作者声望"
   };
-  var PRIORITY_BANDS = [
-    { value: "top10", name: "排名 1–10", test: function (star) { return star.rank !== null && star.rank <= 10; } },
-    { value: "11-20", name: "排名 11–20", test: function (star) { return star.rank !== null && star.rank > 10 && star.rank <= 20; } },
-    { value: "21+", name: "排名 21 及以后", test: function (star) { return star.rank !== null && star.rank > 20; } },
-    { value: "unknown", name: "分值未知", test: function (star) { return star.rank === null; } }
+  var PROGRESS_DEFS = [
+    { value: "no_ledger", name: "尚无正文核查记录" },
+    { value: "fulltext_missing", name: "全文状态未记录" },
+    { value: "fulltext_unavailable", name: "全文不可得" },
+    { value: "fulltext_unreadable", name: "全文无法解析" },
+    { value: "fulltext_not_attempted", name: "未尝试获取全文" },
+    { value: "reference_missing", name: "参考文献状态未记录" },
+    { value: "reference_unmatched", name: "参考文献未匹配" },
+    { value: "reference_unavailable", name: "参考文献不可用" },
+    { value: "body_not_located", name: "正文引用未定位" },
+    { value: "context_missing", name: "核查状态未记录" },
+    { value: "not_checked", name: "未核查" },
+    { value: "grouped_ambiguous", name: "合引归因不明" },
+    { value: "reviewed", name: "已核查" }
   ];
+  var PROGRESS_NAMES = {};
+  PROGRESS_DEFS.forEach(function (def) { PROGRESS_NAMES[def.value] = def.name; });
+  var FACET_CONTAINERS = {
+    nature: "facet-nature-chips",
+    progress: "facet-progress-chips",
+    honor: "facet-honor-chips",
+    screen: "facet-screen-chips",
+    scholar: "facet-scholar-chips",
+    handoff: "facet-handoff-chips"
+  };
 
   var COVERAGE_STAGES = [
     { key: "retrieval_candidates", name: "检索候选", denominator: "候选池论文对总数" },
@@ -141,14 +166,26 @@
     name: true,
     honor: true,
     source_url: true,
-    award_year: true
+    award_year: true,
+    timing: true,
+    status: true
   };
 
   var state = {
     data: null,
     stars: [],
     targets: [],
-    filters: { target: null, verify: "all", honor: "all", band: "all", source: "all", query: "" },
+    filters: {
+      target: null,
+      nature: "all",
+      progress: "all",
+      honor: "all",
+      screen: "all",
+      scholar: "all",
+      handoff: "all",
+      source: "all",
+      query: ""
+    },
     selectedKey: null,
     lastTrigger: null,
     hoverKey: null,
@@ -298,17 +335,41 @@
     return AMBIGUOUS_STATUSES[contextStatus(row)] === true;
   }
 
+  function isRegisteredLabel(label) {
+    return Object.prototype.hasOwnProperty.call(LABEL_NAMES, label);
+  }
+
+  function rowReviewed(row) {
+    return contextStatus(row) === "reviewed";
+  }
+
+  function fulltextParsed(row) {
+    return ((row.fulltext || {}).status) === "parsed";
+  }
+
+  function referenceLocated(row) {
+    var status = (row.reference_match || {}).status;
+    return status === "matched" || status === "found";
+  }
+
   function isAmbiguousOccurrence(row, occurrence) {
-    var status = occurrence.attribution_status;
-    if (status) return AMBIGUOUS_STATUSES[status] === true;
-    return isAmbiguousRow(row);
+    return AMBIGUOUS_STATUSES[occurrence.attribution_status || contextStatus(row)] === true;
+  }
+
+  function occurrenceConfirmedLabels(row, occurrence) {
+    if (Array.isArray(occurrence.confirmed_labels)) return occurrence.confirmed_labels;
+    // Earlier dashboards contain only the raw occurrence labels.
+    var attribution = occurrence.attribution_status || contextStatus(row);
+    if (!rowReviewed(row) || !fulltextParsed(row) || !referenceLocated(row) ||
+        (attribution !== "attributed" && attribution !== "reviewed") ||
+        !occurrence.excerpt || !occurrence.excerpt.trim() || !occurrence.locator) return [];
+    return (occurrence.labels || []).filter(isRegisteredLabel);
   }
 
   function confirmedLabels(row) {
     var labels = [];
     (row.occurrences || []).forEach(function (occurrence) {
-      if (isAmbiguousOccurrence(row, occurrence)) return;
-      (occurrence.labels || []).forEach(function (label) {
+      occurrenceConfirmedLabels(row, occurrence).forEach(function (label) {
         if (labels.indexOf(label) === -1) labels.push(label);
       });
     });
@@ -322,6 +383,25 @@
     return occurrences.every(function (occurrence) {
       return isAmbiguousOccurrence(row, occurrence);
     });
+  }
+
+  function progressKey(row) {
+    if (!row) return "no_ledger";
+    var fulltext = (row.fulltext || {}).status;
+    if (fulltext !== "parsed") return "fulltext_" + (fulltext || "missing");
+    var context = contextStatus(row);
+    var reference = (row.reference_match || {}).status;
+    if (context === "reference_not_matched") return "reference_unmatched";
+    if (!referenceLocated(row)) return "reference_" + (reference || "missing");
+    if (context === "citation_not_located") return "body_not_located";
+    if (isAmbiguousRow(row)) return "grouped_ambiguous";
+    return context || "context_missing";
+  }
+
+  function progressName(flag) {
+    if (PROGRESS_NAMES[flag]) return PROGRESS_NAMES[flag];
+    var raw = flag.indexOf("context:") === 0 ? flag.slice(8) : flag;
+    return raw + "（未登记取值）";
   }
 
   function locatorText(value) {
@@ -358,31 +438,52 @@
     ]);
   }
 
-  function stripRail(occurrence) {
+  function stripRail(row, occurrence) {
+    var raw = occurrence.attribution_status;
+    var hasRaw = raw !== null && raw !== undefined && raw !== "";
+    var effective = rowReviewed(row) ? "reviewed" : null;
+    var badge = statusBadge("attribution", hasRaw ? raw : effective);
+    if (!hasRaw && effective) {
+      badge.title = "此片段沿用论文对的归因记录";
+    }
+
     return h("div", { className: "occurrence-head strip-rail" }, [
       h("code", { className: "evidence-id", text: occurrence.evidence_id || "无编号" }),
       railItem("occurrence-marker", "标记", describe(occurrence.marker)),
       railItem("occurrence-locator", "位置", locatorText(occurrence.locator)),
-      statusBadge("attribution", occurrence.attribution_status || null)
+      badge
     ]);
   }
 
   function citationStrip(row, occurrence) {
     var ambiguous = isAmbiguousOccurrence(row, occurrence);
+    var confirmed = occurrenceConfirmedLabels(row, occurrence);
+    var rawLabels = occurrence.labels || [];
+    var unconfirmed = rawLabels.filter(function (label) {
+      return confirmed.indexOf(label) === -1;
+    });
 
     var body = [h("blockquote", { className: "excerpt", text: occurrence.excerpt || "尚无可引用原文" })];
+
+    if (confirmed.length) {
+      body.push(h("p", { className: "occurrence-labels" }, [h("span", { className: "row-label", text: "已确认引用性质：" })].concat(
+        confirmed.map(labelChip)
+      )));
+    } else {
+      body.push(h("p", { className: "occurrence-labels occurrence-labels-none", text: "引用性质尚未确认" }));
+    }
+
+    if (unconfirmed.length) {
+      body.push(h("p", { className: "occurrence-labels occurrence-labels-none" }, [
+        h("span", { className: "row-label", text: "登记但未计入的标签：" })
+      ].concat(unconfirmed.map(labelChip))));
+    }
 
     if (ambiguous) {
       body.push(h("p", {
         className: "occurrence-ambiguous",
         text: "成组歧义，未确认目标论文贡献；不据此记方法采用或正面评价。"
       }));
-    } else if ((occurrence.labels || []).length) {
-      body.push(h("p", { className: "occurrence-labels" }, [h("span", { className: "row-label", text: "引用性质：" })].concat(
-        occurrence.labels.map(labelChip)
-      )));
-    } else {
-      body.push(h("p", { className: "occurrence-labels occurrence-labels-none", text: "引用性质：用途未确认" }));
     }
 
     if (occurrence.reason) {
@@ -400,7 +501,7 @@
 
     return h("li", {
       className: "occurrence strip" + (ambiguous ? " occurrence-ambiguous" : "")
-    }, [stripRail(occurrence), h("div", { className: "strip-body" }, body)]);
+    }, [stripRail(row, occurrence), h("div", { className: "strip-body" }, body)]);
   }
 
   function pairWorks(row) {
@@ -478,7 +579,7 @@
       notes.push(h("p", { className: "note note-ambiguous", text: "成组引文无法将贡献单独归到目标代表作，不据此确认正面评价或方法采用。" }));
     }
     if ((row.author_overlap || []).length) {
-      notes.push(h("p", { className: "note note-overlap", text: "该引用论文与目标学者存在作者重合。共同署名只说明身份与参与，不能代替正文依据；是否属于独立外部引用需结合正文证据判断。" }));
+      notes.push(h("p", { className: "note note-overlap", text: "该引用论文与目标学者存在作者重合。该论文归入有共同作者的研究，评价内容请核对原句。" }));
     }
     return notes;
   }
@@ -492,7 +593,7 @@
     var children = [pairHead(row)].concat(pairNotes(row));
 
     if (!occurrences.length) {
-      children.push(h("p", { className: "note note-empty", text: "无正文片段：全文不可得或引用未定位，模块四不生成证据片段。" }));
+      children.push(h("p", { className: "note note-empty", text: "本条核查记录尚无可定位的正文片段。" }));
     } else {
       children.push(h("ol", { className: "occurrence-list" }, occurrences.map(function (occurrence) {
         return citationStrip(row, occurrence);
@@ -519,12 +620,18 @@
       return item && typeof item === "object";
     }).map(function (item) {
       var sourceUrl = item.source_url || "";
+      var status = item.status === undefined || item.status === null || item.status === ""
+        ? "source_verified"
+        : item.status;
+      var title = typeof item.honor === "string" ? item.honor.trim() : "";
       return {
         name: item.name || "",
         honor: item.honor || "",
         award_year: item.award_year === undefined ? null : item.award_year,
+        timing: item.timing === undefined ? null : item.timing,
+        status: status,
         source_url: sourceUrl,
-        verified: isSafeUrl(sourceUrl),
+        verified: isSafeUrl(sourceUrl) && status === "source_verified" && title !== "",
         extra: Object.keys(item).filter(function (key) {
           return !HONOR_KNOWN_FIELDS[key];
         }),
@@ -545,7 +652,10 @@
       priority_score: numberOrNull(raw.priority_score),
       score_contributions: raw.score_contributions || null,
       honors: normalizeHonors(raw.honors),
-      source_kind: raw.source_kind || null
+      source_kind: raw.source_kind || null,
+      screening: raw.screening_status ?? null,
+      scholar: raw.important_scholar_citation ?? null,
+      handoff: raw.in_fulltext_handoff ?? null
     };
   }
 
@@ -559,6 +669,9 @@
     if (star.priorityScore === null && candidate.priority_score !== null) star.priorityScore = candidate.priority_score;
     if (!star.scoreContributions && candidate.score_contributions) star.scoreContributions = candidate.score_contributions;
     if (candidate.honors.length) star.honors = candidate.honors;
+    star.screening = candidate.screening;
+    star.scholar = candidate.scholar;
+    star.handoff = candidate.handoff;
     if (candidate.source_kind === "pilot") star.sourceKind = "pilot";
     else if (!star.sourceKind && candidate.source_kind) star.sourceKind = candidate.source_kind;
   }
@@ -566,7 +679,7 @@
   function decorateStar(star) {
     var row = star.ledgerRow;
     star.confirmedLabels = row ? confirmedLabels(row) : [];
-    star.contextStatusKey = row ? (contextStatus(row) || "missing") : null;
+    star.progress = progressKey(row);
     star.ambiguous = row ? isStarAmbiguous(row) : false;
     star.occurrences = row ? (row.occurrences || []) : [];
     star.status = !row
@@ -601,6 +714,9 @@
         scoreContributions: null,
         honors: [],
         sourceKind: isPilot(row) ? "pilot" : "formal",
+        screening: null,
+        scholar: null,
+        handoff: null,
         ledgerRow: row
       };
       byMergeKey[mergeKey] = star;
@@ -625,6 +741,9 @@
           scoreContributions: null,
           honors: [],
           sourceKind: null,
+          screening: null,
+          scholar: null,
+          handoff: null,
           ledgerRow: null
         };
         byMergeKey[mergeKey] = star;
@@ -762,12 +881,12 @@
     return null;
   }
 
-  function verifyMatches(star, value) {
-    if (value.indexOf("label:") === 0) return star.confirmedLabels.indexOf(value.slice(6)) !== -1;
-    if (value === "no_confirmed") return !!star.ledgerRow && star.confirmedLabels.length === 0;
-    if (value === "pending") return !star.ledgerRow;
-    if (value.indexOf("status:") === 0) return star.contextStatusKey === value.slice(7);
-    return false;
+  function natureMatches(star, value) {
+    return star.confirmedLabels.indexOf(value.slice(6)) !== -1;
+  }
+
+  function progressMatches(star, value) {
+    return star.progress === value.slice(9);
   }
 
   function honorTitle(honor) {
@@ -775,34 +894,44 @@
   }
 
   function honorMatches(star, value) {
-    if (value === "none") return star.verifiedHonors.length === 0;
-    if (value.indexOf("honor:") !== 0) return false;
-    var title = value.slice(6);
+    if (value === "honor:any") return star.verifiedHonors.length > 0;
+    if (value === "honor:none") return star.verifiedHonors.length === 0;
+    if (value.indexOf("honor-title:") !== 0) return false;
+    var title = value.slice(12);
     return star.verifiedHonors.some(function (honor) {
       return honorTitle(honor) === title;
     });
   }
 
-  function bandMatches(star, value) {
-    for (var index = 0; index < PRIORITY_BANDS.length; index += 1) {
-      if (PRIORITY_BANDS[index].value === value) return PRIORITY_BANDS[index].test(star);
-    }
-    return false;
+  function screenMatches(star, value) {
+    return String(star.screening ?? "missing") === value.slice(7);
+  }
+
+  function scholarMatches(star, value) {
+    return String(star.scholar ?? "missing") === value.slice(8);
+  }
+
+  function handoffMatches(star, value) {
+    return String(star.handoff ?? "missing") === value.slice(8);
   }
 
   function facetValueMatches(star, facet, value) {
-    if (facet === "verify") return verifyMatches(star, value);
+    if (facet === "nature") return natureMatches(star, value);
+    if (facet === "progress") return progressMatches(star, value);
     if (facet === "honor") return honorMatches(star, value);
-    if (facet === "band") return bandMatches(star, value);
+    if (facet === "screen") return screenMatches(star, value);
+    if (facet === "scholar") return scholarMatches(star, value);
+    if (facet === "handoff") return handoffMatches(star, value);
     return false;
   }
 
   function starMatches(star, skipFacet) {
     var filters = state.filters;
     if (filters.target !== null && star.targetId !== filters.target) return false;
-    if (skipFacet !== "verify" && filters.verify !== "all" && !verifyMatches(star, filters.verify)) return false;
-    if (skipFacet !== "honor" && filters.honor !== "all" && !honorMatches(star, filters.honor)) return false;
-    if (skipFacet !== "band" && filters.band !== "all" && !bandMatches(star, filters.band)) return false;
+    var matches = Object.keys(FACET_CONTAINERS).every(function (facet) {
+      return facet === skipFacet || filters[facet] === "all" || facetValueMatches(star, facet, filters[facet]);
+    });
+    if (!matches) return false;
     if (filters.source === "formal" && star.pilot) return false;
     if (filters.source === "pilot" && !star.pilot) return false;
     if (filters.query && star.searchText.indexOf(filters.query) === -1) return false;
@@ -828,64 +957,65 @@
 
   function isFiltered() {
     var filters = state.filters;
-    return filters.verify !== "all" || filters.honor !== "all" || filters.band !== "all" ||
+    return filters.nature !== "all" || filters.progress !== "all" || filters.honor !== "all" ||
+      filters.screen !== "all" || filters.scholar !== "all" || filters.handoff !== "all" ||
       filters.source !== "all" || !!filters.query;
   }
 
-  function verifyOptions(target) {
+  function natureOptions() {
+    return Object.keys(LABEL_NAMES).map(function (label) {
+      return { value: "label:" + label, name: LABEL_NAMES[label] };
+    });
+  }
+
+  function progressOptions(target) {
     var seen = {};
     target.stars.forEach(function (star) {
-      star.confirmedLabels.forEach(function (label) { seen["label:" + label] = true; });
-      if (star.ledgerRow && !star.confirmedLabels.length) seen.no_confirmed = true;
-      if (!star.ledgerRow) seen.pending = true;
-      if (star.contextStatusKey) seen["status:" + star.contextStatusKey] = true;
+      seen[star.progress] = true;
     });
 
-    var options = [];
-    Object.keys(LABEL_NAMES).forEach(function (label) {
-      if (seen["label:" + label]) options.push({ value: "label:" + label, name: LABEL_NAMES[label] });
+    var options = PROGRESS_DEFS.filter(function (def) {
+      return seen[def.value];
+    }).map(function (def) {
+      return { value: "progress:" + def.value, name: def.name };
     });
-    Object.keys(seen).forEach(function (key) {
-      if (key.indexOf("label:") !== 0) return;
-      var label = key.slice(6);
-      if (Object.prototype.hasOwnProperty.call(LABEL_NAMES, label)) return;
-      options.push({ value: key, name: label + "（未登记标签）" });
-    });
-    if (seen.no_confirmed) options.push({ value: "no_confirmed", name: "无已确认性质" });
-    if (seen.pending) options.push({ value: "pending", name: "候选待核" });
-    Object.keys(seen).filter(function (key) { return key.indexOf("status:") === 0; }).sort().forEach(function (key) {
-      var status = key.slice(7);
-      options.push({
-        value: key,
-        name: status === "missing"
-          ? "核查状态未知"
-          : Object.prototype.hasOwnProperty.call(CONTEXT_NAMES, status) ? CONTEXT_NAMES[status] : status + "（未登记取值）"
-      });
+
+    Object.keys(seen).sort().forEach(function (flag) {
+      if (PROGRESS_NAMES[flag]) return;
+      options.push({ value: "progress:" + flag, name: progressName(flag) });
     });
     return options;
   }
 
   function honorOptions(target) {
     var seen = {};
+    var any = false;
     target.stars.forEach(function (star) {
       star.verifiedHonors.forEach(function (honor) { seen[honorTitle(honor)] = true; });
+      if (star.verifiedHonors.length) any = true;
     });
 
-    var options = Object.keys(seen).sort().map(function (title) {
-      return { value: "honor:" + title, name: title };
+    var options = [];
+    if (any) options.push({ value: "honor:any", name: "有已核验头衔" });
+    Object.keys(seen).sort().forEach(function (title) {
+      options.push({ value: "honor-title:" + title, name: title });
     });
     if (target.stars.some(function (star) { return !star.verifiedHonors.length; })) {
-      options.push({ value: "none", name: "无已核验荣誉" });
+      options.push({ value: "honor:none", name: "尚无已核验头衔" });
     }
     return options;
   }
 
-  function bandOptions(target) {
-    return PRIORITY_BANDS.filter(function (band) {
-      return target.stars.some(band.test);
-    }).map(function (band) {
-      return { value: band.value, name: band.name };
-    });
+  var ROUTES = {
+    screen: { selected: "常规优先", outside_budget: "常规预算外", missing: "筛选状态未记录" },
+    scholar: { true: "已列入重要学者线索", false: "未列入线索清单", missing: "未提供线索清单" },
+    handoff: { true: "已列入全文交接", false: "未列入交接清单", missing: "未提供交接清单" }
+  };
+
+  function routeOptions(target, facet, field) {
+    var present = new Set(target.stars.map(function (star) { return String(star[field] ?? "missing"); }));
+    return Object.keys(ROUTES[facet]).filter(function (key) { return present.has(key); })
+      .map(function (key) { return { value: facet + ":" + key, name: ROUTES[facet][key] }; });
   }
 
   /* 渲染：页头与筛选控件 */
@@ -942,9 +1072,12 @@
 
   function renderFacets() {
     var target = currentTarget();
-    renderFacet("facet-verify-chips", "verify", target ? verifyOptions(target) : []);
-    renderFacet("facet-honor-chips", "honor", target ? honorOptions(target) : []);
-    renderFacet("facet-priority-chips", "band", target ? bandOptions(target) : []);
+    renderFacet(FACET_CONTAINERS.nature, "nature", target ? natureOptions() : []);
+    renderFacet(FACET_CONTAINERS.progress, "progress", target ? progressOptions(target) : []);
+    renderFacet(FACET_CONTAINERS.honor, "honor", target ? honorOptions(target) : []);
+    renderFacet(FACET_CONTAINERS.screen, "screen", target ? routeOptions(target, "screen", "screening") : []);
+    renderFacet(FACET_CONTAINERS.scholar, "scholar", target ? routeOptions(target, "scholar", "scholar") : []);
+    renderFacet(FACET_CONTAINERS.handoff, "handoff", target ? routeOptions(target, "handoff", "handoff") : []);
   }
 
   function renderHeader() {
@@ -964,7 +1097,8 @@
 
     var total = target.stars.length;
     var checked = target.stars.filter(function (star) { return !!star.ledgerRow; }).length;
-    countsNode.textContent = total + " 篇候选引用 · " + checked + " 条核查记录 · " + (total - checked) + " 篇待核";
+    var confirmed = target.stars.filter(function (star) { return star.confirmedLabels.length; }).length;
+    countsNode.textContent = total + " 篇候选引用 · " + checked + " 篇有核查记录 · " + confirmed + " 篇已确认引用性质";
 
     var pilotCount = target.stars.filter(function (star) { return star.pilot; }).length;
     tagNode.hidden = false;
@@ -1036,9 +1170,13 @@
     var parts = [
       "引用论文：" + (star.citingTitle || star.citingId || "未命名"),
       "状态：" + STAR_STATUS_NAMES[star.status],
-      star.scoreKnown ? "优先级排名 " + star.rank + "，分值 " + formatScore(star.priorityScore) : "优先级分值未知",
+      "核查进度：" + progressName(star.progress),
+      star.scoreKnown ? "核查优先级第 " + star.rank + " 位，分值 " + formatScore(star.priorityScore) : "优先级分值未知",
       star.sourceLabel
     ];
+    if (star.confirmedLabels.length) {
+      parts.push("已确认引用性质：" + star.confirmedLabels.map(function (label) { return LABEL_NAMES[label]; }).join("、"));
+    }
     if (star.verifiedHonors.length) parts.push("含已核验荣誉 " + star.verifiedHonors.length + " 项");
     return parts.join("；");
   }
@@ -1240,7 +1378,7 @@
     var parts = [];
     var year = yearText(star);
     if (year) parts.push(year);
-    parts.push(star.rank === null ? "分值未知" : "排名 #" + star.rank);
+    parts.push(star.rank === null ? "分值未知" : "优先级 #" + star.rank);
     parts.push(STAR_STATUS_NAMES[star.status]);
     return parts.join(" · ");
   }
@@ -1294,6 +1432,12 @@
 
   /* 渲染：论文抽屉 */
 
+  function timingText(timing) {
+    if (timing === null || timing === undefined || timing === "") return "获奖时点未记录";
+    if (Object.prototype.hasOwnProperty.call(TIMING_NAMES, timing)) return TIMING_NAMES[timing];
+    return timing + "（未登记取值）";
+  }
+
   function honorNode(honor) {
     var children = [
       h("p", { className: "honor-title", text: honorTitle(honor) }),
@@ -1301,6 +1445,9 @@
         h("span", { text: honor.name || "未注明获奖人" }),
         h("span", { text: " · " }),
         h("span", { text: honor.award_year === null || honor.award_year === undefined ? "年份未知" : String(honor.award_year) + " 年" })
+      ]),
+      h("p", { className: "honor-timing-row" }, [
+        h("span", { className: "honor-timing", text: timingText(honor.timing) })
       ])
     ];
 
@@ -1310,7 +1457,7 @@
         linkNode(honor.source_url, honor.source_url)
       ]));
     } else {
-      children.push(h("p", { className: "honor-source honor-unverified", text: "来源未提供，不作为已核验荣誉显示。" }));
+      children.push(h("p", { className: "honor-source honor-unverified", text: "来源未提供或未通过核验，不作为已核验荣誉显示。" }));
     }
 
     if (honor.extra.length) {
@@ -1328,40 +1475,20 @@
   }
 
   function drawerBadges(star) {
-    var row = star.ledgerRow;
-    var badges = [];
-    var seen = {};
-
-    function add(badge) {
-      var text = badge.textContent;
-      if (seen[text]) return;
-      seen[text] = true;
-      badges.push(badge);
-    }
-
-    add(h("span", {
-      className: "badge " + (star.pilot ? "badge-pilot" : "badge-formal"),
-      text: star.sourceLabel
-    }));
-    add(h("span", {
-      className: "badge badge-" + (star.status === "confirmed" ? "ok" : star.status === "pending" ? "muted" : "warn"),
-      text: STAR_STATUS_NAMES[star.status]
-    }));
-    if (row) {
-      add(statusBadge("context", contextStatus(row)));
-      add(statusBadge("fulltext", (row.fulltext || {}).status || null));
-      add(statusBadge("reference", (row.reference_match || {}).status || null));
-    }
-    return h("div", { className: "badge-row" }, badges);
+    var badges = [
+      h("span", { className: "badge " + (star.pilot ? "badge-pilot" : "badge-formal"), text: star.sourceLabel }),
+      h("span", { className: "badge badge-" + (star.ambiguous ? "warn" : "muted"), text: progressName(star.progress) })
+    ];
+    return h("div", { className: "badge-row" }, badges.concat(star.confirmedLabels.map(labelChip)));
   }
 
   function evidenceSection(star) {
     var children = [h("h3", { className: "drawer-subtitle", text: "正文证据" })];
 
     if (!star.ledgerRow) {
-      children.push(h("p", { className: "note note-empty", text: "候选待核：账本中没有该论文对，模块四未生成证据片段。" }));
+      children.push(h("p", { className: "note note-empty", text: "这篇论文尚无正文核查记录。" }));
     } else if (!star.occurrences.length) {
-      children.push(h("p", { className: "note note-empty", text: "无正文片段：全文不可得或引用未定位，模块四不生成证据片段。" }));
+      children.push(h("p", { className: "note note-empty", text: "本条核查记录尚无可定位的正文片段。" }));
     } else {
       children.push(h("ol", { className: "occurrence-list" }, star.occurrences.map(function (occurrence) {
         return citationStrip(star.ledgerRow, occurrence);
@@ -1382,7 +1509,7 @@
       h("dl", { className: "field-list detail-fields" }, [
         fieldRow("与目标学者重合", h("span", {
           className: hasOverlap && overlap.length ? "overlap overlap-yes" : "overlap",
-          text: !hasOverlap ? "未记录" : overlap.length ? describe(overlap) : "无重合"
+          text: !hasOverlap ? "未记录" : overlap.length ? describe(overlap) : "未记录重合作者"
         })),
         fieldRow("参考文献标记", h("span", { className: "mono", text: describe(reference.marker || reference.citation_marker) })),
         fieldRow("参考文献位置", h("span", { className: "mono", text: locatorText(reference.locator || reference.page) })),
@@ -1391,12 +1518,24 @@
     ]);
   }
 
+  function screeningSection(star) {
+    return h("details", { className: "drawer-details" }, [
+      h("summary", { text: "检索筛选与交接" }),
+      h("dl", { className: "field-list detail-fields" }, [
+        fieldRow("阅读优先级", h("span", { text: ROUTES.screen[star.screening ?? "missing"] })),
+        fieldRow("重要学者线索", h("span", { text: ROUTES.scholar[star.scholar ?? "missing"] })),
+        fieldRow("全文交接", h("span", { text: ROUTES.handoff[star.handoff ?? "missing"] }))
+      ])
+    ]);
+  }
+
   function honorSection(star) {
     return h("section", { className: "drawer-section" }, [
-      h("h3", { className: "drawer-subtitle", text: "荣誉" }),
+      h("h3", { className: "drawer-subtitle", text: "已核验荣誉" }),
       star.honors.length
         ? h("ul", { className: "honor-list" }, star.honors.map(honorNode))
-        : h("p", { className: "note note-empty", text: "无荣誉记录。" })
+        : h("p", { className: "note note-empty", text: "尚未取得该论文作者的头衔核验记录。" }),
+      h("p", { className: "note note-empty", text: "作者头衔说明谁参与了论文。评价内容请核对正文原句。" })
     ]);
   }
 
@@ -1404,10 +1543,10 @@
     var target = currentTarget();
     var rows = [
       fieldRow("检索分值", h("span", { className: "detail-score", text: star.scoreKnown ? formatScore(star.priorityScore) : "未知" })),
-      fieldRow("本代表作内排名", h("span", {
+      fieldRow("核查优先级次序", h("span", {
         text: star.rank === null || !target
-          ? "不参与排名（分值未知）"
-          : "第 " + star.rank + " 名 / 共 " + target.stars.length + " 篇（分值已知 " + target.knownCount + " 篇）"
+          ? "不参与排序（分值未知）"
+          : "第 " + star.rank + " 位 / 共 " + target.stars.length + " 篇（分值已知 " + target.knownCount + " 篇）"
       })),
       fieldRow("发表年份", h("span", { text: describe(star.publicationYear) }))
     ];
@@ -1425,7 +1564,8 @@
 
     return h("details", { className: "drawer-details" }, [
       h("summary", { text: "检索分值与分项" }),
-      h("dl", { className: "field-list detail-fields" }, rows)
+      h("dl", { className: "field-list detail-fields" }, rows),
+      h("p", { className: "note note-empty", text: "分值只决定核查优先级与图中半径，不作为引用性质、荣誉等级或筛选依据。" })
     ]);
   }
 
@@ -1486,6 +1626,7 @@
       evidenceSection(star),
       attributionSection(star.ledgerRow),
       honorSection(star),
+      screeningSection(star),
       scoreDetails(star),
       fulltextDetails(star.ledgerRow),
       ledgerAction(star)
@@ -1531,7 +1672,11 @@
         "aria-pressed": active ? "true" : "false"
       }
     }, [
-      h("span", { className: "index-rank", text: star.rank === null ? "—" : "#" + star.rank }),
+      h("span", {
+        className: "index-rank",
+        text: star.rank === null ? "—" : "#" + star.rank,
+        title: "核查优先级次序（分值只决定优先级与半径）"
+      }),
       h("span", { className: "index-main" }, [
         h("span", { className: "index-title", text: star.citingTitle || star.citingId || "未命名引用论文" }),
         h("span", { className: "index-meta" }, meta)
@@ -1594,9 +1739,10 @@
 
     var visible = visibleStars();
     countNode.textContent = "显示 " + visible.length + " / " + target.stars.length + (isFiltered() ? " · 已筛选" : "");
-    detail.textContent = "显示 " + visible.length + " / " + target.stars.length + " 篇（待核候选 " +
+    detail.textContent = "显示 " + visible.length + " / " + target.stars.length + " 篇（尚无正文核查记录 " +
       visible.filter(function (star) { return star.status === "pending"; }).length +
-      " 篇）。当前视图计数，不改变 coverage.json 的统计口径。";
+      " 篇，已确认引用性质 " + visible.filter(function (star) { return star.confirmedLabels.length; }).length +
+      " 篇）。各维度独立计数，当前视图不改变 coverage.json 的统计口径。";
   }
 
   /* 渲染：次级分区 */
@@ -1713,7 +1859,7 @@
     body.appendChild(labelList);
     body.appendChild(h("p", {
       className: "panel-note panel-note-tight",
-      text: "成组归因歧义的论文对不计入任何已确认引用性质。"
+      text: "覆盖统计只计正式论文对。同一论文对的多处证据在每个性质下计一次。"
     }));
   }
 
@@ -1902,9 +2048,7 @@
     renderEvidence();
     renderDrawer();
 
-    var container = document.getElementById(facet === "verify"
-      ? "facet-verify-chips"
-      : facet === "honor" ? "facet-honor-chips" : "facet-priority-chips");
+    var container = document.getElementById(FACET_CONTAINERS[facet]);
     if (!container) return;
     var chips = container.querySelectorAll("[data-value]");
     var active = state.filters[facet] === value ? value : null;
@@ -1917,13 +2061,15 @@
     if (chips.length) focusNode(chips[0]);
   }
 
+  function clearFacetFilters() {
+    Object.keys(FACET_CONTAINERS).forEach(function (key) { state.filters[key] = "all"; });
+  }
+
   function applyFilters() {
     var target = document.getElementById("control-target");
     if (target && target.value !== state.filters.target) {
       state.filters.target = target.value;
-      state.filters.verify = "all";
-      state.filters.honor = "all";
-      state.filters.band = "all";
+      clearFacetFilters();
       state.selectedKey = null;
     }
     state.filters.query = (document.getElementById("control-search").value || "").trim().toLowerCase();
@@ -1941,9 +2087,7 @@
   }
 
   function resetFilters() {
-    state.filters.verify = "all";
-    state.filters.honor = "all";
-    state.filters.band = "all";
+    clearFacetFilters();
     state.filters.source = "all";
     state.filters.query = "";
     document.getElementById("control-search").value = "";
@@ -2032,9 +2176,7 @@
     state.stars = buildStars(state.data);
     state.targets = buildTargets(state.stars);
     state.filters.target = state.targets.length ? state.targets[0].id : null;
-    state.filters.verify = "all";
-    state.filters.honor = "all";
-    state.filters.band = "all";
+    clearFacetFilters();
     state.filters.source = "all";
     state.filters.query = "";
     state.selectedKey = null;

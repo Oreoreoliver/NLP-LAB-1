@@ -589,6 +589,9 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
   overflow-y: auto;
 }
 
+.retrieval-filters summary { cursor: pointer; font-size: .82rem; font-weight: 600; }
+.retrieval-filters[open] fieldset { margin-top: .65rem; }
+
 .filter-field { display: grid; gap: .25rem; }
 .filter-field .form-label { margin: 0; font-size: .78rem; color: var(--ink-3); }
 
@@ -1107,6 +1110,17 @@ p.occurrence-ambiguous { margin: 0; color: var(--amber); font-size: .86rem; font
 .honor-unverified-item { border-left-color: var(--rule-2); }
 .honor-title { margin: 0; font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
 .honor-meta { margin: .1rem 0 0; font-size: .8rem; color: var(--ink-3); }
+.honor-timing-row { margin: .35rem 0 0; }
+.honor-timing {
+  display: inline-block;
+  padding: .1rem .5rem;
+  border: 1px solid var(--amber-line);
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: .8rem;
+  font-weight: 600;
+}
 .honor-source { margin: .2rem 0 0; font-size: .8rem; overflow-wrap: anywhere; }
 .honor-unverified { color: var(--ink-3); }
 .honor-extra { margin: .2rem 0 0; font-size: .78rem; color: var(--ink-3); overflow-wrap: anywhere; }

@@ -79,10 +79,13 @@ def _evidence_id(row: dict, occurrence: dict, index: int) -> str:
 
 def _locator(value) -> str:
     if isinstance(value, str):
-        return value
+        return value.strip()
     if isinstance(value, dict):
-        return ", ".join(f"{key}: {item}" for key, item in value.items() if item is not None)
-    return str(value) if value is not None else ""
+        return ", ".join(
+            f"{key}: {item}" for key, item in value.items()
+            if type(item) is int or isinstance(item, str) and item.strip()
+        )
+    return str(value) if type(value) is int else ""
 
 
 def _records_to_ledger(rows: list[dict]) -> list[dict]:
@@ -95,14 +98,14 @@ def _records_to_ledger(rows: list[dict]) -> list[dict]:
                 "evidence_id": _evidence_id(row, occurrence, index),
                 "evidence_key": occurrence.get("evidence_key"),
                 "marker": occurrence.get("marker") or occurrence.get("citation_marker"),
-                "locator": _locator(occurrence.get("locator") or occurrence.get("location")),
+                "locator": _locator(occurrence.get("locator")) or _locator(occurrence.get("location")),
                 "excerpt": occurrence.get("excerpt"),
-                "attribution_status": occurrence.get("attribution_status") or occurrence.get("attribution", {}).get("status"),
+                "attribution_status": occurrence.get("attribution_status") or (occurrence.get("attribution") or {}).get("status"),
                 "labels": occurrence.get("labels") or occurrence.get("citation_types") or [],
                 "reason": occurrence.get("reason") or occurrence.get("rationale"),
                 "source_url": occurrence.get("source_url") or row.get("source_url") or row.get("fulltext", {}).get("final_url") or row.get("fulltext", {}).get("url"),
             })
-        ledger.append({
+        record = {
             "target_work_id": row.get("target_work_id"),
             "target_title": row.get("target_title"),
             "citing_work_id": row.get("citing_work_id"),
@@ -115,7 +118,10 @@ def _records_to_ledger(rows: list[dict]) -> list[dict]:
             "citation_context": row.get("citation_context", {}),
             "source_kind": "pilot" if _is_pilot(row) else row.get("source_kind", "formal"),
             "occurrences": evidence,
-        })
+        }
+        for item in evidence:
+            item["confirmed_labels"] = _confirmed_labels(record, item)
+        ledger.append(record)
     return ledger
 
 
@@ -157,6 +163,19 @@ def _ecosystem_records(path: Path | None) -> list[dict]:
     return identified
 
 
+def _confirmed_labels(row: dict, occurrence: dict) -> list[str]:
+    if (
+        row["fulltext"].get("status") == "parsed"
+        and row["reference_match"].get("status") in ("matched", "found")
+        and row["citation_context"].get("status") in REVIEWED_CONTEXT_STATUSES
+        and occurrence["attribution_status"] in (None, "attributed", "reviewed")
+        and (occurrence["excerpt"] or "").strip()
+        and occurrence["locator"]
+    ):
+        return [label for label in occurrence["labels"] if label in LABELS]
+    return []
+
+
 def _coverage(ledger: list[dict], retrieval_counts: tuple[int | None, int | None]) -> dict:
     formal = [row for row in ledger if row["source_kind"] != "pilot"]
     pair_count = len({(row["target_work_id"], row["citing_work_id"]) for row in formal})
@@ -167,19 +186,11 @@ def _coverage(ledger: list[dict], retrieval_counts: tuple[int | None, int | None
     ambiguous = [row for row in located if row["citation_context"].get("status") in AMBIGUOUS_CONTEXT_STATUSES]
     label_pairs = {label: set() for label in LABELS}
     for row in formal:
-        if row["citation_context"].get("status") not in REVIEWED_CONTEXT_STATUSES:
-            continue
-        pair = (row["target_work_id"], row["citing_work_id"])
+        pair = _pair_key(row)
         for occurrence in row["occurrences"]:
-            attribution_status = occurrence.get("attribution_status")
-            if attribution_status in AMBIGUOUS_CONTEXT_STATUSES or (
-                not attribution_status and row["citation_context"].get("status") in AMBIGUOUS_CONTEXT_STATUSES
-            ):
-                continue
-            for label in occurrence["labels"]:
-                if label in label_pairs:
-                    label_pairs[label].add(pair)
-    unknown = [row for row in formal if row["citation_context"].get("status") not in REVIEWED_CONTEXT_STATUSES]
+            for label in occurrence["confirmed_labels"]:
+                label_pairs[label].add(pair)
+    known_usage_pairs = set().union(*label_pairs.values())
     candidate_count, queued_count = retrieval_counts
     return {
         "scope": "formal_records_only",
@@ -193,7 +204,7 @@ def _coverage(ledger: list[dict], retrieval_counts: tuple[int | None, int | None
         "body_context_located": {"count": len({ _pair_key(row) for row in located }), "denominator": len({ _pair_key(row) for row in reference_matched })},
         "grouped_attribution_ambiguous": {"count": len({ _pair_key(row) for row in ambiguous }), "denominator": len({ _pair_key(row) for row in located })},
         "confirmed_labels": {label: {"count": len(pairs), "denominator": len({ _pair_key(row) for row in located })} for label, pairs in label_pairs.items()},
-        "usage_unknown": {"count": len({ _pair_key(row) for row in unknown }), "denominator": pair_count},
+        "usage_unknown": {"count": pair_count - len(known_usage_pairs), "denominator": pair_count},
     }
 
 
@@ -232,17 +243,13 @@ def _render_html(
 ) -> str:
     sections = []
     for row in ledger:
+        context_status = row["citation_context"].get("status")
         entries = []
         for item in row["occurrences"]:
             attribution_status = item.get("attribution_status")
-            occurrence_ambiguous = attribution_status in AMBIGUOUS_CONTEXT_STATUSES or (
-                not attribution_status and row["citation_context"].get("status") in AMBIGUOUS_CONTEXT_STATUSES
-            )
-            labels = (
-                "成组歧义，未确认目标论文贡献"
-                if occurrence_ambiguous
-                else ", ".join(item["labels"]) if item["labels"] else "用途未确认"
-            )
+            labels = ", ".join(item["confirmed_labels"]) or "用途未确认"
+            if (attribution_status or context_status) in AMBIGUOUS_CONTEXT_STATUSES:
+                labels = "成组歧义，未确认目标论文贡献"
             entries.append(
                 "<li>"
                 f"<strong>{html.escape(item['evidence_id'])}</strong> "
@@ -259,7 +266,6 @@ def _render_html(
         overlap = html.escape(json.dumps(row["author_overlap"], ensure_ascii=False))
         fulltext = row["fulltext"]
         reference = row["reference_match"]
-        context_status = row["citation_context"].get("status")
         selection = selected_works.get(row.get("target_work_id"), {})
         selection_reasons = selection.get("selection_reasons") or []
         selection_text = "；".join(str(reason) for reason in selection_reasons) or "未提供"

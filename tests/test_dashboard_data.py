@@ -89,8 +89,12 @@ class DashboardDataTests(unittest.TestCase):
                     {"citing_work_id": "https://openalex.org/W202", "honors": [honor]},
                     {"citing_work_id": "W203", "honors": [honor], "screening": {"priority_score": "0.5"}},
                 ],
+                "fulltext_handoff": [{"citing_work_id": "w201", "important_scholar_citation": False}],
             },
-            {"target_work_id": "W101", "candidates": [{"citing_work_id": "W201"}]},
+            {
+                "target_work_id": "W101", "candidates": [{"citing_work_id": "W201"}],
+                "fulltext_handoff": [{"citing_work_id": "https://api.openalex.org/works/W203"}],
+            },
             {"target_work_id": "W102", "candidates": [{"citing_work_id": "W201"}]},
         ]
         with tempfile.TemporaryDirectory() as temp:
@@ -116,13 +120,44 @@ class DashboardDataTests(unittest.TestCase):
             "honors": [honor, {**other_honor, "name": "Second Author"}],
             "citing_doi": "https://doi.org/10.1000/example",
             "score_contributions": {"relevance": 0.49, "prestige": 0.12},
+            "screening_status": "selected", "important_scholar_citation": True, "in_fulltext_handoff": True,
         })
         self.assertEqual((outside["citing_work_id"], outside["priority_score"], outside["honors"]),
                          ("W202", 0, [honor]))
+        self.assertEqual((outside["screening_status"], outside["important_scholar_citation"],
+                          outside["in_fulltext_handoff"]), ("outside_budget", True, False))
         self.assertEqual((important["citing_work_id"], important["priority_score"], important["honors"]),
                          ("W203", None, [honor]))
+        self.assertEqual((important["screening_status"], important["important_scholar_citation"],
+                          important["in_fulltext_handoff"]), (None, True, True))
         self.assertEqual((distinct_target["target_work_id"], distinct_target["citing_work_id"],
                           distinct_target["priority_score"]), ("W102", "W201", None))
+        self.assertEqual((distinct_target["screening_status"], distinct_target["important_scholar_citation"],
+                          distinct_target["in_fulltext_handoff"]), ("selected", None, None))
+
+    def test_explicit_screening_status_takes_precedence_and_empty_lists_mean_false(self):
+        groups = [
+            {"target_work_id": "W101", "candidates": [{"citing_work_id": "W201"}]},
+            {
+                "target_work_id": "https://openalex.org/W101",
+                "candidates": [{
+                    "citing_work_id": "https://openalex.org/W201",
+                    "screening": {"status": "outside_budget"},
+                    "honors": [{"name": "Author", "honor": "Fellow", "source_url": "https://example.org/honor"}],
+                }],
+                "important_scholar_citations": [],
+                "fulltext_handoff": [],
+            },
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            retrieval = root / "05_citing_candidates.json"
+            retrieval.write_text(json.dumps(groups), encoding="utf-8")
+            candidate, = pack(self._prepare(root), root / "data.js", retrieval_input=retrieval)["graph_candidates"]
+
+        self.assertEqual(candidate["screening_status"], "outside_budget")
+        self.assertIs(candidate["important_scholar_citation"], False)
+        self.assertIs(candidate["in_fulltext_handoff"], False)
 
     def test_pack_reads_repository_pilot_retrieval(self):
         retrieval = ROOT / "handoff" / "pilot" / "openalex_retrieval.json"
@@ -137,6 +172,9 @@ class DashboardDataTests(unittest.TestCase):
         self.assertEqual({row["target_work_id"] for row in graph}, {group["target_work_id"]})
         self.assertEqual(graph[0]["citing_work_id"], group["candidates"][0]["citing_work_id"])
         self.assertEqual(graph[0]["priority_score"], group["candidates"][0]["screening"]["priority_score"])
+        self.assertEqual(graph[0]["screening_status"], "selected")
+        self.assertEqual({row["important_scholar_citation"] for row in graph}, {None})
+        self.assertEqual({row["in_fulltext_handoff"] for row in graph}, {None})
 
     def test_retrieval_options_are_mutually_exclusive_in_pack_and_cli(self):
         with tempfile.TemporaryDirectory() as temp:

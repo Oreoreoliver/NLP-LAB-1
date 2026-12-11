@@ -72,15 +72,15 @@
       <div id="legend-panel" class="legend-panel" hidden>
         <ul class="legend-list">
           <li><span class="mark mark-confirmed" aria-hidden="true"></span>已确认引用性质（有正文证据）</li>
-          <li><span class="mark mark-unconfirmed" aria-hidden="true"></span>已核查 · 性质未确认</li>
-          <li><span class="mark mark-pending" aria-hidden="true"></span>候选待核（无正文证据）</li>
-          <li><span class="mark mark-ambiguous" aria-hidden="true"></span>成组归因歧义</li>
+          <li><span class="mark mark-unconfirmed" aria-hidden="true"></span>引用性质待确认</li>
+          <li><span class="mark mark-pending" aria-hidden="true"></span>尚无正文核查记录</li>
+          <li><span class="mark mark-ambiguous" aria-hidden="true"></span>合引归因不明</li>
           <li><span class="mark mark-core" aria-hidden="true"></span>中心节点：目标代表作</li>
           <li><span class="mark mark-honor" aria-hidden="true"></span>外环：带来源链接的已核验荣誉</li>
           <li><span class="mark mark-pilot" aria-hidden="true"></span>虚线外圈：练习样例</li>
           <li><span class="mark mark-unknown" aria-hidden="true"></span>最外圈虚线：分值未知</li>
         </ul>
-        <p class="legend-note">连线只表示“该论文引用了目标代表作”。节点之间没有连线，本图不表示论文之间的相似性。</p>
+        <p class="legend-note">连线只表示“该论文引用了目标代表作”。节点之间没有连线，本图不表示论文之间的相似性。半径只由检索分值决定，分值不代表引用性质或荣誉等级。</p>
       </div>
 
       <div id="atlas-canvas" class="plot">
@@ -103,8 +103,8 @@
       </div>
 
       <p class="plot-foot">
-        <span class="foot-wide">越靠近中心，优先级越高；点击节点或右侧论文可查看证据。</span>
-        <span class="foot-narrow">越靠近中心，优先级越高；点击节点，或切到“论文”标签点选条目，可查看证据。</span>
+        <span class="foot-wide">越靠近中心，正文核查优先级越高。点选论文可查看证据。</span>
+        <span class="foot-narrow">越靠近中心，正文核查优先级越高。点选节点可查看证据。</span>
       </p>
     </div>
 
@@ -128,12 +128,12 @@
             <input type="search" id="control-search" class="form-control form-control-sm"
                    placeholder="检索引用论文标题" autocomplete="off">
           </div>
-          <button type="button" class="btn btn-sm btn-outline-secondary btn-icon index-filter-btn" id="filter-toggle"
+          <button type="button" class="btn btn-sm btn-outline-secondary index-filter-btn" id="filter-toggle"
                   aria-expanded="false" aria-controls="filter-panel" aria-label="展开筛选工具箱" title="筛选">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M4 5h16l-6.3 7.4v5.6l-3.4 1.9v-7.5z"/>
-            </svg>
+            </svg>筛选
           </button>
         </div>
 
@@ -147,19 +147,37 @@
         </div>
 
         <fieldset class="filter-group">
-          <legend>核查与引用性质</legend>
-          <div class="facet-chips" id="facet-verify-chips" role="group" aria-label="核查与引用性质"></div>
+          <legend>引用性质</legend>
+          <div class="facet-chips" id="facet-nature-chips" role="group" aria-label="引用性质"></div>
         </fieldset>
 
         <fieldset class="filter-group">
-          <legend>已核验荣誉</legend>
+          <legend>正文核查进度</legend>
+          <div class="facet-chips" id="facet-progress-chips" role="group" aria-label="正文核查进度"></div>
+        </fieldset>
+
+        <fieldset class="filter-group">
+          <legend>引用作者头衔</legend>
           <div class="facet-chips" id="facet-honor-chips" role="group" aria-label="已核验荣誉"></div>
         </fieldset>
 
-        <fieldset class="filter-group">
-          <legend>优先级</legend>
-          <div class="facet-chips" id="facet-priority-chips" role="group" aria-label="优先级"></div>
-        </fieldset>
+        <details class="retrieval-filters">
+          <summary>检索筛选与交接</summary>
+          <fieldset class="filter-group">
+            <legend>常规筛选状态</legend>
+            <div class="facet-chips" id="facet-screen-chips" role="group" aria-label="常规筛选状态"></div>
+          </fieldset>
+
+          <fieldset class="filter-group">
+            <legend>重要学者线索</legend>
+            <div class="facet-chips" id="facet-scholar-chips" role="group" aria-label="重要学者线索"></div>
+          </fieldset>
+
+          <fieldset class="filter-group">
+            <legend>全文交接</legend>
+            <div class="facet-chips" id="facet-handoff-chips" role="group" aria-label="全文交接"></div>
+          </fieldset>
+        </details>
 
         <fieldset class="filter-group" id="control-source">
           <legend>数据来源</legend>

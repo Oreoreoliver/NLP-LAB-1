@@ -53,20 +53,34 @@ def _graph_candidates(path: Path, source_kind: str) -> list[dict]:
         raise ValueError(f"{path} must contain {'one retrieval group' if pilot else 'a list of retrieval groups'}")
 
     rows = {}
+    screening_statuses = {}
+    memberships = {
+        field: {} for field in ("candidates", "outside_budget", "important_scholar_citations", "fulltext_handoff")
+    }
     for group in [data] if pilot else data:
         target_id = group.get("target_work_id")
         target_key = _work_key(target_id or "")
         if target_key is None:
             continue
-        for field in ("candidates", "outside_budget", "important_scholar_citations"):
-            for candidate in group.get(field, []):
+        for field, by_target in memberships.items():
+            candidates = group.get(field)
+            if candidates is None:
+                continue
+            citing_keys = by_target.setdefault(target_key, set())
+            for candidate in candidates:
                 citing_id = candidate.get("citing_work_id")
                 citing_key = _work_key(citing_id or "")
                 if citing_key is None:
                     continue
+                citing_keys.add(citing_key)
+                if field == "fulltext_handoff":
+                    continue
                 pair = (target_key, citing_key)
+                screening = candidate.get("screening") or {}
+                status = screening.get("status")
+                if status is not None:
+                    screening_statuses.setdefault(pair, status)
                 if pair not in rows:
-                    screening = candidate.get("screening") or {}
                     score = screening.get("priority_score")
                     if type(score) is not int and not (type(score) is float and isfinite(score)):
                         score = None
@@ -86,6 +100,20 @@ def _graph_candidates(path: Path, source_kind: str) -> list[dict]:
                 for honor in _sourced_honors(candidate.get("honors") or []):
                     if honor not in honors:
                         honors.append(honor)
+    for (target_key, citing_key), row in rows.items():
+        status = screening_statuses.get((target_key, citing_key))
+        if status is None:
+            if citing_key in memberships["candidates"].get(target_key, ()):
+                status = "selected"
+            elif citing_key in memberships["outside_budget"].get(target_key, ()):
+                status = "outside_budget"
+        row["screening_status"] = status if status in ("selected", "outside_budget") else None
+        for field, key in (
+            ("important_scholar_citations", "important_scholar_citation"),
+            ("fulltext_handoff", "in_fulltext_handoff"),
+        ):
+            citing_keys = memberships[field].get(target_key)
+            row[key] = None if citing_keys is None else citing_key in citing_keys
     return list(rows.values())
 
 
