@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模块四 引用证据看板</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="page-head">
+  <p class="eyebrow">模块四 · 证据账本</p>
+  <h1>引用证据交互看板</h1>
+  <p class="lede">本页读取后端生成的 <code>ledger.jsonl</code>、<code>coverage.json</code> 和 <code>ecosystem_evidence.jsonl</code>，不重新解析模块三记录，也不另算覆盖率。</p>
+  <dl id="source-summary" class="source-summary"></dl>
+  <p id="data-warning" class="data-warning" hidden></p>
+</header>
+
+<nav class="page-nav" aria-label="页面分区">
+  <a href="#coverage">覆盖统计</a>
+  <a href="#filters">筛选</a>
+  <a href="#evidence">证据账本</a>
+  <a href="#ecosystem">论文之外的影响</a>
+</nav>
+
+<main>
+  <section id="coverage" class="panel" aria-labelledby="coverage-title">
+    <h2 id="coverage-title">覆盖统计</h2>
+    <p class="panel-note">数值原样取自 <code>coverage.json</code>。计数单位为“目标代表作—引用论文”唯一论文对，同一论文对的多处正文引用只保留片段，不重复增加论文数。分母为上一阶段的实际论文对数；未知分母显示为“未知”，不做反推。</p>
+    <div id="coverage-body"></div>
+  </section>
+
+  <section id="filters" class="panel" aria-labelledby="filters-title">
+    <h2 id="filters-title">筛选</h2>
+    <form id="filter-form" class="filter-grid" autocomplete="off">
+      <div class="field">
+        <label for="filter-target">代表作</label>
+        <select id="filter-target" name="target"></select>
+      </div>
+      <div class="field">
+        <label for="filter-label">引用性质</label>
+        <select id="filter-label" name="label"></select>
+      </div>
+      <div class="field">
+        <label for="filter-context">核查状态</label>
+        <select id="filter-context" name="context"></select>
+      </div>
+      <fieldset class="field field-source">
+        <legend>数据来源</legend>
+        <label><input type="radio" name="source" value="all" checked> 全部</label>
+        <label><input type="radio" name="source" value="formal"> 仅正式记录</label>
+        <label><input type="radio" name="source" value="pilot"> 仅练习样例</label>
+      </fieldset>
+      <div class="field field-actions">
+        <button type="button" id="filter-reset">重置筛选</button>
+      </div>
+    </form>
+    <p id="filter-summary" class="filter-summary" role="status"></p>
+  </section>
+
+  <section id="evidence" class="panel" aria-labelledby="evidence-title">
+    <h2 id="evidence-title">证据账本</h2>
+    <p class="panel-note">每条结论都带 <code>evidence_id</code>、原文位置和来源链接。全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。</p>
+    <div id="evidence-body"></div>
+  </section>
+
+  <section id="ecosystem" class="panel" aria-labelledby="ecosystem-title">
+    <h2 id="ecosystem-title">论文之外的影响</h2>
+    <p class="panel-note">只展示能从代表作追溯到第三方代码、模型、数据集、产品或社区使用的记录。结论原样呈现 <code>allowed_conclusion</code>；下载量、星标等传播指标单独列出，不推断为实际采用。</p>
+    <div id="ecosystem-body"></div>
+  </section>
+</main>
+
+<footer class="page-foot">
+  <p>数据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

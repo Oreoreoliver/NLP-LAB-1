@@ -38,3 +38,52 @@ python evaluation/evaluate.py `
 python -B -m unittest tests.test_module4_reporting
 python -B -m unittest discover -s tests
 ```
+
+## 交互看板
+
+看板是 `dashboard/` 下的静态页面（HTML/CSS/JS，无构建链），只读取后端输出，不重算覆盖率、不修改模块三记录。先把后端输出目录打包成浏览器可直接加载的数据文件：
+
+```powershell
+python dashboard/build_dashboard_data.py --data-dir report/<run_id>
+```
+
+默认写入 `dashboard/data/dashboard-data.js`。随后直接用浏览器打开 `dashboard/index.html`（`file://` 即可，无需本地服务）。`--output` 可指定其他文件名，页面用 `?data=<相对路径>` 加载。
+
+生成的数据文件属于运行产物，不提交到仓库。开发验证时先用 pilot 构建并打包到单独文件，再带参数打开页面：
+
+```powershell
+python handoff/module4/build_report.py `
+  --input handoff/pilot/citation_context_pilot.json `
+  --output-dir report/pilot-dev
+python dashboard/build_dashboard_data.py `
+  --data-dir report/pilot-dev `
+  --output dashboard/data/pilot-dev-data.js
+```
+
+```text
+dashboard/index.html?data=data/pilot-dev-data.js
+```
+
+pilot 只用于验证字段消费和歧义呈现，页面会显式标注“练习样例”并提示不计入正式统计。正式账本请打包到默认数据文件。
+
+页面内容：
+
+- 覆盖统计原样呈现 `coverage.json` 的计数与分母，未知分母显示为“未知”。
+- 支持按代表作、引用性质、核查状态筛选，并可切换全部、仅正式记录、仅练习样例。
+- 每个论文对展示引用者关系、作者重合、每一处短引、页码/章节、来源链接和 `evidence_id`；无片段的论文对显示“无正文片段”。
+- `grouped_attribution_ambiguous` 的论文对和片段显式标注歧义，不显示为方法采用或正面评价。
+- 生态影响记录原样呈现 `allowed_conclusion`，其余来源字段（如星标、下载量）单独列示。
+
+浏览器验收步骤：
+
+1. 按上面的 pilot 命令打包后打开 `dashboard/index.html?data=data/pilot-dev-data.js`，确认顶部出现“只含练习样例”提示、覆盖统计为 0、成组引用显示为歧义且不显示引用性质。
+2. 打开 `dashboard/index.html`（未打包正式数据时）确认显示“未能加载数据文件”的提示而不是空白页。
+3. 用正式 `run_id` 打包后打开默认页面，依次切换引用性质、核查状态、代表作和数据来源，确认列表与 `ledger.jsonl` 一致，重置按钮恢复全部记录。
+4. 将窗口收窄到手机宽度，确认筛选区与卡片单列显示且无横向滚动。
+5. 核对页面中的 `evidence_id`、短引、页码与 `report.html` 和原始账本记录一致。
+
+打包脚本测试：
+
+```powershell
+python -B -m unittest tests.test_dashboard_data
+```
