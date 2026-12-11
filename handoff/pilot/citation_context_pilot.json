@@ -1,0 +1,69 @@
+{
+  "pilot_id": "lu-chen-W2882101086-W2946824041",
+  "checked_on": "2026-12-11",
+  "target_work_id": "https://openalex.org/W2882101086",
+  "target_title": "Structured Dialogue Policy with Graph Neural Networks",
+  "citing_work_id": "https://openalex.org/W2946824041",
+  "citing_title": "AgentGraph: Toward Universal Dialogue Management With Structured Deep Reinforcement Learning",
+  "citing_doi": "https://doi.org/10.1109/taslp.2019.2919872",
+  "retrieval": {
+    "source": "OpenAlex API",
+    "query_basis": "referenced_works target Work ID",
+    "matched_records": 34,
+    "pool_records": 34,
+    "deduplicated_records": 33,
+    "requested_priority_limit": 1,
+    "selected_priority_records": 1,
+    "note": "This CLI pilot selects one priority record. The output does not contain DSH fulltext_handoff."
+  },
+  "fulltext": {
+    "status": "parsed",
+    "url": "https://arxiv.org/pdf/1905.11259v1",
+    "final_url": "https://arxiv.org/pdf/1905.11259v1",
+    "version": "arXiv:1905.11259v1",
+    "parser": "pypdf",
+    "page_count": 14,
+    "bytes_read": 5912277,
+    "local_file": "agentgraph_arxiv_1905.11259v1.pdf",
+    "sha256": "b16466a9747b90d577abb761edbb577a6a98a6a45f76eab3911466c6e2ba6d94"
+  },
+  "reference_match": {
+    "status": "matched",
+    "citation_marker": "[20]",
+    "page": 13,
+    "excerpt": "…9. [19] L. Chen, C. Chang, Z. Chen, B. Tan, M. Gaˇsi´c, and K. Yu, “Policy adap- tation for deep reinforcement learning-based dialogue management,” in Proceedings of ICASSP, 2018. [20] L. Chen, B. Tan, S. Long, and K. Yu, “Structured dialogue policy with graph neural networks,” in Proceedings of COLING, 2018, pp. 1257– 1268. [21] Z. Wang, T.-H. Wen, P.-H. Su, and Y. Stylianou, “Learning domain- in…"
+  },
+  "citation_context": {
+    "status": "grouped_citation_attribution_ambiguous",
+    "citation_marker": "[19], [20]",
+    "page": 2,
+    "excerpt": "…omain appears, the shared parameters of S-agents and the parameters of I-agent in the original domain can be used to initialize the parameters of AgentGraph in the new domain. The initial version of AgentGraph is proposed in our pre- vious work [19], [20]. Here we give a more comprehensive investigation of this framework from four-fold: 1) The Domain Independent Parametrization (DIP) function [21] is used to abstract belief state. The use of DIP avoids the use of private parameters for each agen…",
+    "provisional_interpretation": "The passage associates [19] and [20] with the previous AgentGraph version, then outlines a more comprehensive investigation. It does not isolate target [20] contribution, so this occurrence alone cannot support a target-specific adoption, evaluation, or extension claim.",
+    "labels_confirmed": [],
+    "labels_pending_review": [
+      "method_adoption",
+      "extension",
+      "background_mention"
+    ]
+  },
+  "decision_trace": [
+    {
+      "trigger": "The first title-based body search did not locate the target paper.",
+      "action": "Inspect the bibliography by authors, title, and venue, then match its reference number.",
+      "result": "Matched the target as reference [20] on page 13."
+    },
+    {
+      "trigger": "The target reference is paired with reference [19] in a grouped body citation.",
+      "action": "Save the complete surrounding text and mark target-specific attribution ambiguous.",
+      "result": "Preserved the excerpt and withheld a target-specific positive-impact label."
+    }
+  ],
+  "scope_note": "Live OpenAlex and PDF-parsing pilot using a sample from the repository. This is not a DSH end-to-end run, completed course report, or proof of an autonomous evidence-triggered decision.",
+  "citation_relationship": {
+    "shared_target_authors": [
+      "Lu Chen"
+    ],
+    "interpretation": "The citing work lists Lu Chen as an author, matching the target scholar. Treat this pair as within-author-group research lineage, not independent external recognition.",
+    "independent_external_impact_case": false
+  }
+}

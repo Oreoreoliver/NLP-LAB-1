@@ -2,6 +2,8 @@
 
 本仓库交付课程项目的前两块。第一块确认目标学者并选出有归属证据的代表作。第二块检索后续引用、安排正文核查顺序并核验引用作者的学术荣誉。**第三块从 `05_citing_candidates.json` 的 `fulltext_handoff` 接手**，定位引用论文中的原文，判断正面评价、方法采用或扩展。第四块依据正文证据汇总影响。
 
+模块三、模块四的并行分工、证据字段、评测约定和真实 PDF 先导样例见 [并行开发资料包](handoff/PARALLEL_DEV_GUIDE.md)。
+
 ## 1. 框架与工具
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）加载项目的 [Skill](.dsh/skills/scholar-citation-retrieval/SKILL.md)，通过 [stdio MCP 补丁](integrations/dsh.patch.yml) 调用 [Python 工具](integrations/dsh_mcp.py)。[分阶段运行器](staged_retrieval.py) 沿同一个 `run_id` 保存状态、结果和模型决定。检索复用 [Scholars-Profiles](https://github.com/Oreoreoliver/Scholars-Profiles) 的消歧与书目处理能力，通过 OpenAlex 检索引用，由模型现场搜索官方来源。

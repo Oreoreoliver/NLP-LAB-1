@@ -1,0 +1,166 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from evaluation.evaluate import build, evaluate
+from handoff.module4.build_report import build as build_report
+
+
+def prediction(*, status="reviewed", labels=None, usage_known=True, locator=True,
+               tool_calls=0, input_tokens=None, output_tokens=None):
+    return {
+        "citation_context_status": status,
+        "labels": labels or [],
+        "usage_known": usage_known,
+        "locator_verified": locator,
+        "model_version": "model-x",
+        "prompt_version": "prompt-1",
+        "tool_calls": tool_calls,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+
+
+def case(case_id, *, gold_status="reviewed", gold_labels=None, gold_known=True,
+         gold_locator=True, full=None):
+    return {
+        "case_id": case_id,
+        "target_work_id": "W-target",
+        "citing_work_id": f"W-{case_id}",
+        "gold": {
+            "citation_context_status": gold_status,
+            "labels": gold_labels or [],
+            "usage_known": gold_known,
+            "locator_verified": gold_locator,
+        },
+        "predictions": {
+            "full": full or prediction(labels=gold_labels, usage_known=gold_known, status=gold_status),
+            "single_pass": prediction(labels=gold_labels, usage_known=gold_known, status=gold_status),
+            "no_evidence_followup": prediction(labels=gold_labels, usage_known=gold_known, status=gold_status),
+        },
+    }
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_empty_sample_keeps_metrics_undefined_and_costs_unavailable(self):
+        result = evaluate([])
+        for metrics in result["conditions"].values():
+            self.assertEqual(metrics["status_accuracy"], {"correct": 0, "total": 0})
+            self.assertIsNone(metrics["label_micro"]["precision"])
+            self.assertIsNone(metrics["label_micro"]["recall"])
+            self.assertIsNone(metrics["label_micro"]["f1"])
+            self.assertIsNone(metrics["unknown_retention"]["false_certain_rate"])
+            self.assertEqual(metrics["locator_accuracy"], {"correct": 0, "total": 0})
+            self.assertIsNone(metrics["costs"]["input_tokens"]["total"])
+            self.assertEqual(metrics["costs"]["input_tokens"]["available_cases"], 0)
+
+    def test_grouped_unknown_false_certainty_is_not_scored_as_label_prediction(self):
+        grouped = case(
+            "grouped",
+            gold_status="grouped_attribution_ambiguous",
+            gold_known=False,
+            gold_locator=True,
+            full=prediction(
+                status="reviewed",
+                labels=["method_adoption", "positive_evaluation"],
+                usage_known=True,
+                locator=False,
+                tool_calls=2,
+                input_tokens=None,
+                output_tokens=7,
+            ),
+        )
+        result = evaluate([grouped])["conditions"]["full"]
+
+        self.assertEqual(result["label_micro"]["eligible_cases"], 0)
+        self.assertEqual((result["label_micro"]["tp"], result["label_micro"]["fp"], result["label_micro"]["fn"]), (0, 0, 0))
+        self.assertIsNone(result["label_micro"]["precision"])
+        self.assertEqual(result["unknown_retention"], {
+            "retained": 0,
+            "total": 1,
+            "false_certain": 1,
+            "false_certain_rate": 1.0,
+        })
+        self.assertEqual(result["costs"]["tool_calls"], {"total": 2, "available_cases": 1})
+        self.assertIsNone(result["costs"]["input_tokens"]["total"])
+        self.assertEqual(result["costs"]["output_tokens"], {"total": 7, "available_cases": 1})
+        self.assertEqual(result["errors"][0]["case_id"], "grouped")
+
+    def test_micro_metrics_use_only_known_usage_cases(self):
+        known = case("known", gold_labels=["method_adoption"])
+        known["predictions"]["full"]["labels"] = []
+        unknown = case("unknown", gold_known=False, gold_status="unavailable")
+        unknown["predictions"]["full"]["labels"] = ["positive_evaluation"]
+        metrics = evaluate([known, unknown])["conditions"]["full"]["label_micro"]
+
+        self.assertEqual(metrics["eligible_cases"], 1)
+        self.assertEqual((metrics["tp"], metrics["fp"], metrics["fn"]), (0, 0, 1))
+        self.assertIsNone(metrics["precision"])
+        self.assertEqual(metrics["recall"], 0.0)
+        self.assertEqual(metrics["f1"], 0.0)
+
+    def test_grouped_attribution_is_explicit_in_report_and_not_counted_as_impact(self):
+        row = {
+            "target_work_id": "W-target",
+            "target_title": "Target",
+            "citing_work_id": "W-citing",
+            "citing_title": "Citing",
+            "citing_authors": ["Author A"],
+            "author_overlap": ["Author A"],
+            "fulltext": {"status": "parsed", "version": "v1", "final_url": "https://example.org/paper"},
+            "reference_match": {"status": "matched", "marker": "[20]", "page": 13},
+            "citation_context": {"status": "grouped_attribution_ambiguous"},
+            "occurrences": [{
+                "evidence_key": "group-1",
+                "marker": "[19], [20]",
+                "locator": {"page": 2},
+                "excerpt": "Grouped reference",
+                "attribution_status": "ambiguous",
+                "labels": ["method_adoption", "positive_evaluation"],
+                "reason": "Cannot isolate target contribution",
+            }],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "citation_evidence.jsonl"
+            source.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            coverage = build_report(source, root / "out")
+            report = (root / "out" / "report.html").read_text(encoding="utf-8")
+
+        self.assertEqual(coverage["confirmed_labels"]["method_adoption"]["count"], 0)
+        self.assertEqual(coverage["confirmed_labels"]["positive_evaluation"]["count"], 0)
+        self.assertIn("Author A", report)
+        self.assertIn("成组引文无法将贡献单独归到目标代表作", report)
+        self.assertIn("版本：v1", report)
+        self.assertIn('href="https://example.org/paper"', report)
+        self.assertIn("参考文献匹配：matched", report)
+        self.assertIn("[20]", report)
+        self.assertIn("13", report)
+        self.assertIn("成组歧义，未确认目标论文贡献", report)
+        self.assertNotIn("<span>method_adoption, positive_evaluation</span>", report)
+
+    def test_build_writes_json_markdown_and_html_and_excludes_pilot(self):
+        formal = case("valid", gold_labels=["background_mention"])
+        pilot = {**case("pilot"), "source_kind": "pilot"}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "adjudicated.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in (formal, pilot)), encoding="utf-8")
+            result = build(source, root / "out")
+            report = json.loads((root / "out" / "evaluation.json").read_text(encoding="utf-8"))
+
+            self.assertEqual(result["case_count"], 1)
+            self.assertEqual(result["pilot_cases_excluded"], 1)
+            self.assertTrue((root / "out" / "evaluation.md").exists())
+            self.assertTrue((root / "out" / "evaluation.html").exists())
+            self.assertEqual(report["conditions"]["full"]["label_micro"]["f1"], 1.0)
+            self.assertEqual(report["conditions"]["full"]["versions_used"], [{
+                "model_version": "model-x",
+                "prompt_version": "prompt-1",
+                "case_count": 1,
+            }])
+
+
+if __name__ == "__main__":
+    unittest.main()

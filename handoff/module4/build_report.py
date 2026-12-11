@@ -1,0 +1,273 @@
+"""Build a traceable evidence ledger, coverage summary, and HTML report."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import html
+import json
+from pathlib import Path
+from urllib.parse import urlparse
+
+
+REVIEWED_CONTEXT_STATUSES = {"reviewed"}
+AMBIGUOUS_CONTEXT_STATUSES = {
+    "ambiguous",
+    "grouped_attribution_ambiguous",
+    "grouped_citation_attribution_ambiguous",
+}
+LOCATED_CONTEXT_STATUSES = REVIEWED_CONTEXT_STATUSES | AMBIGUOUS_CONTEXT_STATUSES
+LABELS = (
+    "method_adoption",
+    "resource_reuse",
+    "extension",
+    "positive_evaluation",
+    "background_mention",
+    "limitation_criticism",
+)
+
+
+def _read_input(path: Path) -> list[dict]:
+    if path.suffix.lower() == ".jsonl":
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if "occurrences" in payload:
+        return [payload]
+
+    context = payload.get("citation_context", {})
+    occurrence = {
+        "evidence_key": f"{payload.get('pilot_id', 'pilot')}:1",
+        "marker": context.get("citation_marker"),
+        "locator": {"page": context.get("page")},
+        "excerpt": context.get("excerpt"),
+        "attribution_status": "ambiguous" if context.get("status") in AMBIGUOUS_CONTEXT_STATUSES else context.get("status"),
+        "labels": context.get("labels_confirmed", []),
+        "reason": context.get("provisional_interpretation"),
+    }
+    row = {
+        "target_work_id": payload.get("target_work_id"),
+        "target_title": payload.get("target_title"),
+        "citing_work_id": payload.get("citing_work_id"),
+        "citing_title": payload.get("citing_title"),
+        "citing_doi": payload.get("citing_doi"),
+        "fulltext": payload.get("fulltext", {}),
+        "reference_match": {"status": "matched" if payload.get("reference_match", {}).get("status") == "matched" else payload.get("reference_match", {}).get("status")},
+        "citation_context": {"status": "grouped_attribution_ambiguous" if context.get("status") in AMBIGUOUS_CONTEXT_STATUSES else context.get("status")},
+        "occurrences": [occurrence],
+        "source_kind": "pilot",
+        "source_url": payload.get("fulltext", {}).get("final_url") or payload.get("fulltext", {}).get("url"),
+    }
+    return [row]
+
+
+def _pair_key(row: dict) -> tuple[str, str]:
+    return str(row.get("target_work_id", "")), str(row.get("citing_work_id", ""))
+
+
+def _is_pilot(row: dict) -> bool:
+    return row.get("source_kind") == "pilot" or row.get("is_pilot") is True
+
+
+def _evidence_id(row: dict, occurrence: dict, index: int) -> str:
+    key = occurrence.get("evidence_key") or str(index)
+    raw = "\0".join((*_pair_key(row), str(key)))
+    return "E-" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12].upper()
+
+
+def _locator(value) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return ", ".join(f"{key}: {item}" for key, item in value.items() if item is not None)
+    return str(value) if value is not None else ""
+
+
+def _records_to_ledger(rows: list[dict]) -> list[dict]:
+    ledger = []
+    for row in sorted(rows, key=_pair_key):
+        occurrences = row.get("occurrences", [])
+        evidence = []
+        for index, occurrence in enumerate(occurrences, 1):
+            evidence.append({
+                "evidence_id": _evidence_id(row, occurrence, index),
+                "evidence_key": occurrence.get("evidence_key"),
+                "marker": occurrence.get("marker") or occurrence.get("citation_marker"),
+                "locator": _locator(occurrence.get("locator") or occurrence.get("location")),
+                "excerpt": occurrence.get("excerpt"),
+                "attribution_status": occurrence.get("attribution_status") or occurrence.get("attribution", {}).get("status"),
+                "labels": occurrence.get("labels") or occurrence.get("citation_types") or [],
+                "reason": occurrence.get("reason") or occurrence.get("rationale"),
+                "source_url": occurrence.get("source_url") or row.get("source_url") or row.get("fulltext", {}).get("final_url") or row.get("fulltext", {}).get("url"),
+            })
+        ledger.append({
+            "target_work_id": row.get("target_work_id"),
+            "target_title": row.get("target_title"),
+            "citing_work_id": row.get("citing_work_id"),
+            "citing_title": row.get("citing_title"),
+            "citing_doi": row.get("citing_doi"),
+            "citing_authors": row.get("citing_authors", []),
+            "author_overlap": row.get("author_overlap", []),
+            "fulltext": row.get("fulltext", {}),
+            "reference_match": row.get("reference_match", {}),
+            "citation_context": row.get("citation_context", {}),
+            "source_kind": "pilot" if _is_pilot(row) else row.get("source_kind", "formal"),
+            "occurrences": evidence,
+        })
+    return ledger
+
+
+def _retrieval_counts(path: Path | None) -> tuple[int | None, int | None]:
+    if path is None:
+        return None, None
+    groups = json.loads(path.read_text(encoding="utf-8"))
+    candidates = set()
+    queued = set()
+    for group in groups:
+        target_id = group.get("target_work_id")
+        for field in ("candidates", "important_scholar_citations"):
+            for paper in group.get(field, []):
+                citing_id = paper.get("citing_work_id")
+                if target_id and citing_id:
+                    candidates.add((target_id, citing_id))
+        for handoff in group.get("fulltext_handoff", []):
+            citing_id = handoff.get("citing_work_id")
+            if target_id and citing_id:
+                queued.add((target_id, citing_id))
+    return len(candidates), len(queued)
+
+
+def _coverage(ledger: list[dict], retrieval_counts: tuple[int | None, int | None]) -> dict:
+    formal = [row for row in ledger if row["source_kind"] != "pilot"]
+    pair_count = len({(row["target_work_id"], row["citing_work_id"]) for row in formal})
+    fulltext_attempted = [row for row in formal if row["fulltext"].get("status") not in (None, "not_attempted")]
+    readable = [row for row in formal if row["fulltext"].get("status") == "parsed"]
+    reference_matched = [row for row in readable if row["reference_match"].get("status") in ("matched", "found")]
+    located = [row for row in reference_matched if row["citation_context"].get("status") in LOCATED_CONTEXT_STATUSES]
+    ambiguous = [row for row in located if row["citation_context"].get("status") in AMBIGUOUS_CONTEXT_STATUSES]
+    label_pairs = {label: set() for label in LABELS}
+    for row in formal:
+        if row["citation_context"].get("status") not in REVIEWED_CONTEXT_STATUSES:
+            continue
+        pair = (row["target_work_id"], row["citing_work_id"])
+        for occurrence in row["occurrences"]:
+            attribution_status = occurrence.get("attribution_status")
+            if attribution_status in AMBIGUOUS_CONTEXT_STATUSES or (
+                not attribution_status and row["citation_context"].get("status") in AMBIGUOUS_CONTEXT_STATUSES
+            ):
+                continue
+            for label in occurrence["labels"]:
+                if label in label_pairs:
+                    label_pairs[label].add(pair)
+    unknown = [row for row in formal if row["citation_context"].get("status") not in REVIEWED_CONTEXT_STATUSES]
+    candidate_count, queued_count = retrieval_counts
+    return {
+        "scope": "formal_records_only",
+        "pilot_records_excluded": sum(row["source_kind"] == "pilot" for row in ledger),
+        "counting_unit": "distinct (target_work_id, citing_work_id) pairs",
+        "retrieval_candidates": {"count": candidate_count, "denominator": candidate_count, "source": "05_citing_candidates.json" if candidate_count is not None else None},
+        "entered_review_queue": {"count": pair_count, "denominator": queued_count, "source": "05_citing_candidates.json" if queued_count is not None else "citation_evidence.jsonl observed records"},
+        "fulltext_attempted": {"count": len({ _pair_key(row) for row in fulltext_attempted }), "denominator": pair_count},
+        "fulltext_readable": {"count": len({ _pair_key(row) for row in readable }), "denominator": len({ _pair_key(row) for row in fulltext_attempted })},
+        "reference_matched": {"count": len({ _pair_key(row) for row in reference_matched }), "denominator": len({ _pair_key(row) for row in readable })},
+        "body_context_located": {"count": len({ _pair_key(row) for row in located }), "denominator": len({ _pair_key(row) for row in reference_matched })},
+        "grouped_attribution_ambiguous": {"count": len({ _pair_key(row) for row in ambiguous }), "denominator": len({ _pair_key(row) for row in located })},
+        "confirmed_labels": {label: {"count": len(pairs), "denominator": len({ _pair_key(row) for row in located })} for label, pairs in label_pairs.items()},
+        "usage_unknown": {"count": len({ _pair_key(row) for row in unknown }), "denominator": pair_count},
+    }
+
+
+def _safe_link(url: str | None, label: str = "来源") -> str:
+    if not url:
+        return ""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        return ""
+    escaped = html.escape(url, quote=True)
+    return f'<a href="{escaped}" rel="noreferrer">{html.escape(label)}</a>'
+
+
+def _render_html(ledger: list[dict], coverage: dict) -> str:
+    sections = []
+    for row in ledger:
+        entries = []
+        for item in row["occurrences"]:
+            attribution_status = item.get("attribution_status")
+            occurrence_ambiguous = attribution_status in AMBIGUOUS_CONTEXT_STATUSES or (
+                not attribution_status and row["citation_context"].get("status") in AMBIGUOUS_CONTEXT_STATUSES
+            )
+            labels = (
+                "成组歧义，未确认目标论文贡献"
+                if occurrence_ambiguous
+                else ", ".join(item["labels"]) if item["labels"] else "用途未确认"
+            )
+            entries.append(
+                "<li>"
+                f"<strong>{html.escape(item['evidence_id'])}</strong> "
+                f"{html.escape(str(item.get('marker') or ''))} "
+                f"{html.escape(item.get('locator', ''))} "
+                f"<span>归因状态：{html.escape(str(attribution_status or '未知'))}</span> "
+                f"<span>{html.escape(labels)}</span> "
+                f"<blockquote>{html.escape(item.get('excerpt') or '尚无可引用原文')}</blockquote>"
+                f"{html.escape(item.get('reason') or '')} {_safe_link(item.get('source_url'))}"
+                "</li>"
+            )
+        pilot_note = '<p class="note">试跑练习记录，不计入正式覆盖统计。</p>' if row["source_kind"] == "pilot" else ""
+        authors = html.escape(json.dumps(row["citing_authors"], ensure_ascii=False))
+        overlap = html.escape(json.dumps(row["author_overlap"], ensure_ascii=False))
+        fulltext = row["fulltext"]
+        reference = row["reference_match"]
+        context_status = row["citation_context"].get("status")
+        ambiguity_note = ""
+        if context_status in AMBIGUOUS_CONTEXT_STATUSES:
+            ambiguity_note = (
+                '<p class="note">成组引文无法将贡献单独归到目标代表作，'
+                "不据此确认正面评价或方法采用。</p>"
+            )
+        sections.append(
+            f"<section><h2>{html.escape(row.get('target_title') or row.get('target_work_id') or '代表作')}</h2>"
+            f"<h3>{html.escape(row.get('citing_title') or row.get('citing_work_id') or '引用论文')}</h3>"
+            f"<p>引用作者：{authors} · 与目标学者重合：{overlap}</p>"
+            f"<p>核查状态：{html.escape(str(context_status or '未知'))} · "
+            f"全文：{html.escape(str(fulltext.get('status') or '未知'))} · "
+            f"版本：{html.escape(str(fulltext.get('version') or '未知'))} "
+            f"{_safe_link(fulltext.get('final_url') or fulltext.get('url'), '全文')}</p>"
+            f"<p>参考文献匹配：{html.escape(str(reference.get('status') or '未知'))} · "
+            f"标记：{html.escape(str(reference.get('marker') or reference.get('citation_marker') or '未知'))} · "
+            f"位置：{html.escape(_locator(reference.get('locator') or reference.get('page')) or '未知')}</p>"
+            f"{pilot_note}{ambiguity_note}<ul>{''.join(entries)}</ul></section>"
+        )
+    coverage_text = html.escape(json.dumps(coverage, ensure_ascii=False, indent=2))
+    return """<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>引用证据报告</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#202124}section{border-top:1px solid #ccc;padding:1rem 0}blockquote{margin:.5rem 0;padding:.5rem 1rem;border-left:3px solid #55746b;background:#f5f7f5}pre{white-space:pre-wrap;background:#f4f4f4;padding:1rem}.note{color:#805a00}</style>
+<h1>引用证据报告</h1><h2>覆盖统计</h2><pre>""" + coverage_text + """</pre>
+<h2>逐篇证据</h2>""" + "".join(sections) + "</html>"
+
+
+def build(input_path: Path, output_dir: Path, retrieval_input: Path | None = None) -> dict:
+    rows = _read_input(input_path)
+    ledger = _records_to_ledger(rows)
+    coverage = _coverage(ledger, _retrieval_counts(retrieval_input))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "ledger.jsonl").write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in ledger), encoding="utf-8"
+    )
+    (output_dir / "coverage.json").write_text(json.dumps(coverage, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "report.html").write_text(_render_html(ledger, coverage), encoding="utf-8")
+    return coverage
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build module 4 evidence outputs")
+    parser.add_argument("--input", required=True, type=Path, help="citation_evidence.jsonl or pilot JSON")
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--retrieval-input", type=Path, help="05_citing_candidates.json for retrieval/queue denominators")
+    args = parser.parse_args()
+    coverage = build(args.input, args.output_dir, args.retrieval_input)
+    print(json.dumps(coverage, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
