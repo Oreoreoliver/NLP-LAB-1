@@ -19,7 +19,6 @@ if not __package__:
 
 from dashboard.build_dashboard_data import _read_jsonl
 from evaluation.evaluate import CONDITIONS, build as evaluate
-from evaluation.prepare import annotated_cases
 from handoff.module4.build_report import _pair_key, _read_input, build
 
 
@@ -77,19 +76,18 @@ def _include_evaluation(source: Path, folder: Path, ledger: Path, run_id: str) -
             _copy(source / relative, folder / relative)
     reviews = {_pair_key(row): row for row in _read_jsonl(ledger)}
     adjudicated = {row["case_id"]: row for row in _read_jsonl(folder / "adjudicated.jsonl")}
-    for case in annotated_cases(folder):
+    for case in _read_jsonl(folder / "cases.jsonl"):
         final = adjudicated.get(case["case_id"], {})
         if not final.get("adjudication"):
             raise ValueError(f"{case['case_id']} 缺少仲裁记录")
         if case.get("run_id", run_id) != run_id or final.get("run_id") != case.get("run_id"):
             raise ValueError(f"{case['case_id']} 的评测运行与报告不一致")
-        for field in ("target_work_id", "citing_work_id", "fulltext", "annotations", "disagreements"):
-            if case[field] != final.get(field):
-                raise ValueError(f"{case['case_id']} 的仲裁记录与原始标注或冻结材料不一致：{field}")
         row = reviews.get(_pair_key(case))
         material = case["fulltext"]
         if not row or any(row["fulltext"].get(k) != material.get(k) for k in ("version", "url", "final_url")):
             raise ValueError(f"{case['case_id']} 的论文对或所读版本与报告不一致")
+        if "fulltext_status" in case and row["fulltext"].get("status") != case["fulltext_status"]:
+            raise ValueError(f"{case['case_id']} 的全文获取状态与报告不一致")
         audit = row.get("pdf_audit", {})
         if bool(material.get("local_file")) != bool(audit.get("bundled")):
             raise ValueError(f"{case['case_id']} 的本地原文与冻结材料不一致")

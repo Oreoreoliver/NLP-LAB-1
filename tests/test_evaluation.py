@@ -143,6 +143,9 @@ class EvaluationTests(unittest.TestCase):
             manifest = (directory / "cases.jsonl").read_text(encoding="utf-8")
             self.assertNotIn("hidden", manifest)
             self.assertNotIn("positive", manifest)
+            blind = [json.loads(line) for line in manifest.splitlines()]
+            self.assertEqual([row.pop("fulltext_status") for row in blind], ["parsed", "unavailable"])
+
             def form_data(name):
                 page = (directory / name).read_text(encoding="utf-8")
                 return json.loads(page.split('type="application/json">')[1].split("</script>")[0])
@@ -150,7 +153,7 @@ class EvaluationTests(unittest.TestCase):
             for person in "AB":
                 form = form_data(f"annotate_{person}.html")
                 self.assertEqual(form["person"], person)
-                self.assertEqual(form["cases"], [json.loads(line) for line in manifest.splitlines()])
+                self.assertEqual(form["cases"], blind)
             with self.assertRaises(FileExistsError):
                 freeze(source, directory)
             with self.assertRaisesRegex(ValueError, "核查状态"):
@@ -190,6 +193,63 @@ class EvaluationTests(unittest.TestCase):
             pending["predictions"]["single_pass"]["model_version"] = "other"
             with self.assertRaisesRegex(ValueError, "同一模型"):
                 evaluate([pending])
+
+    def test_review_distinguishes_evidence_only_disagreements_and_verified_unavailability(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            directory = root / "frozen"
+
+            def write(path, records):
+                path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+
+            ledger = root / "ledger.jsonl"
+            write(ledger, [
+                {"target_work_id": "W1", "citing_work_id": f"W{i}",
+                 "fulltext": {"status": status, "url": "https://example.org/paper"}}
+                for i, status in enumerate(("parsed", "parsed", "unavailable", "not_attempted"), start=2)
+            ])
+            freeze(ledger, directory)
+            unknown = {"citation_context_status": "not_checked", "usage_known": False,
+                       "labels": [], "evidence": [], "locator_verified": None}
+            quote = {"excerpt": "Example <citation>", "locator": {"page": 2}}
+            for person in "AB":
+                label = "method_adoption" if person == "A" else "background_mention"
+                write(directory / f"annotations_{person}.jsonl", [
+                    {**unknown, "case_id": "W1-W2", "citation_context_status": "reviewed", "usage_known": True,
+                     "labels": [label], "locator_verified": True, "evidence": [quote]},
+                    {**unknown, "case_id": "W1-W3", "citation_context_status": "grouped_attribution_ambiguous",
+                     "evidence": [{**quote, "excerpt": "Group " + person}]},
+                    {**unknown, "case_id": "W1-W4"}, {**unknown, "case_id": "W1-W5"},
+                ])
+            self.assertEqual(compare(directory), 2)
+            draft = directory / "adjudication_draft.jsonl"
+            records = [json.loads(line) for line in draft.read_text(encoding="utf-8").splitlines()]
+            for record in records:
+                record["adjudication"] = {"status": "confirmed", "reason": "Checked <paper>"}
+                record["gold"] = record["annotations"]["B"]
+                for name in CONDITIONS:
+                    record["predictions"][name] = {**record["gold"], "model_version": "test", "prompt_version": name}
+            final = directory / "adjudicated.jsonl"
+            write(final, records)
+            result = build(final, directory / "results")
+            self.assertEqual(result["annotation_audit"], {
+                "verified_cases": 4, "judgment_disagreements": ["W1-W2"], "evidence_only": ["W1-W3"],
+            })
+            self.assertEqual(result["sample_scope"], {
+                "located": ["W1-W2"], "ambiguous": ["W1-W3"], "background_or_limitation": ["W1-W2"],
+                "unavailable": ["W1-W4"], "access_recorded": 4,
+            })
+            self.assertEqual(result["conditions"]["full"]["pdf_quotes"]["submitted"], 2)
+            report = (directory / "results/evaluation.html").read_text(encoding="utf-8")
+            self.assertIn("标注 A · 已核查 · 方法采用", report)
+            self.assertIn("标注 B · 已核查 · 背景提及", report)
+            self.assertIn("Checked &lt;paper&gt;", report)
+            self.assertIn('href="#review-1">复核 W1-W3', report)
+            records[0]["disagreements"] = []
+            write(final, records)
+            with self.assertRaisesRegex(ValueError, "W1-W2.*原始标注"):
+                build(final, directory / "changed")
+            self.assertFalse((directory / "changed").exists())
 
     def test_missing_locator_is_never_a_correct_prediction(self):
         missing = case("unavailable", gold_locator=None, full=prediction(locator=None))
@@ -246,6 +306,8 @@ class EvaluationTests(unittest.TestCase):
             self.assertIn("第 13 页未匹配到短引", report)
             self.assertIn('href="#review-0"', report)
             self.assertIn('id="review-0"', report)
+            self.assertIn("未核对两份独立标注", report)
+            self.assertIn("无冻结获取记录", report)
             source.write_text(json.dumps({**row, "citing_work_id": "W999"}), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "citing_work_id 与冻结清单不一致"):
                 build(source, root / "changed")

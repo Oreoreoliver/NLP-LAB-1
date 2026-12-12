@@ -41,6 +41,8 @@ STATUSES = {
     "citation_not_located": "正文未定位", "reference_not_matched": "参考文献未匹配",
     "not_checked": "未核查",
 }
+FIELD_NAMES = {"citation_context_status": "核查状态", "labels": "引用性质", "usage_known": "用途已知",
+               "locator_verified": "定位通过", "evidence": "短引或位置"}
 
 
 def _validate_quotes(evidence: list[dict], name: str) -> None:
@@ -192,6 +194,29 @@ def _run_rows(path: Path, frozen: dict) -> dict:
     return indexed
 
 
+def read_annotations(directory: Path, frozen: dict) -> dict:
+    """Join both independent files by frozen case ID before comparison or scoring."""
+    by_case = {key: {} for key in frozen}
+    for person in ("A", "B"):
+        rows = _run_rows(directory / f"annotations_{person}.jsonl", frozen)
+        for key, entry in rows.items():
+            del entry["case_id"]
+            validate_annotation(entry, f"{key} 标注 {person}")
+            by_case[key][person] = entry
+    return by_case
+
+
+def annotation_differences(annotations: dict) -> list[str]:
+    first, second = annotations["A"], annotations["B"]
+    differences = [field for field in ("citation_context_status", "usage_known", "locator_verified")
+                   if first[field] != second[field]]
+    if set(first["labels"]) != set(second["labels"]):
+        differences.append("labels")
+    if first["evidence"] != second["evidence"]:
+        differences.append("evidence")
+    return differences
+
+
 def _run_prediction(row: dict, name: str, context: str) -> dict:
     key = row["case_id"]
     label = f"{key} 的 {name}"
@@ -295,16 +320,43 @@ def evaluate(records: list[dict], *, frozen_ids: set[str] | None = None) -> dict
     }
 
 
+def _sample_scope(cases: list[dict], frozen: dict) -> dict:
+    scope = {"located": [], "ambiguous": [], "background_or_limitation": [], "unavailable": [],
+             "access_recorded": 0}
+    for case in cases:
+        key = case["case_id"]
+        gold = case["gold"]
+        if gold["citation_context_status"] == "reviewed":
+            if gold.get("locator_verified") is True and gold.get("evidence"):
+                scope["located"].append(key)
+            if gold.get("labels") and set(gold["labels"]) <= {"background_mention", "limitation_criticism"}:
+                scope["background_or_limitation"].append(key)
+        if gold["citation_context_status"] == "grouped_attribution_ambiguous":
+            scope["ambiguous"].append(key)
+        access = frozen.get(key, {}).get("fulltext_status")
+        if access:
+            scope["access_recorded"] += 1
+            if access == "unavailable":
+                scope["unavailable"].append(key)
+    return scope
+
+
 def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: dict) -> None:
-    """Check the quotes actually supplied by each condition against the shared PDF."""
+    """Check submitted quotes against the shared PDF, keeping human and model counts separate."""
     reviews = {}
+    annotations = {}
+    if frozen and any((directory / f"annotations_{person}.jsonl").is_file() for person in ("A", "B")):
+        annotations = read_annotations(directory, frozen)
+    disagreements = []
+    evidence_only = []
     for metrics in result["conditions"].values():
         metrics["pdf_quotes"] = {"cases_with_quotes": 0, "submitted": 0, "checked": 0, "matched": 0,
                                  "mismatch_cases": []}
-    for case in _formal_cases(records):
+    cases = _formal_cases(records)
+    for case in cases:
         key = case["case_id"]
         source = frozen.get(key, case)
-        for field in ("target_work_id", "citing_work_id", "fulltext", "run_id"):
+        for field in ("target_work_id", "citing_work_id", "fulltext", "run_id", "fulltext_status"):
             if source.get(field) != case.get(field):
                 raise ValueError(f"{key} 的 {field} 与冻结清单不一致")
         material = source.get("fulltext", {})
@@ -331,8 +383,19 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
             review["initial_context_sha256"] = source["initial_context_sha256"]
             review["followup_calls"] = full["followup_calls"]
             review["followup_sources"] = full["followup_sources"]
-        for name in ("gold", *CONDITIONS):
-            entry = case["gold"] if name == "gold" else case["predictions"][name]
+        if annotations:
+            pair = annotations[key]
+            differences = annotation_differences(pair)
+            if pair != case.get("annotations") or differences != case.get("disagreements"):
+                raise ValueError(f"{key} 的仲裁记录与原始标注或冻结材料不一致")
+            review["disagreements"] = differences
+            if differences == ["evidence"]:
+                evidence_only.append(key)
+            elif differences:
+                disagreements.append(key)
+        entries = {"gold": case["gold"], **annotations.get(key, {})}
+        entries.update((name, case["predictions"][name]) for name in CONDITIONS)
+        for name, entry in entries.items():
             review["judgments"][name] = {field: entry.get(field) for field in PREDICTION_FIELDS}
             checks = []
             for item in entry.get("evidence", []):
@@ -346,7 +409,7 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
                     check = check_excerpt(pages, page, excerpt)
                 checks.append({"locator": item.get("locator"), "excerpt": excerpt, "page": page, **check})
             review[name] = checks
-            if name != "gold":
+            if name in CONDITIONS:
                 counts = result["conditions"][name]["pdf_quotes"]
                 counts["cases_with_quotes"] += bool(checks)
                 counts["submitted"] += len(checks)
@@ -359,6 +422,28 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
                         counts["mismatch_cases"].append(key)
         reviews[key] = review
     result["evidence_review"] = reviews
+    result["annotation_audit"] = {"verified_cases": len(annotations), "judgment_disagreements": disagreements,
+                                  "evidence_only": evidence_only}
+    result["sample_scope"] = _sample_scope(cases, frozen)
+
+
+def _annotation_summary(result: dict) -> str:
+    audit = result["annotation_audit"]
+    if not audit["verified_cases"]:
+        return "未核对两份独立标注。"
+    return (f'已核对双人原始标注 {audit["verified_cases"]} 例 · 判断分歧 {len(audit["judgment_disagreements"])} 例'
+            f' · 仅短引或位置不同 {len(audit["evidence_only"])} 例')
+
+
+def _scope_counts(result: dict) -> dict[str, str]:
+    scope = result["sample_scope"]
+    recorded = scope["access_recorded"]
+    return {
+        "已核查且定位通过": f'{len(scope["located"])} / {result["case_count"]}',
+        "合引归因不明": f'{len(scope["ambiguous"])} / {result["case_count"]}',
+        "仅背景或局限": f'{len(scope["background_or_limitation"])} / {result["case_count"]}',
+        "全文不可得": f'{len(scope["unavailable"])} / {recorded}' if recorded else "无冻结获取记录",
+    }
 
 
 def _audit_summary(result: dict) -> str:
@@ -379,7 +464,16 @@ def _render_markdown(result: dict) -> str:
         "",
         _audit_summary(result),
         "",
+        _annotation_summary(result),
+        "",
+        " · ".join(f"{name} {count}" for name, count in _scope_counts(result).items()),
+        "",
     ]
+    for key, review in result["evidence_review"].items():
+        if review.get("disagreements"):
+            fields = "、".join(FIELD_NAMES[field] for field in review["disagreements"])
+            lines.append(f'- `{key}` 分歧涉及{fields}。仲裁理由为{review["reason"]}')
+    lines.append("")
     for condition, metrics in result["conditions"].items():
         micro = metrics["label_micro"]
         unknown = metrics["unknown_retention"]
@@ -426,51 +520,82 @@ def _display_value(field: str, value) -> str:
 
 def _review_html(key: str, review: dict, anchor: str, source_dir: str) -> str:
     title = f'{key} · {review["citing"]}' if review["citing"] else key
+    if review.get("disagreements"):
+        title = "有分歧 · " + title
     parts = [
         f'<details class="review"><summary>{html.escape(str(title))}</summary><article id="{anchor}">',
         f'<p>代表作 · {html.escape(str(review["target"] or "未提供"))}</p>',
     ]
     version = html.escape(str(review["version"] or "版本未注明"))
+    url = f'{source_dir}/{review["local_file"]}'
     if review["local_file"]:
-        url = f'{source_dir}/{review["local_file"]}'
         parts.append(f'<a href="{url}">冻结 PDF · {version} ↗</a>')
     elif valid_source_url(review["url"]):
         parts.append(f'<a href="{html.escape(review["url"])}">原文 · {version} ↗</a>')
+
+    def judgment(name: str, title: str) -> str:
+        vote = review["judgments"][name]
+        status = _display_value("citation_context_status", vote["citation_context_status"])
+        labels = _display_value("labels", vote["labels"]) if vote["labels"] else "用途未知"
+        locator = {True: "定位通过", False: "定位有误", None: "定位未判定"}[vote["locator_verified"]]
+        content = [f'<h3>{title} · {html.escape(status)} · {html.escape(labels)}</h3>',
+                   f'<p class="muted">{locator}</p>']
+        if not review[name]:
+            content.append('<p class="muted">未提供短引</p>')
+        for item in review[name]:
+            position = item["locator"]
+            message = html.escape(item["message"])
+            if item["status"] == "matched":
+                message = f'<a href="{url}#page={item["page"]}">{message} ↗</a>'
+            if isinstance(position, dict):
+                position = " · ".join(
+                    f"第 {value} 页" if field == "page" else f"{field} {value}"
+                    for field, value in position.items() if field != "page" or item["status"] != "matched"
+                )
+            if position or not item["locator"]:
+                message = f'{html.escape(str(position or "位置未提供"))} · {message}'
+            content.append(f'<p class="muted">{message}</p>'
+                           f'<blockquote>{html.escape(item["excerpt"])}</blockquote>')
+        return "<div>" + "".join(content) + "</div>"
+
+    if "disagreements" in review:
+        differences = "、".join(FIELD_NAMES[field] for field in review["disagreements"])
+        parts.append(f'<p class="difference">分歧涉及{differences}</p>' if differences else "<p>两份标注一致</p>")
+        parts.append(f'<div class="pair">{judgment("A", "标注 A")}{judgment("B", "标注 B")}</div>')
+    parts.append(judgment("gold", "人工仲裁"))
     if review["reason"]:
         parts.append(f'<p>仲裁理由 · {html.escape(review["reason"])}</p>')
+    for name, title in CONDITION_NAMES.items():
+        parts.append(judgment(name, title))
     if "initial_context_sha256" in review:
         parts.append(f'<p>完整流程补查 {review["followup_calls"]} 次</p>')
         for url_found in review["followup_sources"]:
             link = html.escape(url_found)
             parts.append(f'<p><a href="{link}">{link} ↗</a></p>')
         parts.append(f'<p class="muted">共同输入 SHA-256 · {review["initial_context_sha256"]}</p>')
-    for name, title in [("gold", "人工仲裁"), *CONDITION_NAMES.items()]:
-        vote = review["judgments"][name]
-        status = _display_value("citation_context_status", vote["citation_context_status"])
-        labels = _display_value("labels", vote["labels"]) if vote["labels"] else "用途未知"
-        parts.append(f'<h3>{title} · {html.escape(status)} · {html.escape(labels)}</h3>')
-        if not review[name]:
-            parts.append('<p class="muted">未提供短引</p>')
-        for item in review[name]:
-            position = item["locator"]
-            if isinstance(position, dict):
-                position = " · ".join(f"{k} {v}" for k, v in position.items())
-            message = html.escape(item["message"])
-            if item["status"] == "matched":
-                message = f'<a href="{url}#page={item["page"]}">{message} ↗</a>'
-            parts.append(f'<p class="muted">{html.escape(str(position or "位置未提供"))} · {message}</p>'
-                         f'<blockquote>{html.escape(item["excerpt"])}</blockquote>')
     return "".join(parts) + "</article></details>"
 
 
 def _render_html(result: dict, source_dir: str) -> str:
-    fields = {"citation_context_status": "核查状态", "labels": "引用性质",
-              "usage_known": "用途已知", "locator_verified": "定位通过"}
+    def ratio(count: int, total: int) -> str:
+        return f"{count} / {total}" if total else "—"
+
     anchors = {key: f"review-{index}" for index, key in enumerate(result["evidence_review"])}
     reviews = [_review_html(key, review, anchors[key], source_dir)
                for key, review in result["evidence_review"].items()]
     rows = []
     details = []
+    audit = result["annotation_audit"]
+    sample = " · ".join(f"{name} {count}" for name, count in _scope_counts(result).items())
+    annotation_links = ""
+    if audit["verified_cases"]:
+        annotation_links = " · ".join(
+            f'<a href="{source_dir}/annotations_{person}.jsonl">原始标注 {person}</a>' for person in ("A", "B")
+        )
+        for field, title in (("judgment_disagreements", "判断分歧"), ("evidence_only", "仅证据不同")):
+            if audit[field]:
+                links = " · ".join(f'<a href="#{anchors[key]}">复核 {html.escape(str(key))}</a>' for key in audit[field])
+                annotation_links += f'<p>{title} · {links}</p>'
     run_links = ""
     if result["input_audit"]["verified_cases"]:
         files = {"inputs": "冻结输入", **CONDITION_NAMES}
@@ -487,15 +612,15 @@ def _render_html(result: dict, source_dir: str) -> str:
         known = metrics["known_coverage"]
         quotes = metrics["pdf_quotes"]
         f1 = "—" if labels["f1"] is None else f'{labels["f1"]:.1%}'
-        match = f'{quotes["matched"]} / {quotes["checked"]}' if quotes["checked"] else "—"
+        match = ratio(quotes["matched"], quotes["checked"])
         name = CONDITION_NAMES[condition]
         rows.append(
             f'<tr><th><a href="#{condition}">{name}</a></th>'
-            f'<td><b>{exact["correct"]} / {exact["total"]}</b></td>'
-            f'<td>{status["correct"]} / {status["total"]}</td>'
-            f'<td>{known["identified"]} / {known["total"]}</td><td>{f1}</td>'
-            f'<td>{unknown["retained"]} / {unknown["total"]}</td>'
-            f'<td>{locator["correct"]} / {locator["total"]}</td><td>{match}</td></tr>'
+            f'<td><b>{ratio(exact["correct"], exact["total"])}</b></td>'
+            f'<td>{ratio(status["correct"], status["total"])}</td>'
+            f'<td>{ratio(known["identified"], known["total"])}</td><td>{f1}</td>'
+            f'<td>{ratio(unknown["retained"], unknown["total"])}</td>'
+            f'<td>{ratio(locator["correct"], locator["total"])}</td><td>{match}</td></tr>'
         )
         details.append(f'<section id="{condition}"><h2>{name}</h2>')
         costs = []
@@ -504,7 +629,7 @@ def _render_html(result: dict, source_dir: str) -> str:
             value = cost["total"] if cost["total"] is not None else "未知"
             costs.append(f'{title} {value}（{cost["available_cases"]} 例可统计）')
         details.append(
-            f'<p>标签判断正确 {labels["correct_judgments"]} / {labels["total_judgments"]} 项'
+            f'<p>标签判断正确 {ratio(labels["correct_judgments"], labels["total_judgments"])}'
             f' · 未知误判为确定 {unknown["false_certain"]} 例'
             f' · {quotes["cases_with_quotes"]} 例提供短引，共 {quotes["submitted"]} 条，'
             f'{quotes["checked"]} 条可按页核对</p><p class="muted">{" · ".join(costs)}</p>'
@@ -520,7 +645,7 @@ def _render_html(result: dict, source_dir: str) -> str:
             for field, diff in error["differences"].items():
                 gold = html.escape(_display_value(field, diff["gold"]))
                 predicted = html.escape(_display_value(field, diff["prediction"]))
-                details.append(f'<p>{fields[field]} · 仲裁 <b>{gold}</b> · 预测 {predicted}</p>')
+                details.append(f'<p>{FIELD_NAMES[field]} · 仲裁 <b>{gold}</b> · 预测 {predicted}</p>')
         raw = json.dumps(metrics, ensure_ascii=False, indent=2)
         details.append('</details><details><summary>版本、混淆计数与完整指标</summary>'
                        f'<pre>{html.escape(raw)}</pre></details></section>')
@@ -539,8 +664,12 @@ tbody tr:nth-child(even),pre,blockquote{{background:#f3f6fc}}
 summary,a{{color:#2947b0;cursor:pointer}}details{{margin-top:10px}}
 blockquote,pre{{white-space:pre-wrap;padding:1rem;margin:8px 0}}blockquote{{border-left:3px solid #3656cc}}
 .review{{padding:.7rem 0;border-bottom:1px solid #dce1eb}}article:target{{border-left:3px solid #efbd56;padding-left:16px}}
+.pair{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
+.pair>div{{border-top:2px solid #7294bf}}article h3{{margin:14px 0 0}}
+.difference{{color:#924a0c;font-weight:600}}.sample{{padding:14px 0;border-top:1px solid #dce1eb}}
 [id]{{scroll-margin-top:24px}}article[id]{{scroll-margin-top:80px}}
 @media (max-width:850px){{
+  .pair{{grid-template-columns:1fr}}
   table{{display:grid;grid-auto-flow:column;grid-template-rows:repeat(8,auto);
     grid-template-columns:1.45fr repeat(3,1fr);font-size:14px;white-space:normal}}
   thead,tbody,tr{{display:contents}}
@@ -557,6 +686,9 @@ blockquote,pre{{white-space:pre-wrap;padding:1rem;margin:8px 0}}blockquote{{bord
 <tbody>{"".join(rows)}</tbody></table></div>
 <p class="muted">整例一致要求状态、用途判断、标签集合和可评分的定位判断均与仲裁相符。已知用途覆盖显示仲裁已知的案例中有多少得到明确预测。F1 仅计算这些有明确预测的案例。</p>
 <p class="muted">PDF 匹配独立核对提交的原文与页码。缺少可核对材料时显示“—”。</p>
+<details class="sample"><summary>样本与仲裁 · {_annotation_summary(result)}</summary>
+<p>{sample}</p><p class="muted">同一案例可覆盖多个情形。全文不可得按冻结时有获取记录的案例计数。</p>
+{annotation_links}</details>
 {"".join(details)}<section id="review"><h2>逐例回查</h2>{"".join(reviews)}</section>
 <p>{html.escape(result["interpretation"])}</p></body></html>"""
 

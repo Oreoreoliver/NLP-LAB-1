@@ -11,7 +11,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dashboard.build_dashboard_data import _read_jsonl, _work_key
-from evaluation.evaluate import CONDITIONS, LABEL_NAMES, STATUSES, validate_annotation
+from evaluation.evaluate import CONDITIONS, LABEL_NAMES, STATUSES, annotation_differences, read_annotations
 
 
 def _write_new(path: Path, records: list[dict]) -> None:
@@ -32,6 +32,7 @@ def _write_form(directory: Path, filename: str, cases: list[dict], person: str |
 
 def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> int:
     cases = {}
+    access = {}
     sources = {}
     coverage = ledger.parent / "coverage.json"
     run_id = None
@@ -49,6 +50,7 @@ def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> in
             raise ValueError(f"{case_id} 重复，请按论文对选样")
 
         fulltext = row["fulltext"]
+        access[case_id] = fulltext["status"]
         material = {key: fulltext[key] for key in ("version", "url", "final_url", "sha256") if fulltext.get(key)}
         audit = row.get("pdf_audit")
         if audit:
@@ -94,7 +96,8 @@ def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> in
         (directory / "sources").mkdir()
         for relative, source in sources.items():
             shutil.copyfile(source, directory / relative)
-    _write_new(directory / "cases.jsonl", list(cases.values()))
+    # The report needs acquisition status. Keep it out of both blind review forms.
+    _write_new(directory / "cases.jsonl", [{**case, "fulltext_status": access[key]} for key, case in cases.items()])
     blanks = [{
         "case_id": key, "citation_context_status": None, "labels": [], "usage_known": None,
         "locator_verified": None, "evidence": [],
@@ -107,31 +110,15 @@ def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> in
 
 def annotated_cases(directory: Path) -> list[dict]:
     cases = _read_jsonl(directory / "cases.jsonl")
-    ids = {case["case_id"] for case in cases}
-    annotations = {}
-    for person in ("A", "B"):
-        rows = _read_jsonl(directory / f"annotations_{person}.jsonl")
-        indexed = {row.pop("case_id"): row for row in rows}
-        if len(rows) != len(indexed) or indexed.keys() != ids:
-            raise ValueError(f"标注 {person} 有重复、缺失或额外案例，请与 cases.jsonl 核对")
-        for key, entry in indexed.items():
-            validate_annotation(entry, f"{key} 标注 {person}")
-        annotations[person] = indexed
-
+    annotations = read_annotations(directory, {case["case_id"]: case for case in cases})
     drafts = []
     for case in cases:
-        key = case["case_id"]
-        first, second = annotations["A"][key], annotations["B"][key]
-        differences = [field for field in ("citation_context_status", "usage_known", "locator_verified")
-                       if first[field] != second[field]]
-        if set(first["labels"]) != set(second["labels"]):
-            differences.append("labels")
-        if first["evidence"] != second["evidence"]:
-            differences.append("evidence")
+        pair = annotations[case["case_id"]]
+        differences = annotation_differences(pair)
         drafts.append({
-            **case, "annotations": {"A": first, "B": second}, "disagreements": differences,
+            **case, "annotations": pair, "disagreements": differences,
             "adjudication": {"status": "pending", "reason": ""},
-            "gold": None if differences else first,
+            "gold": None if differences else pair["A"],
             "predictions": {condition: {} for condition in CONDITIONS},
         })
     return drafts
