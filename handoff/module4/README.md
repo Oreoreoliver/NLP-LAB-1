@@ -26,7 +26,7 @@ python handoff/module4/build_report.py `
   --output-dir report/<run_id>
 ```
 
-打开输出目录里的 `report.html` 或 `dashboard/index.html`。报告可直接跳到相应代表作的星图。分享时复制整个输出目录。
+打开输出目录里的 `report.html` 或 `dashboard/index.html`。从报告目录选中代表作，点击摘要中的证据编号查看原文和位置，点击“星图定位”打开同一处引文。星图详情里的证据编号可跳回报告。若该论文有决策记录，摘要中的“查看核查决策”会展开对应过程。分享时复制整个输出目录。
 
 `--dsh-run` 指向含 `status.json` 和 `result/` 的目录。程序从同一轮读取冻结输入、身份、代表作和检索结果，在 `coverage.json` 的 `dsh` 字段记录学者、运行编号、检索状态、年份、文献类型和数量限制。接入时核对选篇与检索的代表作集合，并核对正文、生态证据的目标 ID 及其已填写的 `run_id`。缺少 `run_id` 时只能核对作品归属。单独提供 `--selected-input`、`--retrieval-input` 的用法适用于手头只有部分文件的情况。
 

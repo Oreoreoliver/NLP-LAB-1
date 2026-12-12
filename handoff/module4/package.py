@@ -25,7 +25,7 @@ from handoff.module4.build_report import _pair_key, _read_input, build
 
 REPORT_CODE = (
     "citation_screening.py", "honor_documents.py",
-    "handoff/module4/build_report.py", "handoff/module4/pdf_evidence.py",
+    "handoff/module4/build_report.py", "handoff/module4/report.css", "handoff/module4/pdf_evidence.py",
     "dashboard/build_dashboard_data.py", "dashboard/app.js", "dashboard/index.html", "dashboard/styles.css",
     "dashboard/vendor/tabler/LICENSE", "dashboard/vendor/tabler/tabler.min.css",
     "evaluation/evaluate.py", "evaluation/prepare.py", "evaluation/PROTOCOL.md", "evaluation/README.md",

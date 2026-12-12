@@ -1,0 +1,122 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto;
+  max-width: 1240px;
+  padding: 0 clamp(16px, 4vw, 52px) 4rem;
+  color: #172944;
+  background: #f5f7fb;
+  font: 16px/1.7 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 28px 0;
+}
+h1, h2, h3, h4 { margin: 0; line-height: 1.35; text-wrap: balance; }
+h1 { font-size: clamp(21px, 2.2vw, 30px); }
+h2 { font-size: clamp(21px, 2vw, 26px); }
+h3 { font-size: 18px; margin: 1.5rem 0 .4rem; }
+p { margin: .4rem 0; }
+a, summary { cursor: pointer; color: #2947b0; text-decoration: none; }
+a:hover, summary:hover { text-decoration: underline; text-underline-offset: 4px; }
+.atlas, .back { font-size: 14px; white-space: nowrap; }
+header .atlas {
+  display: block;
+  background: #122951;
+  color: white;
+  border-radius: 9px;
+  padding: 8px 14px;
+}
+.layout { display: grid; grid-template-columns: 24% minmax(0, 1fr); gap: 32px; }
+nav {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 12px 12px 0 0;
+  font-size: 15px;
+}
+nav h2 { font-size: 14px; color: #586a85; }
+nav a { display: block; padding: 10px 0 0; font-weight: 600; color: #203759; }
+nav .sub, .files a { font-size: 14px; font-weight: 400; color: #465e85; }
+nav .sub { padding: 2px 0 6px; }
+.files { margin-top: 15px; border-top: 1px solid #d5deec; }
+main {
+  min-width: 0;
+  background: white;
+  border: 1px solid #e0e6f0;
+  border-radius: 16px;
+  padding: clamp(18px, 3vw, 42px);
+}
+section + section, footer, #ecosystem, .heading {
+  padding-top: 1.5rem;
+  margin-top: 2rem;
+  border-top: 2px solid #dde5f0;
+}
+.heading { font-size: 22px; }
+.meta, details, footer, .note { font-size: 14px; color: #536580; }
+.note, .unknown { color: #944e05; }
+.positive { color: #05745e; }
+.filtered { color: #71539f; }
+.totals { background: #f0f5ff; padding: 12px 18px; border-radius: 10px; margin-top: 16px; }
+.totals p:first-child { font-weight: 600; }
+.totals p:last-child { font-size: 15px; color: #274677; }
+.finding { padding: 10px 0; font-size: 14px; }
+.finding + .finding { border-top: 1px solid #e7edf5; }
+.finding > a { color: #172944; font-weight: 600; font-size: 16px; }
+.finding p { margin: 3px 0 0; }
+a[href^="#E-"], strong {
+  display: inline-block;
+  padding: 2px 6px;
+  background: #edf1ff;
+  color: #2947b0;
+  font: 600 13px/1.45 "IBM Plex Mono", Consolas, monospace;
+  border-radius: 4px;
+}
+article { padding: .5rem 0; }
+article h3 { margin-top: .65rem; }
+article p { font-size: 15px; }
+ul { list-style: none; padding: 0; margin: 12px 0; }
+li { padding: 12px 0; }
+li + li { border-top: 1px dotted #ccd7eb; }
+li .atlas { margin-left: 8px; display: inline-block; }
+blockquote {
+  margin: 12px 0;
+  padding: 14px 18px;
+  background: #f4f7fd;
+  border-left: 3px solid #3656cc;
+  white-space: pre-wrap;
+}
+mark { background: #ffe79e; color: #573700; }
+details { margin: .45rem 0; }
+dl { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 6px 20px; }
+dd { margin: 0; }
+dt { font-weight: 600; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+[id] { scroll-margin-top: 24px; }
+li[id] { scroll-margin-top: 16vh; }
+li:target, [id^="paper-"]:target { outline: 3px solid #efc361; outline-offset: 6px; border-radius: 6px; }
+@media (max-width: 800px) {
+  header { padding: 16px 0; }
+  header .atlas { padding: 7px 9px; font-size: 13px; }
+  .layout { display: flex; flex-direction: column; gap: 16px; }
+  nav { position: static; width: 100%; padding: 0; max-height: 150px; }
+  nav h2 { display: none; }
+  nav a { padding: 0; font-size: 14px; }
+  .files { display: flex; flex-wrap: wrap; gap: 0 12px; padding-top: 6px; margin-top: 6px; }
+  dl { grid-template-columns: 1fr; gap: 4px; }
+  li .atlas { margin: 0; }
+}
+@media print {
+  body { padding: 0; background: white; font-size: 11pt; }
+  .layout { display: block; }
+  main { padding: 0; border: 0; }
+  nav, .atlas, .back, header .atlas, li .atlas { display: none; }
+  h2, h3 { break-after: avoid; }
+  .finding, blockquote { break-inside: avoid; }
+}

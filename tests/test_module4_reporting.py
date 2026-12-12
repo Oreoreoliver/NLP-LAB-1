@@ -122,6 +122,10 @@ class ModuleFourReportingTests(unittest.TestCase):
             ledger = [json.loads(line) for line in (output / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
 
             self.assertEqual(len(ledger[0]["occurrences"]), 2)
+            report = (output / "report.html").read_text(encoding="utf-8")
+            self.assertIn("1 篇采用了原方法", report)
+            self.assertIn("<dt>方法采用</dt><dd>1 / 1</dd>", report)
+            self.assertNotIn("星图定位", report)
             ids = [item["evidence_id"] for item in ledger[0]["occurrences"]]
             self.assertEqual(ids, list(dict.fromkeys(ids)))
             self.assertEqual(coverage["confirmed_labels"]["method_adoption"], {"count": 1, "denominator": 1})
@@ -208,7 +212,8 @@ class ModuleFourReportingTests(unittest.TestCase):
         pilot_path = Path(__file__).parents[1] / "handoff" / "pilot" / "citation_context_pilot.json"
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "out"
-            coverage = build(pilot_path, output, include_pdfs=True)
+            coverage = build(pilot_path, output, include_pdfs=True,
+                             pilot_retrieval_input=pilot_path.with_name("openalex_retrieval.json"))
             report = (output / "report.html").read_text(encoding="utf-8")
             ledger_row = json.loads((output / "ledger.jsonl").read_text(encoding="utf-8"))
             evidence = json.loads((output / "evidence.json").read_text(encoding="utf-8"))
@@ -216,6 +221,9 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertIn('href="evidence.json"', report)
 
             self.assertEqual(coverage["pilot_records_excluded"], 1)
+            self.assertEqual(coverage["pilot_retrieval"]["unique_count"], 33)
+            self.assertIsNone(coverage["retrieval_candidates"]["count"])
+            self.assertIn("命中 34 条 · 去重后 33 篇", report)
             self.assertEqual(coverage["fulltext_attempted"]["count"], 0)
             self.assertEqual(ledger_row["source_kind"], "pilot")
             pilot = json.loads(pilot_path.read_text(encoding="utf-8"))
@@ -229,6 +237,9 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual((output / pdf).read_bytes(), (pilot_path.parent / pilot["fulltext"]["local_file"]).read_bytes())
             self.assertIn(f'href="{pdf}#page=2"', report)
             self.assertIn(f'href="{pdf}#page=13"', report)
+            self.assertIn("<mark>[19], [20]</mark>", report)
+            self.assertIn('href="#paper-0-0-decision_trace"', report)
+            self.assertIn('id="paper-0-0-decision_trace"', report)
             self.assertEqual(ledger_row["pilot_id"], pilot["pilot_id"])
             self.assertEqual(ledger_row["decision_trace"], pilot["decision_trace"])
             self.assertEqual(len(ledger_row["decision_trace"]), 2)
@@ -403,6 +414,9 @@ class ModuleFourReportingTests(unittest.TestCase):
         self.assertEqual(coverage["outcomes"], {"positive": 3, "filtered": 2, "unknown": 1})
         self.assertEqual([row["outcome"] for row in ledger], ["positive"] * 3 + ["filtered"] * 2 + ["unknown"])
         self.assertIn("已登记正文位置 5 篇", report)
+        self.assertIn("本次计入正向影响的 3 篇论文中", report)
+        self.assertIn("1 篇复用了数据或资源", report)
+        self.assertIn("1 篇给出了明确正面评价", report)
         self.assertIn("数据或资源复用（未确认方法采用或扩展）", report)
         self.assertIn("缺少全文", report)
         self.assertEqual(report.count("<h2>Target work</h2>"), 1)
@@ -411,6 +425,7 @@ class ModuleFourReportingTests(unittest.TestCase):
             evidence_id = item["evidence_id"]
             self.assertEqual(report.count(f'href="#{evidence_id}"'), len(item["confirmed_labels"]))
             self.assertEqual(report.count(f'id="{evidence_id}"'), 1)
+            self.assertIn(f'href="dashboard/index.html?evidence={evidence_id}"', report)
 
     def test_canonical_pool_queue_intersection_and_raw_retrieval_totals(self):
         occurrence = {"evidence_key": "one", "excerpt": "Method adopted", "locator": {"page": 2},
@@ -609,6 +624,7 @@ class ModuleFourReportingTests(unittest.TestCase):
         self.assertNotIn("<script>alert(1)</script>", report)
         self.assertTrue(all("allowed_conclusion" in row for row in ecosystem_rows))
         self.assertIn("Project reports reuse of the released code", report)
+        self.assertIn("传播指标（仅供参考） · 星标 1200", report)
         self.assertNotIn("1200 stars", report)
 
 

@@ -526,8 +526,15 @@
       badge.title = "此片段沿用论文对的归因记录";
     }
 
+    var id = occurrence.evidence_id;
+    var linked = id && document.getElementById("report-link");
     return h("div", { className: "occurrence-head strip-rail" }, [
-      h("code", { className: "evidence-id", text: occurrence.evidence_id || "无编号" }),
+      linked ? h("a", {
+        className: "evidence-id",
+        text: id + " ↗",
+        title: "定位到调研报告中的这条证据",
+        attrs: { href: "../report.html#" + encodeURIComponent(id) }
+      }) : h("code", { className: "evidence-id", text: id || "无编号" }),
       railItem("occurrence-marker", "标记", describe(occurrence.marker)),
       railItem("occurrence-locator", "位置", locatorText(occurrence.locator)),
       badge
@@ -1242,6 +1249,10 @@
     }
 
     var total = target.stars.length;
+    var report = document.getElementById("report-link");
+    if (report && target.retrieval && state.targets.length > 1) {
+      report.href = "../report.html#work-" + encodeURIComponent(target.id);
+    }
     document.getElementById("target-position").textContent =
       "切换代表作 " + (state.targets.indexOf(target) + 1) + " / " + state.targets.length;
     var located = target.stars.filter(star => star.progress === "reviewed" || star.progress === "grouped_ambiguous").length;
@@ -2116,6 +2127,14 @@
 
     var coverage = state.data.coverage || {};
     var run = coverage.dsh;
+    if (coverage.pilot_retrieval) {
+      const pilot = coverage.pilot_retrieval;
+      body.appendChild(h("p", {
+        className: "note note-pilot",
+        text: "练习检索 · " + pilot.source + " · 命中 " + pilot.matched_count + " 条，去重后 " +
+          pilot.unique_count + " 篇。以下正式统计已排除练习数据。"
+      }));
+    }
     if (run) {
       body.appendChild(h("h3", { className: "sub-title", text: run.scholar + " · 检索范围" }));
       body.appendChild(h("dl", { className: "meta-list" }, [
@@ -2517,7 +2536,19 @@
         showLoadFailure(path);
         return;
       }
+      var evidence = new URLSearchParams(window.location.search).get("evidence");
+      var star = evidence && state.stars.find(item => item.occurrences.some(o => o.evidence_id === evidence));
+      if (star) state.filters.target = star.targetId;
       renderAll();
+      if (star) {
+        selectStar(star.key, "stars");
+        var index = star.occurrences.findIndex(item => item.evidence_id === evidence);
+        var passage = drawer.querySelectorAll(".occurrence")[index];
+        passage.classList.add("linked-passage");
+        passage.scrollIntoView({ block: "nearest" });
+      } else if (evidence) {
+        setWarning("当前数据中找不到证据 " + evidence + "，请检查报告版本。", "error");
+      }
     };
     script.onerror = function () {
       state.data = null;

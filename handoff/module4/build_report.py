@@ -455,7 +455,7 @@ def _pdf_note(audit: dict, check: dict | None) -> str:
     return f'<span>{check["message"]}</span>'
 
 
-def _evidence_html(row: dict) -> str:
+def _evidence_html(row: dict, anchor: str, with_dashboard: bool) -> str:
     fulltext = row["fulltext"]
     reference = row["reference_match"]
     context = row["citation_context"]
@@ -492,11 +492,16 @@ def _evidence_html(row: dict) -> str:
         label_text = "、".join(LABEL_NAMES[label] for label in labels) or "用途未确认"
         if status in AMBIGUOUS_CONTEXT_STATUSES:
             label_text = "成组歧义，未确认目标论文贡献"
+        atlas = f'<a class="atlas" href="dashboard/index.html?evidence={evidence_id}">星图定位 ↗</a>' if with_dashboard else ""
+        excerpt = _text(item["excerpt"] or "尚无可引用原文")
+        marker = item["marker"]
+        if isinstance(marker, str) and marker.strip() and item["excerpt"]:
+            excerpt = f"<mark>{_text(marker)}</mark>".join(_text(part) for part in item["excerpt"].split(marker))
         parts.append(
-            f'<li id="{evidence_id}"><strong>{evidence_id}</strong> <span>{label_text}</span>'
+            f'<li id="{evidence_id}"><strong>{evidence_id}</strong> <span>{label_text}</span> {atlas}'
             f'<p class="meta">{_text(item["marker"] or "")} · {_text(item["locator"] or "位置未知")} '
             f'{_safe_link(item["source_url"], "原文来源")} {_pdf_note(audit, item.get("pdf_check"))}</p>'
-            f'<blockquote>{_text(item["excerpt"] or "尚无可引用原文")}</blockquote>'
+            f'<blockquote>{excerpt}</blockquote>'
             f'<p>{_text(item["reason"] or "")}</p>'
             f'<details><summary>归因记录</summary>{_text(status or "未知")} · '
             f'<span>{", ".join(labels) or "用途未确认"}</span></details></li>'
@@ -521,7 +526,7 @@ def _evidence_html(row: dict) -> str:
         steps = row.get(key, [])
         if not steps:
             continue
-        parts.append(f'<details><summary>{heading} · {len(steps)} 条</summary>')
+        parts.append(f'<details><summary>{heading} · {len(steps)} 条</summary><div id="{anchor}-{key}">')
         for step in steps:
             if key == "manual_corrections":
                 parts.append(f'<p>{_text(step)}</p>')
@@ -531,8 +536,29 @@ def _evidence_html(row: dict) -> str:
                 if step.get(field):
                     parts.append(f'<dt>{name}</dt><dd>{_text(step[field])}</dd>')
             parts.append('</dl>')
-        parts.append('</details>')
+        parts.append('</div></details>')
     return "".join(parts) + "</article>"
+
+
+def _impact_summary(positive: list[dict]) -> str:
+    if not positive:
+        return "在已有核查记录中，尚无可归因于本篇代表作的正向影响证据。"
+    labels = [{label for item in row["occurrences"] for label in item["confirmed_labels"]} for row in positive]
+    effects = {
+        "method_adoption": "采用了原方法", "extension": "在原作基础上扩展了研究",
+        "resource_reuse": "复用了数据或资源", "positive_evaluation": "给出了明确正面评价",
+    }
+    findings = []
+    for label, action in effects.items():
+        count = sum(label in paper for paper in labels)
+        if count:
+            findings.append(f"{count} 篇{action}")
+    summary = f'本次计入正向影响的 {len(positive)} 篇论文中，{"，".join(findings)}。'
+    if any(len(paper & POSITIVE_LABELS) > 1 for paper in labels):
+        summary += "同一篇论文可涉及多种用途。"
+    if any(row.get("verified_honors") for row in positive):
+        summary += "下列头衔仅说明署名作者参与，评价归于论文中的具体表述。"
+    return summary
 
 
 def _summary_line(row: dict, anchor: str) -> str:
@@ -560,9 +586,14 @@ def _summary_line(row: dict, anchor: str) -> str:
         links = " ".join(f'<a href="#{item["evidence_id"]}">{item["evidence_id"]}</a>' for item in row["occurrences"])
         findings.append(f"{reason} {links}")
     title = _text(row.get("citing_title") or row["citing_work_id"])
-    honors = "、".join(_text(h["honor"]) for h in row.get("verified_honors", []))
-    participation = f" · {honors} 署名作者参与" if honors else ""
-    return f'<p><a href="#{anchor}">{title}</a>{participation}<br>{" · ".join(findings)}</p>'
+    honors = "、".join(_safe_link(h["source_url"], f'{h["name"]}（{h["honor"]}）')
+                      for h in row.get("verified_honors", []))
+    participation = f'<p class="meta">已核验署名作者 · {honors}</p>' if honors else ""
+    if row["author_overlap"]:
+        participation += '<p class="note">与目标学者有作者重合</p>'
+    trace = f' <a href="#{anchor}-decision_trace">查看核查决策</a>' if row["decision_trace"] else ""
+    return (f'<div class="finding"><a href="#{anchor}">{title}</a>{participation}'
+            f'<p>{" · ".join(findings)}{trace}</p></div>')
 
 
 def _render_html(
@@ -572,9 +603,8 @@ def _render_html(
     groups = {(False, key): [] for key in selected}
     for row in ledger:
         groups.setdefault((_is_pilot(row), _pair_key(row)[0]), []).append(row)
-    sections = ['<a href="dashboard/index.html">查看交互星图 →</a>'] if with_dashboard else []
-    sections.append('<p class="meta"><a href="evidence.json">证据与过程记录（JSON）</a> · '
-                    '<a href="coverage.json">覆盖统计（JSON）</a></p>')
+    navigation = []
+    sections = []
     run = coverage.get("dsh")
     if run:
         sections.append(f'<h2>{_text(run["scholar"])}</h2>')
@@ -585,13 +615,30 @@ def _render_html(
     for index, ((pilot, target_id), rows) in enumerate(groups.items()):
         selection = {} if pilot else selected.get(target_id, {})
         title = selection.get("title") or next((r["target_title"] for r in rows if r["target_title"]), target_id)
-        sections.append(f'<section><h2>{_text(title)}</h2>')
+        work_id = ("pilot-" if pilot else "work-") + _text(target_id)
+        navigation.append(f'<a href="#{work_id}">{_text(title)}</a>')
+        sections.append(f'<section id="{work_id}"><h2>{_text(title)}</h2>')
         if pilot:
             sections.append('<p class="note">试跑练习记录，不计入正式覆盖统计。</p>')
+            preview = coverage.get("pilot_retrieval")
+            if preview and preview["target_work_id"] == target_id:
+                sections.append(
+                    f'<p class="meta">练习检索 · {_text(preview["source"])} · {_text(preview["retrieved_at"])}<br>'
+                    f'命中 {_text(preview["matched_count"])} 条 · 去重后 {_text(preview["unique_count"])} 篇</p>'
+                )
         elif selection:
             reasons = "；".join(map(str, selection.get("selection_reasons") or []))
-            sections.append(f'<details><summary>代表作入选依据</summary><p>代表作选篇理由：{_text(reasons or "未提供")}</p>'
-                            f'<p>模型选择理由：{_text(selection.get("model_selection_reason") or "未提供")}</p></details>')
+            metadata = [_text(selection[k]) for k in ("year", "venue") if selection.get(k)]
+            if _work_key(target_id):
+                metadata.append(_safe_link("https://openalex.org/" + target_id, "原作记录 ↗"))
+            if metadata:
+                sections.append(f'<p class="meta">{" · ".join(metadata)}</p>')
+            if selection.get("model_selection_reason"):
+                sections.append(f'<p>模型选择理由：{_text(selection["model_selection_reason"])}</p>')
+            sections.append(f'<details><summary>代表作入选依据与摘要</summary><p>代表作选篇理由：{_text(reasons or "未提供")}</p>')
+            if selection.get("abstract"):
+                sections.append(f'<blockquote>{_text(selection["abstract"])}</blockquote>')
+            sections.append('</details>')
         if run:
             info = run["works"][target_id]
             if with_dashboard and len(selected) > 1:
@@ -615,7 +662,9 @@ def _render_html(
         located = sum(row["citation_context"].get("status") in LOCATED_CONTEXT_STATUSES
                       and row["fulltext"].get("status") == "parsed"
                       and row["reference_match"].get("status") in ("matched", "found") for row in rows)
-        sections.append(f'<p class="totals">有核查记录 {len(rows)} 篇 · 已登记正文位置 {located} 篇<br>{totals}</p>')
+        sections.append(f'<div class="totals"><p>{_impact_summary(by_outcome["positive"])}</p>'
+                        f'<p class="meta">有核查记录 {len(rows)} 篇 · 已登记正文位置 {located} 篇</p>'
+                        f'<p>{totals}</p></div>')
         papers = []
         for key, items in by_outcome.items():
             if not items:
@@ -624,8 +673,10 @@ def _render_html(
             for row in items:
                 anchor = f"paper-{index}-{len(papers)}"
                 sections.append(_summary_line(row, anchor))
-                papers.append(f'<div id="{anchor}">{_evidence_html(row)}</div>')
-        sections.append('<h3 class="heading">逐篇证据</h3>' + "".join(papers) + "</section>")
+                papers.append(f'<div id="{anchor}">{_evidence_html(row, anchor, with_dashboard)}'
+                              f'<a class="back" href="#{work_id}">返回本篇摘要 ↑</a></div>')
+        navigation.append(f'<a class="sub" href="#proof-{index}">逐篇证据 · {len(rows)} 篇</a>')
+        sections.append(f'<h3 class="heading" id="proof-{index}">逐篇证据</h3>' + "".join(papers) + "</section>")
     ecosystem_sections = []
     grouped_ecosystem = {}
     exclusions = []
@@ -642,6 +693,11 @@ def _render_html(
         for row in records:
             source_url = row.get("source_url") or row.get("evidence_url")
             resource_url = row["resource_url"]
+            metrics = " · ".join(
+                f"{name} {_text(row[key])}" for key, name in (("stars", "星标"), ("forks", "派生仓库"), ("downloads", "下载量"))
+                if row.get(key) is not None
+            )
+            reach = f'<p class="meta">传播指标（仅供参考） · {metrics}</p>' if metrics else ""
             entries.append(
                 f'<article id="{row["ecosystem_evidence_id"]}">'
                 f"<h4>{_text(row['resource_type'])} · {_text(row['external_user_or_project'])}</h4>"
@@ -651,7 +707,7 @@ def _render_html(
                 f"<p>检查日期：{_text(row['checked_at'])} · "
                 f"允许表述：{_text(row['allowed_conclusion'])} · "
                 f"{_safe_link(source_url, '证据来源')}</p>"
-                f"<small>{html.escape(row['ecosystem_evidence_id'])}</small></article>"
+                f"{reach}<small>{html.escape(row['ecosystem_evidence_id'])}</small></article>"
             )
         ecosystem_sections.append(
             f"<section><h3>{html.escape(str(target_title))}</h3>{''.join(entries)}</section>"
@@ -659,13 +715,16 @@ def _render_html(
     if exclusions:
         ecosystem_sections.append(f'<details><summary>未纳入外部影响统计 · {len(exclusions)} 条</summary>'
                                   f'{"".join(exclusions)}</details>')
-    ecosystem_html = f"<h2>论文之外的影响证据</h2>{''.join(ecosystem_sections)}" if ecosystem_sections else ""
+    ecosystem_html = ""
+    if ecosystem_sections:
+        navigation.append('<a href="#ecosystem">论文之外的影响</a>')
+        ecosystem_html = f'<h2 id="ecosystem">论文之外的影响证据</h2>{"".join(ecosystem_sections)}'
     coverage_text = html.escape(json.dumps(coverage, ensure_ascii=False, indent=2))
     provenance = coverage["provenance"]
     checked_at = ", ".join(provenance["fulltext_checked_at"]) or "未提供"
     representative_ids = ", ".join(provenance["representative_work_ids"]) or "无"
     provenance_html = (
-        "<h2>数据范围</h2><p>正式证据来源："
+        "<h2>数据范围</h2><p>证据输入文件："
         f"{html.escape(provenance['evidence_input'] or '未提供')}；检索队列来源："
         f"{html.escape(provenance['retrieval_input'] or '未提供')}；代表作来源："
         f"{html.escape(provenance['selected_works_input'] or '未提供')}；"
@@ -696,36 +755,29 @@ def _render_html(
         if key != "retrieval_candidates":
             value += " / " + ("未知" if denominator is None else str(denominator))
         stats.append(f'<dt>{name}</dt><dd>{value}</dd>')
-    page = """<!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>代表作引用影响力报告</title>
-<style>
-body{margin:0 auto;padding:2rem clamp(1rem,5vw,4rem);max-width:56rem;color:#18243b;
-font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
-header{border-top:4px solid #4338ca}h1{font-size:clamp(1.5rem,4vw,2rem)}
-h2{font:600 clamp(1.35rem,3vw,1.8rem)/1.25 Georgia,"Songti SC",serif}
-h3{font-size:1.08rem;line-height:1.45;margin:1.25rem 0 .5rem}
-section,article,footer,.heading{border-top:1px solid #dce1eb;margin-top:1.5rem}
-.heading{padding-top:1rem}article{margin-top:.6rem}p{margin:.45rem 0}
-.meta,details,header p,footer{font-size:.9rem;color:#4e5e77}
-a,summary,.positive{color:#4036b4}a{text-underline-offset:.2em}
-a[href^="#E-"],strong{font:600 .82rem/1.4 monospace;display:inline-block}
-ul{list-style:none;padding:0}li{padding:1rem 0}li+li{border-top:1px dashed #ccd2df}
-blockquote,.totals{margin:.6rem 0;padding:.75rem 1rem;background:#f4f5fb;border-left:3px solid #6258cb}
-blockquote{font:1.05rem/1.65 Georgia,"Songti SC",serif;white-space:pre-wrap}
-.totals{font-weight:600}.note,.unknown{color:#925008}.filtered{color:#52617c}
-summary{cursor:pointer}details{margin:.45rem 0}dl{display:grid;grid-template-columns:auto 1fr;gap:.35rem 1rem}
-dd{margin:0}dt{font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere}
-:target{background:#fff5d6;scroll-margin-top:1rem}footer{padding-top:1rem}
-@media print{body{padding:0;font-size:11pt}h2,h3{break-after:avoid}li,blockquote{break-inside:avoid}}
-</style><body><header><h1>代表作引用影响力报告</h1>
-<p>按代表作与引用论文配对统计。采用、扩展、资源复用或明确肯定计入正向影响。仅有背景提及或局限讨论的论文单列。结论限于本次核查材料。</p></header>"""
-    return (
-        page + "".join(sections) + ecosystem_html + '<footer><h2>正式覆盖统计</h2><dl>'
-        + "".join(stats) + '</dl>' + provenance_html
-        + '<details><summary>完整统计记录</summary><pre>' + coverage_text
-        + '</pre></details></footer></body></html>'
+    label_stats = "".join(
+        f'<dt>{LABEL_NAMES[key]}</dt><dd>{metric["count"]} / {metric["denominator"]}</dd>'
+        for key, metric in coverage["confirmed_labels"].items()
     )
+    atlas = '<a class="atlas" href="dashboard/index.html">查看交互星图 ↗</a>' if with_dashboard else ""
+    styles = Path(__file__).with_name("report.css").read_text(encoding="utf-8")
+    return f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>代表作引用影响力报告</title><style>{styles}</style></head>
+<body><header><h1>代表作引用影响力报告</h1>{atlas}</header>
+<div class="layout"><nav aria-label="报告目录">
+<h2>报告目录</h2>{"".join(navigation)}
+<a href="#coverage">覆盖统计与数据范围</a>
+<div class="files"><a href="evidence.json">证据与过程记录（JSON）</a>
+<a href="coverage.json">覆盖统计（JSON）</a></div></nav>
+<main>{"".join(sections)}{ecosystem_html}
+<footer id="coverage"><h2>正式覆盖统计</h2>
+<p>每篇代表作与同一篇引用论文计为一对。仅有背景提及或局限讨论的论文归入已过滤，缺少可归因证据的记录归入用途未知。统计结论限于本次核查材料。</p>
+<dl>{"".join(stats)}</dl>
+<h3>已确认引用性质</h3><p>分母为已定位正文的论文对数。同一论文对在每种性质下最多计一次。</p>
+<dl>{label_stats}</dl>{provenance_html}
+<details><summary>完整统计记录</summary><pre>{coverage_text}</pre></details></footer>
+</main></div></body></html>"""
 
 
 def build(
@@ -760,8 +812,8 @@ def build(
             selected_works[_work_key(key) or key] = work
     ecosystem_records = _ecosystem_records(ecosystem_input)
     scope = _dsh_scope(dsh_run, selected_works, groups, rows + ecosystem_records) if dsh_run else None
-    version_groups = [json.loads(pilot_retrieval_input.read_text(encoding="utf-8"))] if pilot_retrieval_input else groups
-    aliases = version_aliases(version_groups or [])
+    pilot_group = json.loads(pilot_retrieval_input.read_text(encoding="utf-8")) if pilot_retrieval_input else None
+    aliases = version_aliases([pilot_group] if pilot_group else groups or [])
     ledger = _records_to_ledger(rows, aliases, pilot_retrieval_input is not None)
     _attach_decisions(ledger, decision_input, aliases)
     if input_path:
@@ -774,6 +826,14 @@ def build(
     if groups is not None:
         _attach_honors(ledger, groups)
     coverage = _coverage(ledger, _retrieval_summary(groups))
+    if pilot_group and "unique_count" in pilot_group:
+        coverage["pilot_retrieval"] = {
+            "target_work_id": _pair_key(pilot_group)[0],
+            "source": pilot_group.get("source", "来源未知"),
+            "retrieved_at": pilot_group.get("retrieved_at", "日期未知"),
+            "matched_count": pilot_group.get("matched_count", "未知"),
+            "unique_count": pilot_group["unique_count"],
+        }
     if scope:
         coverage["dsh"] = scope
     coverage["provenance"] = _provenance(ledger, input_path, retrieval_input, selected_input)

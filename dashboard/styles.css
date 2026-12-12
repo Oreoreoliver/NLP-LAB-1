@@ -700,6 +700,7 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
   background: var(--surface-2);
 }
 .occurrence.occurrence-ambiguous { border-color: var(--amber-line); border-left: 3px solid var(--amber-fill); }
+.linked-passage { outline: 2px solid #efc361; outline-offset: 3px; scroll-margin: 10px; }
 
 .strip-rail { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin: 0; min-width: 0; }
 .rail-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem; min-width: 0; }
@@ -713,6 +714,7 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
   font-size: .76rem;
   overflow-wrap: anywhere;
 }
+a.evidence-id:hover { color: white; background: var(--iris-2); }
 
 .strip-body { display: grid; gap: .5rem; min-width: 0; }
 
