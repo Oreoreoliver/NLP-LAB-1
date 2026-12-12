@@ -43,6 +43,13 @@ def case(case_id, *, gold_status="reviewed", gold_labels=None, gold_known=True,
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_missing_locator_is_never_a_correct_prediction(self):
+        missing = case("unavailable", gold_locator=None, full=prediction(locator=None))
+        omitted = case("omitted", gold_locator=True, full=prediction(locator=None))
+        result = evaluate([missing, omitted])["conditions"]
+        self.assertEqual(result["full"]["locator_accuracy"], {"correct": 0, "total": 1})
+        self.assertEqual(result["single_pass"]["locator_accuracy"], {"correct": 1, "total": 1})
+
     def test_empty_sample_keeps_metrics_undefined_and_costs_unavailable(self):
         result = evaluate([])
         for metrics in result["conditions"].values():

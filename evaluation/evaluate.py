@@ -29,6 +29,7 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
     status_confusion = {}
     status_correct = 0
     locator_correct = 0
+    locator_total = 0
     unknown_gold_total = 0
     unknown_retained = 0
     unknown_false_certain = 0
@@ -51,7 +52,9 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
         status_confusion.setdefault(gold_status, {}).setdefault(predicted_status, 0)
         status_confusion[gold_status][predicted_status] += 1
         status_correct += gold_status == predicted_status
-        locator_correct += gold.get("locator_verified") == prediction.get("locator_verified")
+        if isinstance(gold.get("locator_verified"), bool):
+            locator_total += 1
+            locator_correct += gold["locator_verified"] is prediction.get("locator_verified")
 
         if gold.get("usage_known") is False:
             unknown_gold_total += 1
@@ -122,7 +125,7 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
             "false_certain": unknown_false_certain,
             "false_certain_rate": unknown_false_certain / unknown_gold_total if unknown_gold_total else None,
         },
-        "locator_accuracy": {"correct": locator_correct, "total": len(cases)},
+        "locator_accuracy": {"correct": locator_correct, "total": locator_total},
         "costs": costs,
         "errors": errors,
     }
@@ -139,7 +142,7 @@ def evaluate(records: list[dict]) -> dict:
         "case_count": len(cases),
         "pilot_cases_excluded": len(records) - len(cases),
         "conditions": conditions,
-        "interpretation": "Small-sample results describe only the frozen cases and are not generalized to other scholars or fields.",
+        "interpretation": "结果仅描述本次冻结并经人工仲裁的样本。",
     }
 
 
@@ -181,17 +184,49 @@ def _render_markdown(result: dict) -> str:
 
 
 def _render_html(result: dict) -> str:
-    body = []
+    names = {"full": "完整流程", "single_pass": "单轮阅读", "no_evidence_followup": "关闭补查"}
+    rows = []
+    details = []
     for condition, metrics in result["conditions"].items():
-        body.append(f"<section><h2>{html.escape(condition)}</h2>")
-        body.append(f"<pre>{html.escape(json.dumps(metrics, ensure_ascii=False, indent=2))}</pre></section>")
-    note = html.escape(result["interpretation"])
+        status = metrics["status_accuracy"]
+        locator = metrics["locator_accuracy"]
+        labels = metrics["label_micro"]
+        unknown = metrics["unknown_retention"]
+        f1 = "—" if labels["f1"] is None else f'{labels["f1"]:.1%}'
+        rows.append(
+            f'<tr><th>{names[condition]}</th><td>{status["correct"]} / {status["total"]}</td>'
+            f'<td>{labels["correct_judgments"]} / {labels["total_judgments"]}</td>'
+            f'<td>{f1}</td><td>{locator["correct"]} / {locator["total"]}</td>'
+            f'<td>{unknown["retained"]} / {unknown["total"]}</td><td>{unknown["false_certain"]}</td></tr>'
+        )
+        details.append(f'<section><h2>{names[condition]}</h2>')
+        costs = []
+        for key, title in (("tool_calls", "工具调用"), ("input_tokens", "输入 token"), ("output_tokens", "输出 token")):
+            cost = metrics["costs"][key]
+            value = cost["total"] if cost["total"] is not None else "未知"
+            costs.append(f'{title} {value}（{cost["available_cases"]} 例可统计）')
+        details.append(f'<p>{" · ".join(costs)}</p>')
+        details.append(f'<details><summary>错误案例 · {len(metrics["errors"])} 例</summary>')
+        for error in metrics["errors"]:
+            differences = json.dumps(error["differences"], ensure_ascii=False, indent=2)
+            details.append(f'<h3>{html.escape(str(error["case_id"]))}</h3><pre>{html.escape(differences)}</pre>')
+        raw = json.dumps(metrics, ensure_ascii=False, indent=2)
+        details.append('</details><details><summary>版本、混淆计数与完整指标</summary>'
+                       f'<pre>{html.escape(raw)}</pre></details></section>')
     return (
         '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width"><title>对照评测结果</title>'
-        '<style>body{font:16px/1.6 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#202124}section{border-top:1px solid #ccc;padding:1rem 0}pre{white-space:pre-wrap;background:#f4f4f4;padding:1rem}</style>'
-        f"<h1>对照评测结果</h1><p>纳入案例数：{result['case_count']} · 排除 pilot：{result['pilot_cases_excluded']}</p>"
-        f"<p>{note}</p>{''.join(body)}</html>"
+        '<meta name="viewport" content="width=device-width,initial-scale=1"><title>对照评测结果</title>'
+        '<style>body{font:16px/1.65 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#18243b}'
+        'section{border-top:1px solid #dce1eb;padding:.6rem 0 1.2rem}h2{font-size:1.2rem}'
+        'div{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left}'
+        'thead,pre{background:#f4f5fb}td,th{padding:.55rem;border-bottom:1px solid #dce1eb}'
+        'summary{color:#4036b4;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem}</style>'
+        f'<h1>对照评测结果</h1><p>纳入 {result["case_count"]} 例 · 排除练习样例 {result["pilot_cases_excluded"]} 例</p>'
+        '<div><table><thead><tr><th>实验条件</th><th>状态正确</th><th>标签判断正确</th><th>微平均 F1</th>'
+        '<th>定位判断正确</th><th>保留未知</th><th>误判为确定</th></tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody></table></div>'
+        '<p>标签按双方均能判定用途的案例计算，每例判断六项。定位以仲裁给出明确判断的案例为分母。</p>'
+        f'{"".join(details)}<p>{html.escape(result["interpretation"])}</p></html>'
     )
 
 

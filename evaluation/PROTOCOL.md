@@ -54,7 +54,7 @@
 - 每个条件报告纳入案例数、状态准确数/总数及各状态的混淆计数。
 - 只在 gold 与预测都可判定用途的案例上计算引用标签 micro precision、recall 和 F1，并同时展示正确标签数与标签判断总数。
 - 对 gold `usage_known=false` 的案例，报告保留未知数/总数及错误确定率。
-- 报告 locator verified 正确数/总数。
+- 定位判断以仲裁给出明确 `locator_verified` 布尔值的案例为分母。仲裁缺失或为 `null` 时排除该项，仲裁明确而预测缺失时计为错误。
 - 报告工具调用、输入 token、输出 token 的总数与可统计案例数。缺失成本数据不当作 0。
 - 展示错误案例的 `case_id` 与 gold/prediction 差异，不能仅给汇总分数。
 
