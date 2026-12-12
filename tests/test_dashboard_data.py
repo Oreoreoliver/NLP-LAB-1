@@ -168,6 +168,8 @@ class DashboardDataTests(unittest.TestCase):
 
         graph = payload["graph_candidates"]
         self.assertEqual(len(graph), group["unique_count"])
+        article = next(row for row in graph if row["citing_work_id"].endswith("W4280522036"))
+        self.assertEqual(article["merged_work_ids"], ["W4307593450"])
         self.assertEqual({row["source_kind"] for row in graph}, {"pilot"})
         self.assertEqual({row["target_work_id"] for row in graph}, {group["target_work_id"]})
         self.assertEqual(graph[0]["citing_work_id"], group["candidates"][0]["citing_work_id"])

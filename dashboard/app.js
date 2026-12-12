@@ -6,7 +6,7 @@
 
   var R_INNER = 0.32;
   var R_OUTER = 0.85;
-  var R_UNKNOWN = 0.95;
+  var R_UNKNOWN = 0.94;
   var GOLDEN_ANGLE = 2.399963229728653;
   var ANGLE_OFFSET = 0.62;
   var SVG_NS = "http://www.w3.org/2000/svg";
@@ -750,6 +750,7 @@
       citing_work_id: raw.citing_work_id,
       citing_title: raw.citing_title || "",
       citing_doi: raw.citing_doi || "",
+      merged_work_ids: raw.merged_work_ids || [],
       publication_year: raw.publication_year === undefined ? null : raw.publication_year,
       priority_score: numberOrNull(raw.priority_score),
       score_contributions: raw.score_contributions || null,
@@ -771,6 +772,7 @@
     if (star.priorityScore === null && candidate.priority_score !== null) star.priorityScore = candidate.priority_score;
     if (!star.scoreContributions && candidate.score_contributions) star.scoreContributions = candidate.score_contributions;
     if (!star.ledgerRow?.verified_honors) star.honors = candidate.honors;
+    star.mergedIds = [...new Set([...star.mergedIds, ...candidate.merged_work_ids])];
     star.screening = candidate.screening;
     star.scholar = candidate.scholar;
     star.handoff = candidate.handoff;
@@ -798,7 +800,7 @@
     star.sourceLabel = star.sourceKind === "formal"
       ? "正式检索"
       : star.sourceKind === "pilot" ? "练习样例" : "来源未标注 · 按练习样例处理";
-    star.searchText = (star.citingTitle + " " + star.citingId).toLowerCase();
+    star.searchText = [star.citingTitle, star.citingId, star.citingDoi, ...star.mergedIds].join(" ").toLowerCase();
   }
 
   function buildStars(data) {
@@ -814,6 +816,7 @@
         targetId: normalizeWorkId(row.target_work_id),
         targetTitle: row.target_title || "",
         citingId: normalizeWorkId(row.citing_work_id),
+        mergedIds: row.merged_work_ids || [],
         citingTitle: row.citing_title || "",
         citingDoi: row.citing_doi || "",
         publicationYear: null,
@@ -841,6 +844,7 @@
           targetId: normalizeWorkId(candidate.target_work_id),
           targetTitle: "",
           citingId: normalizeWorkId(candidate.citing_work_id),
+          mergedIds: [],
           citingTitle: "",
           citingDoi: "",
           publicationYear: null,
@@ -966,7 +970,9 @@
       } else {
         radius = R_INNER + (1 - (star.priorityScore - min) / (max - min)) * (R_OUTER - R_INNER);
       }
-      var spot = placeStar(radius, index * GOLDEN_ANGLE + ANGLE_OFFSET, placed);
+      var spot = known.length
+        ? placeStar(radius, index * GOLDEN_ANGLE + ANGLE_OFFSET, placed)
+        : polar(radius, (index + 0.5) * 2 * Math.PI / ordered.length);
       placed.push(spot);
       star.geometry = spot;
     });
@@ -1239,9 +1245,14 @@
     document.getElementById("target-position").textContent =
       "切换代表作 " + (state.targets.indexOf(target) + 1) + " / " + state.targets.length;
     var located = target.stars.filter(star => star.progress === "reviewed" || star.progress === "grouped_ambiguous").length;
-    countsNode.textContent = target.retrieval?.status === "query_failed"
-      ? "引用检索失败 · " + target.retrieval.error
-      : total + " 篇引用候选 · " + located + " 篇已登记正文位置";
+    if (target.retrieval?.status === "query_failed") {
+      countsNode.textContent = "引用检索失败 · " + target.retrieval.error;
+    } else {
+      countsNode.append(
+        h("span", {}, [h("strong", { text: total }), "引用候选"]),
+        h("span", {}, [h("strong", { text: located }), "已定位正文"])
+      );
+    }
 
     var pilotCount = target.stars.filter(function (star) { return star.pilot; }).length;
     tagNode.hidden = false;
@@ -1281,6 +1292,8 @@
 
     var defs = [
       { radius: R_INNER, className: "guide" },
+      { radius: 0.6, className: "guide guide-mid" },
+      { radius: 0.87, className: "guide guide-ticks" },
       { radius: R_OUTER, className: "guide guide-major" }
     ];
     if (hasUnknown) defs.push({ radius: R_UNKNOWN, className: "guide guide-unknown" });
@@ -1291,6 +1304,7 @@
       circle.setAttribute("cy", "50");
       circle.setAttribute("r", (def.radius * 50).toFixed(2));
       circle.setAttribute("class", def.className);
+      if (def.className === "guide guide-ticks") circle.setAttribute("pathLength", "126");
       svg.appendChild(circle);
     });
   }
@@ -1354,7 +1368,7 @@
   }
 
   function labelCount() {
-    if (window.matchMedia && window.matchMedia(NARROW_QUERY).matches) return LABEL_COUNT_NARROW;
+    if (window.matchMedia(NARROW_QUERY).matches && currentTarget().stars.length > LABEL_COUNT) return LABEL_COUNT_NARROW;
     return LABEL_COUNT;
   }
 
@@ -1370,13 +1384,16 @@
     container.textContent = "";
 
     labelCandidates(visible).forEach(function (star) {
+      var nature = star.confirmedLabels.map(label => LABEL_NAMES[label]).join(" · ");
+      var title = star.rank === null && star.ledgerRow ? nature || progressName(star.progress) : briefTitle(star.citingTitle);
+      var honor = star.verifiedHonors[0];
       container.appendChild(h("span", {
-        className: "node-label",
-        text: star.rank === null && star.ledgerRow
-          ? star.confirmedLabels.map(label => LABEL_NAMES[label]).join(" · ") || progressName(star.progress)
-          : briefTitle(star.citingTitle),
+        className: "node-label label-" + star.status,
         attrs: { "data-star-key": star.key }
-      }));
+      }, [
+        h("span", { text: title }),
+        honor ? h("small", { text: honorTitle(honor) }) : null
+      ]));
     });
 
     positionLabels();
@@ -1393,9 +1410,9 @@
     };
   }
 
-  function placeLabelRect(size, star, width, height, placed, core) {
+  function placeLabelRect(size, margin, star, width, height, placed, core) {
     var pad = 6;
-    var gap = Math.max(14, size * 0.024);
+    var gap = size < 380 ? 14 : 21;
     var cx = star.geometry.x * size;
     var cy = star.geometry.y * size;
 
@@ -1410,24 +1427,15 @@
       [cx - gap - width, cy + gap]
     ];
 
-    var best = null;
-    var bestPenalty = Infinity;
-
-    candidates.forEach(function (candidate, index) {
-      var x = clamp(candidate[0], pad, size - width - pad);
-      var y = clamp(candidate[1], pad, size - height - pad);
-      var penalty = index;
-      if (core && overlaps(x, y, width, height, core.x, core.y, core.w, core.h)) penalty += 100;
-      placed.forEach(function (rect) {
-        if (overlaps(x, y, width, height, rect.x, rect.y, rect.w, rect.h)) penalty += 50;
-      });
-      if (penalty < bestPenalty) {
-        bestPenalty = penalty;
-        best = { x: x, y: y, w: width, h: height };
-      }
-    });
-
-    return best;
+    if (cx < size / 2) [candidates[0], candidates[1]] = [candidates[1], candidates[0]];
+    for (const [left, top] of candidates) {
+      const x = clamp(left, pad - margin, size + margin - width - pad);
+      const y = clamp(top, pad, size - height - pad);
+      if (core && overlaps(x, y, width, height, core.x, core.y, core.w, core.h)) continue;
+      if (placed.some(rect => overlaps(x, y, width, height, rect.x, rect.y, rect.w, rect.h))) continue;
+      return { x, y, w: width, h: height };
+    }
+    return null;
   }
 
   function positionLabels() {
@@ -1438,6 +1446,7 @@
     var size = field.clientWidth;
     if (!size) return;
 
+    var margin = (field.parentElement.clientWidth - size) / 2;
     var core = coreRect();
     var placed = Array.from(field.querySelectorAll(".node"), node => ({
       x: node.offsetLeft - 12, y: node.offsetTop - 12, w: 24, h: 24
@@ -1447,10 +1456,13 @@
     Array.prototype.forEach.call(labels, function (label) {
       var star = starByKey(label.getAttribute("data-star-key"));
       if (!star || !star.geometry) return;
+      label.hidden = false;
       var width = label.offsetWidth;
       var height = label.offsetHeight;
       if (!width || !height) return;
-      var spot = placeLabelRect(size, star, width, height, placed, core);
+      var spot = placeLabelRect(size, margin, star, width, height, placed, core);
+      label.hidden = !spot;
+      if (!spot) return;
       label.style.left = spot.x.toFixed(1) + "px";
       label.style.top = spot.y.toFixed(1) + "px";
       placed.push(spot);
@@ -1477,8 +1489,8 @@
     var visible = target ? visibleStars() : [];
     var hasUnknown = visible.some(function (star) { return !star.scoreKnown; });
     document.querySelector(".plot-foot").textContent = target?.stars.some(star => star.scoreKnown)
-      ? "越靠近中心，正文核查优先级越高。点选节点查看证据。"
-      : "暂无核查优先分。点选节点查看证据。";
+      ? "越靠近中心，核查优先级越高 · 点击查看证据"
+      : "未提供优先分，等距排列 · 点击查看证据";
 
     renderCore();
     document.getElementById("atlas-core").hidden = !visible.length;
@@ -1526,6 +1538,7 @@
     toggleClass(document.querySelectorAll("#atlas-stars [data-star-key]"), "is-hover", hover);
     toggleClass(document.querySelectorAll("#atlas-spokes [data-star-key]"), "is-hover", hover);
     toggleClass(document.querySelectorAll("#atlas-list [data-star-key]"), "is-hover", hover);
+    toggleClass(document.querySelectorAll("#atlas-labels [data-star-key]"), "is-hover", hover);
 
     var field = document.getElementById("atlas-field");
     if (field) field.setAttribute("data-hover", hover ? "true" : "false");
@@ -1888,6 +1901,9 @@
     var year = yearText(star);
     if (year) meta.appendChild(h("span", { className: "num", text: year }));
     if (star.citingDoi) meta.appendChild(linkNode(star.citingDoi, star.citingDoi));
+    if (star.mergedIds.length) {
+      meta.append("合并版本（计为一篇）", ...star.mergedIds.map(id => linkNode("https://openalex.org/" + id, id)));
+    }
 
     [
       drawerBadges(star),
@@ -1931,7 +1947,7 @@
       h("span", { text: star.confirmedLabels.length
         ? star.confirmedLabels.map(label => LABEL_NAMES[label]).join(" · ") : STAR_STATUS_SHORT[star.status] })
     ]));
-    if (star.verifiedHonors.length) meta.push(h("span", { className: "index-honor", text: "荣誉 " + star.verifiedHonors.length }));
+    if (star.verifiedHonors.length) meta.push(h("span", { className: "index-honor", text: star.verifiedHonors.map(honorTitle).join(" · ") }));
     if (star.pilot && !allStarsPilot()) meta.push(h("span", { className: "index-pilot", text: "练习样例" }));
 
     return h("button", {
@@ -1942,9 +1958,9 @@
         "aria-pressed": active ? "true" : "false"
       }
     }, [
-      h("span", {
+      star.rank === null ? null : h("span", {
         className: "index-rank",
-        text: star.rank === null ? "—" : "#" + star.rank,
+        text: "#" + star.rank,
         title: "核查优先级次序（分值只决定优先级与半径）"
       }),
       h("span", { className: "index-main" }, [
@@ -2005,6 +2021,7 @@
   }
 
   function renderFilterSummary() {
+    document.getElementById("control-reset").hidden = !isFiltered() && document.getElementById("filter-panel").hidden;
     var countNode = document.getElementById("filter-summary-count");
     var detail = document.getElementById("filter-summary");
     var target = currentTarget();
@@ -2432,6 +2449,7 @@
       var open = panel.hidden;
       panel.hidden = !open;
       button.setAttribute("aria-expanded", open ? "true" : "false");
+      if (panelId === "filter-panel") renderFilterSummary();
       if (!open) return;
       if (panelId === "filter-panel") {
         var first = panel.querySelector("select, input, button");
@@ -2534,7 +2552,7 @@
 
     var starTrigger = target.closest("[data-star-key]");
     if (starTrigger) {
-      if (starTrigger.closest("#atlas-stars")) {
+      if (starTrigger.closest("#atlas-stars, #atlas-labels")) {
         selectStar(starTrigger.getAttribute("data-star-key"), "stars");
         return;
       }
@@ -2584,7 +2602,7 @@
   }
 
   function hoverScopeOf(trigger) {
-    if (trigger.closest("#atlas-stars")) return "stars";
+    if (trigger.closest("#atlas-stars, #atlas-labels")) return "stars";
     if (trigger.closest("#atlas-list")) return "list";
     return null;
   }
@@ -2620,6 +2638,16 @@
   document.getElementById("control-search").addEventListener("input", applyFilters);
   document.getElementById("control-source").addEventListener("change", applyFilters);
   document.getElementById("control-reset").addEventListener("click", resetFilters);
+
+  var present = document.getElementById("present");
+  present.hidden = !document.fullscreenEnabled;
+  present.addEventListener("click", function () {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  });
+  document.addEventListener("fullscreenchange", function () {
+    present.querySelector("span").textContent = document.fullscreenElement ? "退出全屏" : "全屏演示";
+  });
 
   bindDisclosure("legend-toggle", "legend-panel");
   bindDisclosure("filter-toggle", "filter-panel");

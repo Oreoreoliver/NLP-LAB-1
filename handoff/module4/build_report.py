@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from dashboard.build_dashboard_data import _sourced_honors, _work_key, pack, valid_source_url
+from dashboard.build_dashboard_data import _sourced_honors, _work_key, pack, valid_source_url, version_aliases
 from citation_screening import identifier
 from handoff.module4.pdf_evidence import check_pdf, pdf_page
 
@@ -106,10 +106,15 @@ def _locator(value) -> str:
     return str(value) if type(value) is int else ""
 
 
-def _records_to_ledger(rows: list[dict]) -> list[dict]:
+def _records_to_ledger(rows: list[dict], aliases: dict, pilot_retrieval: bool) -> list[dict]:
     by_pair = {}
     for row in sorted(rows, key=_pair_key):
         pair = _pair_key(row)
+        original_id = pair[1]
+        retained = aliases.get(pair) if _is_pilot(row) == pilot_retrieval else None
+        if retained:
+            row = {**row, "citing_work_id": retained}
+            pair = (pair[0], retained)
         occurrences = row.get("occurrences", [])
         evidence = []
         for occurrence in occurrences:
@@ -149,13 +154,15 @@ def _records_to_ledger(rows: list[dict]) -> list[dict]:
             record["manual_corrections"] = row["manual_corrections"]
         if "pilot_id" in row:
             record["pilot_id"] = row["pilot_id"]
+        if retained:
+            record["merged_work_ids"] = [original_id]
         if pair in by_pair:
             previous = by_pair[pair]
             if previous["source_kind"] != record["source_kind"]:
                 raise ValueError(f"Conflicting formal/pilot records for {pair}")
             if any(previous[key] != record[key] for key in ("fulltext", "reference_match", "citation_context")):
                 raise ValueError(f"Conflicting reviews for {pair}. Supply one review per paper pair.")
-            for key in ("occurrences", "decision_trace", "manual_corrections"):
+            for key in ("occurrences", "decision_trace", "manual_corrections", "merged_work_ids"):
                 for item in record.get(key, []):
                     if item not in previous.setdefault(key, []):
                         previous[key].append(item)
@@ -240,7 +247,7 @@ def _attach_honors(ledger: list[dict], groups: list[dict]) -> None:
         row["verified_honors"] = honors
 
 
-def _attach_decisions(ledger: list[dict], path: Path | None) -> None:
+def _attach_decisions(ledger: list[dict], path: Path | None, aliases: dict) -> None:
     if path is None:
         return
     by_pair = {_pair_key(row): row for row in ledger}
@@ -252,6 +259,8 @@ def _attach_decisions(ledger: list[dict], path: Path | None) -> None:
                    for field in ("target_work_id", "citing_work_id")):
             raise ValueError("Decision rows require target_work_id and citing_work_id")
         pair = _pair_key(decision)
+        if pair not in by_pair and pair in aliases:
+            pair = (pair[0], aliases[pair])
         row = by_pair.get(pair)
         if row is None:
             raise ValueError(f"Orphan decision for {pair}")
@@ -452,6 +461,9 @@ def _evidence_html(row: dict) -> str:
     context = row["citation_context"]
     title = row.get("citing_title") or row["citing_work_id"]
     parts = [f'<article><h3>{_text(title)}</h3>']
+    if row.get("merged_work_ids"):
+        merged = "、".join(_text(value) for value in row["merged_work_ids"])
+        parts.append(f'<p class="meta">版本归并：{merged} → {_text(row["citing_work_id"])}，按一篇计。</p>')
     audit = row.get("pdf_audit", {})
     if audit.get("message"):
         parts.append(f'<p class="note">{audit["message"]}</p>')
@@ -748,8 +760,10 @@ def build(
             selected_works[_work_key(key) or key] = work
     ecosystem_records = _ecosystem_records(ecosystem_input)
     scope = _dsh_scope(dsh_run, selected_works, groups, rows + ecosystem_records) if dsh_run else None
-    ledger = _records_to_ledger(rows)
-    _attach_decisions(ledger, decision_input)
+    version_groups = [json.loads(pilot_retrieval_input.read_text(encoding="utf-8"))] if pilot_retrieval_input else groups
+    aliases = version_aliases(version_groups or [])
+    ledger = _records_to_ledger(rows, aliases, pilot_retrieval_input is not None)
+    _attach_decisions(ledger, decision_input, aliases)
     if input_path:
         input_dir = input_path.resolve().parent
         for row in ledger:

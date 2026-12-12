@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>引用证据阅览台</title>
+<title>引文星图</title>
 <link rel="stylesheet" href="vendor/tabler/tabler.min.css">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -13,28 +13,26 @@
 <header class="appbar">
   <div class="appbar-inner">
     <a class="brand" href="#workspace">
-      <svg class="brand-mark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-        <g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".45">
-          <path d="M12 12 5 6.5"/>
-          <path d="M12 12 19 8.5"/>
-          <path d="M12 12 8 19"/>
-          <path d="M12 12 18 17"/>
-        </g>
-        <circle cx="12" cy="12" r="3.1" fill="currentColor"/>
-        <circle cx="5" cy="6.5" r="1.9" fill="currentColor"/>
-        <circle cx="19" cy="8.5" r="1.9" fill="currentColor"/>
-        <circle cx="8" cy="19" r="1.6" fill="currentColor"/>
-        <circle cx="18" cy="17" r="1.6" fill="currentColor"/>
+      <svg class="brand-mark" viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+        <circle cx="18" cy="18" r="7" fill="currentColor"/>
+        <ellipse cx="18" cy="18" rx="17" ry="8" transform="rotate(-38 18 18)" fill="none" stroke="currentColor" stroke-width="2"/>
+        <circle cx="10" cy="5" r="3" fill="#17af99"/>
       </svg>
-      <span class="brand-name">引用证据阅览台</span>
+      <span class="brand-name">引文星图</span>
     </a>
     <nav class="appnav" aria-label="页面分区">
-      <a class="appnav-link" href="#workspace">引文图谱</a>
+      <a class="appnav-link" href="#workspace">影响力图谱</a>
       <a class="appnav-link" href="#evidence" data-open="evidence">证据账本</a>
       <a class="appnav-link" href="#coverage" data-open="coverage">覆盖统计</a>
-      <a class="appnav-link" href="#ecosystem" data-open="ecosystem">论文之外的影响</a>
+      <a class="appnav-link" href="#ecosystem" data-open="ecosystem">生态影响</a>
       <!-- report-link -->
     </nav>
+    <button type="button" id="present" hidden>
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/>
+      </svg>
+      <span>全屏演示</span>
+    </button>
   </div>
 </header>
 
@@ -43,23 +41,16 @@
 <main class="shell">
 
   <section class="pagehead" aria-labelledby="target-title">
-    <p class="pagehead-kicker">目标代表作</p>
-    <h1 id="target-title" class="pagehead-title"></h1>
-    <p class="pagehead-meta">
+    <div class="pagehead-meta">
+      <span class="pagehead-kicker">目标代表作</span>
       <label class="target-picker form-select form-select-sm" hidden>
         <span id="target-position"></span>
         <select id="control-target" aria-label="切换代表作"></select>
       </label>
       <span id="source-tag" class="tag" hidden></span>
-      <span id="target-counts" class="pagehead-counts"></span>
-    </p>
-    <div class="outcome-bar" role="group" aria-label="按核查结论筛选">
-      <button type="button" data-facet="outcome" data-value="all">全部 <b></b></button>
-      <button type="button" data-facet="outcome" data-value="positive">正向影响 <b></b></button>
-      <button type="button" data-facet="outcome" data-value="filtered" title="仅有局限讨论或背景提及">已过滤 <b></b></button>
-      <button type="button" data-facet="outcome" data-value="unknown">用途未知 <b></b></button>
-      <button type="button" data-facet="outcome" data-value="pending">待核查 <b></b></button>
     </div>
+    <h1 id="target-title" class="pagehead-title"></h1>
+    <div id="target-counts" class="pagehead-counts"></div>
   </section>
 
   <div class="ws-tabs" role="tablist" aria-label="图谱与论文切换">
@@ -72,13 +63,12 @@
   <section id="workspace" class="workspace" data-pane="graph" aria-label="引文图谱与论文索引">
 
     <div class="card ws-graph" id="pane-graph">
-      <div class="ws-graph-head">
-        <div class="ws-graph-head-text">
-          <h2 class="ws-graph-title" id="graph-heading">引文关系图</h2>
-          <p class="ws-graph-caption">中心为目标代表作，周围为引用它的论文</p>
-        </div>
-        <button type="button" class="btn btn-sm btn-ghost-secondary" id="legend-toggle"
-                aria-expanded="false" aria-controls="legend-panel" aria-label="显示图例与读图说明">图例</button>
+      <div class="outcome-bar" role="group" aria-label="按核查结论筛选">
+        <button type="button" data-facet="outcome" data-value="all">全部 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="positive">正向影响 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="filtered" title="仅有局限讨论或背景提及">已过滤 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="unknown">用途未知 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="pending">待核查 <b></b></button>
       </div>
 
       <div id="legend-panel" class="legend-panel" hidden>
@@ -90,8 +80,8 @@
           <li><span class="mark mark-ambiguous" aria-hidden="true"></span>合引归因不明</li>
           <li><span class="mark mark-core" aria-hidden="true"></span>中心节点：目标代表作</li>
           <li><span class="mark mark-honor" aria-hidden="true"></span>外环：带来源链接的已核验荣誉</li>
-          <li><span class="mark mark-pilot" aria-hidden="true"></span>虚线外圈：练习样例</li>
-          <li><span class="mark mark-unknown" aria-hidden="true"></span>最外圈虚线：分值未知</li>
+          <li><span class="mark mark-pilot" aria-hidden="true"></span>混合数据中，虚线圈为练习样例</li>
+          <li><span class="mark mark-unknown" aria-hidden="true"></span>虚线轨道：分值未知</li>
         </ul>
         <p class="legend-note">连线只表示“该论文引用了目标代表作”。节点之间没有连线，本图不表示论文之间的相似性。半径只由检索分值决定，分值不代表引用性质或荣誉等级。</p>
       </div>
@@ -115,7 +105,12 @@
         </div>
       </div>
 
-      <p class="plot-foot"></p>
+      <div class="plot-tools">
+        <p class="plot-foot"></p>
+        <button type="button" id="legend-toggle" aria-expanded="false" aria-controls="legend-panel">
+          <span aria-hidden="true">ⓘ</span> 图例
+        </button>
+      </div>
     </div>
 
     <aside class="card ws-index" id="pane-list" aria-label="引用论文索引">
@@ -123,10 +118,11 @@
         <div class="index-head-row">
           <h2 class="index-heading" id="index-heading">引用论文</h2>
           <span id="atlas-list-count" class="index-count"></span>
+          <button type="button" id="control-reset" hidden>重置筛选</button>
         </div>
 
         <div class="index-search-row">
-          <label class="visually-hidden" for="control-search">检索引用论文标题</label>
+          <label class="visually-hidden" for="control-search">题名、DOI 或作品 ID</label>
           <div class="input-icon index-search">
             <span class="input-icon-addon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -136,14 +132,14 @@
               </svg>
             </span>
             <input type="search" id="control-search" class="form-control form-control-sm"
-                   placeholder="检索引用论文标题" autocomplete="off">
+                   placeholder="题名、DOI 或作品 ID" autocomplete="off">
           </div>
           <button type="button" class="btn btn-sm btn-outline-secondary index-filter-btn" id="filter-toggle"
-                  aria-expanded="false" aria-controls="filter-panel" aria-label="展开更多筛选工具箱" title="更多筛选">
+                  aria-expanded="false" aria-controls="filter-panel" aria-label="更多筛选" title="更多筛选">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M4 5h16l-6.3 7.4v5.6l-3.4 1.9v-7.5z"/>
-            </svg>更多筛选
+            </svg>筛选
           </button>
         </div>
 
@@ -154,7 +150,7 @@
           </select>
         </div>
 
-        <p id="filter-summary-count" class="index-count index-filter-count"></p>
+        <p id="filter-summary-count" class="visually-hidden" role="status"></p>
       </div>
 
       <div id="filter-panel" class="filter-panel" hidden>
@@ -207,11 +203,7 @@
           </div>
         </fieldset>
 
-        <div class="filter-actions">
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="control-reset"
-                  aria-label="重置全部筛选条件">重置筛选</button>
-          <p id="filter-summary" class="filter-summary" role="status"></p>
-        </div>
+        <p id="filter-summary" class="filter-summary" role="status"></p>
       </div>
 
       <div id="atlas-list" class="list-group list-group-flush index-list" role="group" aria-label="引用论文索引"></div>

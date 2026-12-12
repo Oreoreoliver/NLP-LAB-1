@@ -22,6 +22,40 @@ def record(citing_id, *, fulltext="parsed", context="reviewed", occurrences=None
 
 
 class ModuleFourReportingTests(unittest.TestCase):
+    def test_upstream_version_merge_counts_once_and_keeps_distinct_passages(self):
+        passage = {"evidence_key": "first", "excerpt": "We use it", "locator": "p. 2", "labels": ["method_adoption"]}
+        preprint = {**record("https://openalex.org/W12", occurrences=[passage]), "target_work_id": "W1"}
+        article = {**preprint, "citing_work_id": "W11", "occurrences": [
+            passage, {**passage, "evidence_key": "second", "locator": "p. 5"},
+        ]}
+        group = {
+            "target_work_id": "https://openalex.org/W1",
+            "version_merges": [{"merged_work_id": "W12", "retained_work_id": "W11"}],
+            "candidates": [{"citing_work_id": "W11"}],
+            "fulltext_handoff": [{"citing_work_id": "W11"}],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "citation_evidence.jsonl"
+            retrieval = root / "05_citing_candidates.json"
+            decisions = root / "decisions.jsonl"
+            retrieval.write_text(json.dumps([group]), encoding="utf-8")
+            decisions.write_text(json.dumps({"target_work_id": "W1", "citing_work_id": "W12", "action": "read"}))
+            source.write_text(json.dumps(preprint))
+            first = build(source, root, retrieval_input=retrieval)
+            self.assertEqual(first["entered_review_queue"]["count"], 1)
+            rows = [article, preprint, {**preprint, "target_work_id": "W2"}]
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            result = build(source, root, retrieval_input=retrieval, decision_input=decisions)
+            self.assertEqual(result["outcomes"]["positive"], 2)
+            merged, other = json.loads((root / "evidence.json").read_text(encoding="utf-8"))["papers"]
+            self.assertEqual(merged["citing_work_id"], "W11")
+            self.assertEqual(merged["merged_work_ids"], ["W12"])
+            self.assertEqual(merged["decision_trace"], [{"action": "read"}])
+            self.assertEqual(len(merged["occurrences"]), 2)
+            self.assertEqual(other["citing_work_id"], preprint["citing_work_id"])
+            self.assertIn("W12 → W11", (root / "report.html").read_text(encoding="utf-8"))
+
     def test_dsh_run_previews_all_selected_works_then_accepts_only_matching_reviews(self):
         def write(path, data):
             path.write_text(json.dumps(data), encoding="utf-8")

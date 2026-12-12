@@ -28,6 +28,21 @@ def _work_key(value: str) -> str | None:
     return match[1].upper() if match else None
 
 
+def version_aliases(groups: list[dict]) -> dict[tuple[str, str], str]:
+    """Follow only the version decisions recorded by the retrieval stage, per target."""
+    aliases = {}
+    for group in groups:
+        target = _work_key(group.get("target_work_id") or "")
+        if not target:
+            continue
+        for merge in group.get("version_merges", []):
+            merged = _work_key(merge["merged_work_id"])
+            retained = _work_key(merge["retained_work_id"])
+            if merged and retained and merged != retained:
+                aliases[target, merged] = retained
+    return aliases
+
+
 def valid_source_url(url: str | None) -> bool:
     if not isinstance(url, str) or any(char.isspace() for char in url):
         return False
@@ -60,7 +75,8 @@ def _graph_candidates(path: Path, source_kind: str) -> list[dict]:
     memberships = {
         field: {} for field in ("candidates", "outside_budget", "important_scholar_citations", "fulltext_handoff")
     }
-    for group in [data] if pilot else data:
+    groups = [data] if pilot else data
+    for group in groups:
         target_id = group.get("target_work_id")
         target_key = _work_key(target_id or "")
         if target_key is None:
@@ -103,6 +119,10 @@ def _graph_candidates(path: Path, source_kind: str) -> list[dict]:
                 for honor in _sourced_honors(candidate.get("honors") or []):
                     if honor not in honors:
                         honors.append(honor)
+    for (target, merged), retained in version_aliases(groups).items():
+        paper = rows.get((target, retained))
+        if paper:
+            paper.setdefault("merged_work_ids", []).append(merged)
     for (target_key, citing_key), row in rows.items():
         status = screening_statuses.get((target_key, citing_key))
         if status is None:

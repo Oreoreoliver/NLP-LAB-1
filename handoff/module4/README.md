@@ -135,7 +135,9 @@ python -B -m unittest discover -s tests
 
 ### 离线浏览
 
-看板以一篇代表作为中心，每个外围节点代表一篇引用候选。越靠近中心，正文核查优先级越高。可以在论文索引中按题名查找候选，也可以直接点图上的节点，查看同一篇论文的归因状态和对应证据。在同一运行中打包模块四输出与 DSH 候选文件，即可离线浏览。
+点击右上角“全屏演示”进入课堂展示。中心是目标代表作，外围每个节点对应一篇引用候选。越靠近中心，正文核查优先级越高；没有分值时等距排列。点选节点、标签或列表中的论文查看原文证据，按 Esc 关闭详情。
+
+论文索引可按题名、DOI 或 OpenAlex 作品 ID 检索。生成报告时，模块四按同一代表作下的 `version_merges` 合并预印本与出版版，保留各处引文，一篇只计一次。两个版本的 ID 都能查到该论文。如果两份记录的全文、参考文献匹配或引用语境核查结果冲突，需由模块三指定实际核查的版本后再构建。
 
 页面控件使用本地的 Tabler 1.8.2。复制看板时请连同 `dashboard/vendor/` 一起复制。论文索引与关系图的联动参考了 [Connected Papers 的 DeepFruits 示例](https://www.connectedpapers.com/main/9397e7acd062245d37350f5c05faf56e9cfae0d6/DeepFruits:-A-Fruit-Detection-System-Using-Deep-Neural-Networks/graph) 和 [Litmaps 示例工作区](https://app.litmaps.com/seed/1987150718)。[Tabler 地图布局](https://preview.tabler.io/map-fullsize.html) · [本地许可证](../../dashboard/vendor/tabler/LICENSE)
 
