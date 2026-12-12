@@ -1,6 +1,6 @@
 # 对照评测
 
-先用 `prepare.py freeze` 生成两份独立标注表，收齐后用 `prepare.py compare` 列出分歧并生成仲裁草稿。命令及填写示例见 [双人标注步骤](PROTOCOL.md#操作步骤)。
+先用 `prepare.py freeze` 生成两份离线标注页，分别发给 A 和 B，并附上同级的 `sources/`（如有）。用两人导出的 JSONL 替换同名空白文件，再用 `prepare.py compare` 生成 `adjudicate.html`，复核后导出仲裁文件。命令及填写示例见 [双人标注步骤](PROTOCOL.md#操作步骤)。
 
 评分入口为仲裁完成的 `adjudicated.jsonl`。使用 `--contexts` 冻结后，在同目录的 `model_runs/` 中分别保存三组原始运行日志。评分时自动按案例编号读取模型回答并核对共同输入，原始仲裁文件只读。字段见 [独立运行记录](PROTOCOL.md#独立运行记录)。旧版手工填写的 `predictions` 仍可单独评分。
 

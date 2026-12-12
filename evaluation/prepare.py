@@ -11,13 +11,23 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dashboard.build_dashboard_data import _read_jsonl, _work_key
-from evaluation.evaluate import CONDITIONS, validate_annotation
+from evaluation.evaluate import CONDITIONS, LABEL_NAMES, STATUSES, validate_annotation
 
 
 def _write_new(path: Path, records: list[dict]) -> None:
     with path.open("x", encoding="utf-8") as output:
         for row in records:
             output.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def _write_form(directory: Path, filename: str, cases: list[dict], person: str | None = None) -> None:
+    template = Path(__file__).with_name("annotate.html").read_text(encoding="utf-8")
+    data = json.dumps({"person": person, "cases": cases, "labels": LABEL_NAMES, "statuses": STATUSES},
+                      ensure_ascii=False).replace("<", r"\u003c")
+    key = sha256(data.encode("utf-8")).hexdigest()
+    page = template.replace("<!--draft-key-->", key).replace("<!--annotation-data-->", data)
+    with (directory / filename).open("x", encoding="utf-8") as output:
+        output.write(page)
 
 
 def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> int:
@@ -91,6 +101,7 @@ def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> in
     } for key in cases]
     for person in ("A", "B"):
         _write_new(directory / f"annotations_{person}.jsonl", blanks)
+        _write_form(directory, f"annotate_{person}.html", list(cases.values()), person)
     return len(cases)
 
 
@@ -129,6 +140,7 @@ def annotated_cases(directory: Path) -> list[dict]:
 def compare(directory: Path) -> int:
     drafts = annotated_cases(directory)
     _write_new(directory / "adjudication_draft.jsonl", drafts)
+    _write_form(directory, "adjudicate.html", drafts)
     return sum(bool(row["disagreements"]) for row in drafts)
 
 
@@ -143,9 +155,9 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "freeze":
         count = freeze(args.ledger, args.output_dir, contexts=args.contexts)
-        print(f"已冻结 {count} 对论文，已生成 A、B 两份空白标注。")
+        print(f"已冻结 {count} 对论文。请分别打开 annotate_A.html 和 annotate_B.html 独立标注。")
     else:
-        print(f"有 {compare(args.dir)} 对论文存在分歧，请审核 adjudication_draft.jsonl。")
+        print(f"有 {compare(args.dir)} 对论文存在分歧。请打开 adjudicate.html 复核并导出仲裁结果。")
 
 
 if __name__ == "__main__":

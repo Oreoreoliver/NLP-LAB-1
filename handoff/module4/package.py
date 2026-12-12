@@ -29,7 +29,8 @@ REPORT_CODE = (
     "dashboard/build_dashboard_data.py", "dashboard/app.js", "dashboard/index.html", "dashboard/styles.css",
     "dashboard/sky.webp", "dashboard/nucleus.webp",
     "dashboard/vendor/tabler/LICENSE", "dashboard/vendor/tabler/tabler.min.css",
-    "evaluation/evaluate.py", "evaluation/prepare.py", "evaluation/PROTOCOL.md", "evaluation/README.md",
+    "evaluation/evaluate.py", "evaluation/prepare.py", "evaluation/annotate.html",
+    "evaluation/PROTOCOL.md", "evaluation/README.md",
 )
 RUN_FILES = (
     "input.json", "01_identity.json", "01_identity_initial.json", "02_work_catalog.json",

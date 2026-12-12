@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>引文核查</title>
+<style>
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: #f4f7fb; color: #152943; font: 15px/1.6 Inter, "Segoe UI", "Microsoft YaHei", sans-serif }
+header { background: #10213b; color: white }
+nav, main { width: min(1080px, 94%); margin: auto }
+nav, .row, #sources { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
+nav { padding: 15px 0 }
+nav strong { font-size: 19px }
+nav span { color: #b9d9fa; margin-right: auto }
+main { padding: 28px 0 }
+button, select, textarea, input { font: inherit; color: inherit; background: white; border: 1px solid #c9d4e2; border-radius: 8px; padding: 8px 12px }
+button, select, label { cursor: pointer }
+button { color: #214b85; font-weight: 600 }
+button:hover, select:hover { border-color: #2964bc }
+button:disabled { opacity: .45; cursor: default }
+button.primary { background: #214f91; border-color: transparent; color: white }
+#export { color: #082d37; background: #8de6d7; border: none }
+:focus-visible { outline: 3px solid #548eda; outline-offset: 2px }
+input[type=checkbox] { accent-color: #1859a3; width: 16px; height: 16px; vertical-align: middle; margin: 0 6px 2px 0 }
+textarea { width: 100%; resize: vertical; display: block }
+select, input { min-width: 0; max-width: 100% }
+#jump { flex: 1 }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 30px; margin-top: 24px }
+aside, article, section { min-width: 0; overflow-wrap: anywhere }
+aside { padding: 12px 0 }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: 23px; line-height: 1.35; margin-bottom: 16px }
+h2 { font-size: 17px; line-height: 1.5 }
+h3, .caption, small { font-size: 14px; color: #536986; font-weight: 500 }
+aside h3 { margin: 0 0 6px }
+aside h2 { margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid #d2ddeb }
+a { color: #1956a2; text-underline-offset: 4px }
+#sources { margin: 8px 0 }
+#sources a:first-child { font-weight: 600 }
+article { padding: clamp(16px, 2.4vw, 30px); background: white; border: 1px solid #dce4ef; border-radius: 16px; box-shadow: 0 6px 20px #19315306 }
+.fields, #answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
+.fields select { display: block; margin-top: 6px; width: 100% }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 8px }
+.choices label { border-radius: 7px; padding: 6px 10px; background: #f2f5fa }
+.choices label:has(:checked) { color: #164e88; background: #e3efff }
+section:not([hidden]) + section, #tags, #quotes, #decision { margin-top: 22px }
+#differences { color: #925114; font-weight: 600; margin-bottom: 10px }
+#answers > div, .passage { padding: 14px; border-radius: 10px; background: #f3f6fa }
+#answers p { margin: 6px 0 }
+blockquote { margin: 10px 0; padding-left: 10px; border-left: 2px solid #79a5d9; white-space: pre-wrap }
+.passage { margin-top: 10px }
+.passage .row { margin-top: 8px }
+.passage input { flex: 1; width: 110px }
+.passage button { padding: 5px; background: none; border: none }
+#add { margin-left: auto; padding: 5px 10px }
+#reason { margin: 6px 0 14px }
+footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid #dce4ef }
+#notice { color: #a44414; margin-bottom: 8px }
+#save { flex: 1; font-size: 13px; color: #536986 }
+@media(max-width: 780px) {
+  main { padding: 16px 0 }
+  .grid { grid-template-columns: 1fr; gap: 12px; margin-top: 12px }
+  aside h2 { padding: 0; border: 0; margin-bottom: 12px }
+  h1 { font-size: 19px; margin-bottom: 8px }
+  nav strong { font-size: 16px }
+  button, select { padding: 7px 9px }
+}
+@media(max-width: 480px) {
+  #answers, .fields { grid-template-columns: 1fr }
+  #save { flex-basis: 100% }
+  nav { gap: 7px; font-size: 14px }
+}
+</style>
+<header><nav>
+  <strong id="heading">引文核查</strong><span id="progress"></span>
+  <button id="export">导出结果 ↓</button>
+</nav></header>
+<main>
+  <div class="row">
+    <button id="prev">← 上一篇</button>
+    <select id="jump" aria-label="选择论文对"></select>
+    <button id="next">下一篇 →</button>
+  </div>
+  <div class="grid">
+    <aside>
+      <h3>目标代表作</h3><h2 id="target"></h2>
+      <h3>引用论文</h3><h1 id="citing"></h1>
+      <p class="caption" id="version"></p>
+      <div id="sources"></div>
+    </aside>
+    <article>
+      <section id="comparison" hidden>
+        <p id="differences"></p>
+        <div id="answers"></div>
+      </section>
+      <section class="fields">
+        <label>正文核查<select id="status"><option value="">选择状态</option></select></label>
+        <label>位置核验<select id="verified">
+          <option value="null">无法判断</option><option value="true">定位正确</option><option value="false">定位有误</option>
+        </select></label>
+      </section>
+      <div id="tags" hidden>
+        <h2>引用用途 <small>可多选，用途未知时留空</small></h2>
+        <div class="choices" id="labels"></div>
+      </div>
+      <div id="quotes">
+        <div class="row"><h2>原文证据</h2><button id="add">＋ 添加短引</button></div>
+        <div id="passages"></div>
+      </div>
+      <div id="decision" hidden>
+        <label>仲裁理由<textarea id="reason" rows="2" placeholder="有分歧时，说明原文如何支持最终判断"></textarea></label>
+        <label><input id="confirm" type="checkbox">已核对本篇，确认仲裁结果</label>
+      </div>
+      <footer>
+        <p id="notice" role="alert"></p>
+        <div class="row"><span id="save"></span><button class="primary" id="advance">下一篇待完成 →</button></div>
+      </footer>
+    </article>
+  </div>
+</main>
+<template id="passage">
+  <div class="passage">
+    <textarea rows="3" aria-label="原文短引" placeholder="粘贴含引用标记的原文"></textarea>
+    <div class="row">
+      <input aria-label="页码或章节" placeholder="PDF 页码或章节">
+      <a target="_blank" rel="noopener">看原文 ↗</a>
+      <button>移除</button>
+    </div>
+  </div>
+</template>
+<script id="data" type="application/json"><!--annotation-data--></script>
+<script>
+const el = id => document.getElementById(id);
+const {person, cases, labels, statuses} = JSON.parse(el("data").textContent);
+const arbitration = person === null;
+const key = "citation-review:<!--draft-key-->";
+const fieldNames = {citation_context_status:"核查状态", usage_known:"用途是否已知", labels:"引用用途", locator_verified:"定位判断", evidence:"原文证据"};
+const verification = {true:"定位正确", false:"定位有误", null:"无法判断"};
+let index = 0;
+let drafts = cases.map(item => ({
+  answer: structuredClone(item.gold) || {citation_context_status:"", labels:[], usage_known:false, locator_verified:null, evidence:[]},
+  reason:"", confirmed:false
+}));
+try {
+  const saved = localStorage.getItem(key);
+  if (saved) drafts = JSON.parse(saved);
+} catch {
+  el("save").textContent = "无法读取本地草稿，请在本页完成并导出";
+}
+
+function node(tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+function needsQuote(status) {
+  return status === "reviewed" || status === "grouped_attribution_ambiguous";
+}
+
+function issue(draft, i) {
+  const answer = draft.answer;
+  if (!answer.citation_context_status) return "请选择正文核查状态";
+  if (needsQuote(answer.citation_context_status) && !answer.evidence.length) return "请添加原文短引和位置";
+  if (answer.evidence.some(item => !item.excerpt.trim() || !item.locator)) return "请补全短引和位置，或移除空白片段";
+  if (arbitration && cases[i].disagreements.length && !draft.reason.trim()) return "请填写仲裁理由";
+  if (arbitration && !draft.confirmed) return "请确认本篇仲裁结果";
+  return "";
+}
+
+function progress() {
+  let count = 0;
+  drafts.forEach((draft, i) => {
+    const done = !issue(draft, i);
+    if (done) count++;
+    const item = cases[i];
+    el("jump").options[i].text = (done ? "✓ " : "") + (i + 1) + " · " + (item.citing_title || item.case_id);
+  });
+  el("progress").textContent = count + " / " + cases.length + " 已完成";
+  el("advance").hidden = count === cases.length;
+}
+
+function changed(confirm = false) {
+  el("notice").textContent = "";
+  drafts[index].confirmed = el("confirm").checked = confirm;
+  progress();
+  try {
+    localStorage.setItem(key, JSON.stringify(drafts));
+    el("save").textContent = "草稿已暂存到本机浏览器";
+  } catch {
+    el("save").textContent = "无法暂存，请在关闭页面前完成并导出";
+  }
+}
+
+function locationText(locator) {
+  if (!locator) return "";
+  if (typeof locator !== "object") return String(locator);
+  return Object.entries(locator).map(([name, value]) => name === "page" ? "第 " + value + " 页" : value).join(" · ");
+}
+
+function renderPassages() {
+  const evidence = drafts[index].answer.evidence;
+  const file = cases[index].fulltext.local_file;
+  el("passages").replaceChildren();
+  evidence.forEach((item, i) => {
+    const box = el("passage").content.firstElementChild.cloneNode(true);
+    const quote = box.querySelector("textarea");
+    const location = box.querySelector("input");
+    const link = box.querySelector("a");
+    function pageLink() {
+      const page = item.locator?.page;
+      link.hidden = !file || !page;
+      if (!link.hidden) link.href = file + "#page=" + encodeURIComponent(page);
+    }
+    quote.value = item.excerpt;
+    location.value = item.locator?.page ?? locationText(item.locator);
+    quote.oninput = () => { item.excerpt = quote.value; changed(); };
+    location.oninput = () => {
+      const value = location.value.trim();
+      item.locator = null;
+      if (value) item.locator = /^[1-9]\d*$/.test(value) ? {page:Number(value)} : {section:value};
+      pageLink();
+      changed();
+    };
+    box.querySelector("button").onclick = () => {
+      evidence.splice(i, 1);
+      renderPassages();
+      changed();
+    };
+    pageLink();
+    el("passages").append(box);
+  });
+}
+
+function compare(item) {
+  el("differences").textContent = item.disagreements.length
+    ? "分歧涉及" + item.disagreements.map(field => fieldNames[field]).join("、") : "两份判断一致";
+  el("answers").replaceChildren();
+  for (const [name, answer] of Object.entries(item.annotations)) {
+    const box = document.createElement("div");
+    box.append(node("strong", name + " · " + statuses[answer.citation_context_status]),
+      node("p", answer.labels.map(key => labels[key]).join("、") || "用途未知"),
+      node("small", verification[answer.locator_verified]));
+    for (const evidence of answer.evidence) {
+      box.append(node("blockquote", evidence.excerpt), node("p", locationText(evidence.locator)));
+    }
+    const use = node("button", "采用 " + name);
+    use.onclick = () => {
+      drafts[index].answer = structuredClone(answer);
+      changed();
+      render(index);
+    };
+    box.append(use);
+    el("answers").append(box);
+  }
+}
+
+function render(i) {
+  index = i;
+  const item = cases[i];
+  const {answer, reason, confirmed} = drafts[i];
+  el("jump").selectedIndex = i;
+  el("prev").disabled = i === 0;
+  el("next").disabled = i === cases.length - 1;
+  el("target").textContent = item.target_title || item.target_work_id;
+  el("citing").textContent = item.citing_title || item.citing_work_id;
+  const source = item.fulltext;
+  el("version").textContent = [item.case_id, source.version].filter(Boolean).join(" · ");
+  const links = el("sources");
+  links.replaceChildren();
+  for (const [name, url] of [["冻结 PDF", source.local_file], ["来源", source.final_url || source.url], ["DOI", item.citing_doi]]) {
+    if (!url || !/^(https?:\/\/|sources\/[0-9a-f]{64}\.pdf$)/i.test(url)) continue;
+    const link = node("a", name + " ↗");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    links.append(link);
+  }
+  if (!links.childElementCount) links.textContent = "未提供原文链接";
+  if (arbitration) compare(item);
+  el("status").value = answer.citation_context_status;
+  el("verified").value = String(answer.locator_verified);
+  el("tags").hidden = answer.citation_context_status !== "reviewed";
+  for (const box of el("labels").querySelectorAll("input")) box.checked = answer.labels.includes(box.value);
+  renderPassages();
+  el("reason").value = reason;
+  el("confirm").checked = confirmed;
+  el("notice").textContent = "";
+}
+
+el("heading").textContent = document.title = arbitration ? "引文仲裁" : "独立标注 · " + person;
+el("comparison").hidden = el("decision").hidden = !arbitration;
+cases.forEach(() => el("jump").add(new Option()));
+for (const [value, label] of Object.entries(statuses)) el("status").add(new Option(label, value));
+for (const [value, name] of Object.entries(labels)) {
+  const label = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.value = value;
+  label.append(box, name);
+  el("labels").append(label);
+}
+el("labels").onchange = () => {
+  const answer = drafts[index].answer;
+  answer.labels = Array.from(el("labels").querySelectorAll(":checked"), box => box.value);
+  answer.usage_known = answer.labels.length > 0;
+  changed();
+};
+el("add").onclick = () => {
+  drafts[index].answer.evidence.push({excerpt:"", locator:null});
+  renderPassages();
+  changed();
+  el("passages").lastElementChild.querySelector("textarea").focus();
+};
+el("status").onchange = () => {
+  const answer = drafts[index].answer;
+  answer.citation_context_status = el("status").value;
+  if (answer.citation_context_status !== "reviewed") {
+    answer.labels = [];
+    answer.usage_known = false;
+  }
+  if (needsQuote(answer.citation_context_status)) {
+    if (!answer.evidence.length) answer.evidence.push({excerpt:"", locator:null});
+  } else {
+    answer.evidence = answer.evidence.filter(item => item.excerpt || item.locator);
+  }
+  changed();
+  render(index);
+};
+el("verified").onchange = () => {
+  drafts[index].answer.locator_verified = JSON.parse(el("verified").value);
+  changed();
+};
+el("reason").oninput = () => { drafts[index].reason = el("reason").value; changed(); };
+el("confirm").onchange = () => changed(el("confirm").checked);
+el("prev").onclick = () => render(index - 1);
+el("next").onclick = () => render(index + 1);
+el("jump").onchange = () => render(el("jump").selectedIndex);
+function showIssue(i) {
+  render(i);
+  el("notice").textContent = issue(drafts[i], i);
+  el("notice").scrollIntoView({block:"nearest"});
+}
+el("advance").onclick = () => {
+  if (issue(drafts[index], index)) return showIssue(index);
+  const next = drafts.findIndex((draft, i) => i > index && issue(draft, i));
+  render(next < 0 ? drafts.findIndex(issue) : next);
+  el("jump").scrollIntoView({block:"nearest"});
+};
+el("export").onclick = () => {
+  const incomplete = drafts.findIndex(issue);
+  if (incomplete !== -1) return showIssue(incomplete);
+  const rows = cases.map((item, i) => {
+    const {answer, reason} = drafts[i];
+    if (!arbitration) return {case_id:item.case_id, ...answer};
+    return {...item, gold:answer, adjudication:{status:"confirmed", reason}};
+  });
+  const file = new Blob(rows.map(row => JSON.stringify(row) + "\n"), {type:"application/x-ndjson"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = arbitration ? "adjudicated.jsonl" : "annotations_" + person + ".jsonl";
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+progress();
+render(0);
+</script>
+</html>

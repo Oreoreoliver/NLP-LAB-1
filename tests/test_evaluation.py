@@ -69,6 +69,8 @@ class EvaluationTests(unittest.TestCase):
             unknown = {"citation_context_status": "not_checked", "usage_known": False, "locator_verified": None,
                        "labels": [], "evidence": []}
             for person in "AB":
+                page = (folder / f"annotate_{person}.html").read_text(encoding="utf-8")
+                self.assertNotIn("Second input", page)
                 write(folder / f"annotations_{person}.jsonl", [
                     {"case_id": item["case_id"], **unknown} for item in inputs
                 ])
@@ -127,6 +129,7 @@ class EvaluationTests(unittest.TestCase):
             (root / pdf).write_bytes(content)
             seen = {
                 "target_work_id": "https://openalex.org/W1", "citing_work_id": "W2",
+                "citing_title": "Title </script> & text",
                 "fulltext": {"status": "parsed", "version": "v1"},
                 "pdf_audit": {"bundled": True, "sha256": digest},
                 "occurrences": [{"excerpt": "hidden", "labels": ["method_adoption"]}],
@@ -140,6 +143,14 @@ class EvaluationTests(unittest.TestCase):
             manifest = (directory / "cases.jsonl").read_text(encoding="utf-8")
             self.assertNotIn("hidden", manifest)
             self.assertNotIn("positive", manifest)
+            def form_data(name):
+                page = (directory / name).read_text(encoding="utf-8")
+                return json.loads(page.split('type="application/json">')[1].split("</script>")[0])
+
+            for person in "AB":
+                form = form_data(f"annotate_{person}.html")
+                self.assertEqual(form["person"], person)
+                self.assertEqual(form["cases"], [json.loads(line) for line in manifest.splitlines()])
             with self.assertRaises(FileExistsError):
                 freeze(source, directory)
             with self.assertRaisesRegex(ValueError, "核查状态"):
@@ -156,6 +167,7 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(compare(directory), 1)
             drafts = (directory / "adjudication_draft.jsonl").read_text(encoding="utf-8").splitlines()
             pending, agreement = map(json.loads, drafts)
+            self.assertEqual(form_data("adjudicate.html")["cases"], [pending, agreement])
             self.assertEqual(pending["disagreements"], ["labels"])
             self.assertIsNone(pending["gold"])
             self.assertEqual(agreement["gold"]["citation_context_status"], "not_checked")

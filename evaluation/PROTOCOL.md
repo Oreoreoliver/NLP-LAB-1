@@ -14,7 +14,9 @@
    python evaluation/prepare.py freeze --ledger report/<run_id>/sample.jsonl --contexts contexts.jsonl --output-dir evaluation/<run_id>
    ```
 
-2. 将新目录中的 `cases.jsonl` 和已有的 `sources/` 分给两人，A 只填 `annotations_A.jsonl`，B 只填 `annotations_B.jsonl`。样本清单仅包含论文标识、题名、来源及版本。两人按 `case_id` 查原文，独立写下判断。下面是一行虚构标注。
+2. A 拿 `annotate_A.html`，B 拿 `annotate_B.html`。如有 `sources/`，给两人各附一份，解压后保持它和页面同级。两人分别用浏览器打开自己的页面，点击「冻结 PDF」查看同一版本。填写引用用途、短引和位置，页码填 PDF 从 1 开始的页序，非数字位置按章节记录。完成后点「导出结果」，将下载的 `annotations_A.jsonl` 和 `annotations_B.jsonl` 放回冻结目录，替换同名空白模板。浏览器暂存的草稿只在本机可用。
+
+   手工标注也可按 `cases.jsonl` 查原文，分别填写各自的空白 JSONL。下面是一行虚构标注。
 
    ```json
    {"case_id":"W1-W2","citation_context_status":"reviewed","labels":["resource_reuse"],"usage_known":true,"locator_verified":true,"evidence":[{"locator":{"page":3},"excerpt":"We evaluate on the dataset released in [8]."}]}
@@ -28,7 +30,9 @@
    python evaluation/prepare.py compare --dir evaluation/<run_id>
    ```
 
-4. 将生成的 `adjudication_draft.jsonl` 复制为同目录的 `adjudicated.jsonl`。每行的 `annotations` 保留两人原始判断，`disagreements` 列出分歧字段。双方完全一致时预填 `gold`，存在分歧时由两人查原文后填写完整 `gold` 和 `adjudication.reason`。逐条复核后将 `adjudication.status` 改成 `confirmed`。
+4. 打开 `adjudicate.html`，对照 A、B 的标注。双方一致时页面会预填答案。有分歧时回查原文，选择「采用 A」或「采用 B」后可继续修改，也可直接填写新判断。记录分歧理由，逐篇勾选确认，导出 `adjudicated.jsonl` 放回冻结目录。
+
+   手工仲裁可将 `adjudication_draft.jsonl` 复制为 `adjudicated.jsonl`。保留两人的 `annotations` 和分歧字段 `disagreements`。双方完全一致时预填 `gold`，存在分歧时填写完整 `gold` 和 `adjudication.reason`。逐条复核后将 `adjudication.status` 改成 `confirmed`。
 
 5. 三组分别运行并保存原始输出。仲裁文件保留草稿的空 `predictions`。按 [评测命令](README.md) 评分时，程序按 `case_id` 自动关联运行记录。冻结和比较命令均保留已有文件，重做时使用新的冻结目录。
 
