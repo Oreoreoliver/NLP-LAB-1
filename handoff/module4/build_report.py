@@ -561,6 +561,8 @@ def _render_html(
     for row in ledger:
         groups.setdefault((_is_pilot(row), _pair_key(row)[0]), []).append(row)
     sections = ['<a href="dashboard/index.html">查看交互星图 →</a>'] if with_dashboard else []
+    sections.append('<p class="meta"><a href="evidence.json">证据与过程记录（JSON）</a> · '
+                    '<a href="coverage.json">覆盖统计（JSON）</a></p>')
     run = coverage.get("dsh")
     if run:
         sections.append(f'<h2>{_text(run["scholar"])}</h2>')
@@ -769,6 +771,8 @@ def build(
         "excluded_count": len(ecosystem_records) - len(documented),
     }
     output_dir.mkdir(parents=True, exist_ok=True)
+    evidence = {"run_id": scope["run_id"] if scope else None, "papers": ledger, "ecosystem": ecosystem_records}
+    (output_dir / "evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (output_dir / "ledger.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in ledger), encoding="utf-8"
     )
@@ -791,8 +795,11 @@ def build(
         for name in ("styles.css", "app.js"):
             shutil.copyfile(assets / name, site / name)
         index = (assets / "index.html").read_text(encoding="utf-8")
-        (site / "index.html").write_text(index.replace("<!-- report-link -->",
-            '<a id="report-link" class="appnav-link" href="../report.html">调研报告</a>'), encoding="utf-8")
+        index = index.replace("<!-- report-link -->",
+                              '<a id="report-link" class="appnav-link" href="../report.html">调研报告</a>')
+        index = index.replace("<!-- evidence-link -->",
+                              '<a href="../evidence.json">查看完整证据与过程记录（JSON）</a>')
+        (site / "index.html").write_text(index, encoding="utf-8")
     (output_dir / "report.html").write_text(
         _render_html(ledger, coverage, ecosystem_records, selected_works, with_dashboard), encoding="utf-8"
     )

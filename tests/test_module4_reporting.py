@@ -177,6 +177,9 @@ class ModuleFourReportingTests(unittest.TestCase):
             coverage = build(pilot_path, output, include_pdfs=True)
             report = (output / "report.html").read_text(encoding="utf-8")
             ledger_row = json.loads((output / "ledger.jsonl").read_text(encoding="utf-8"))
+            evidence = json.loads((output / "evidence.json").read_text(encoding="utf-8"))
+            self.assertEqual(evidence, {"run_id": None, "papers": [ledger_row], "ecosystem": []})
+            self.assertIn('href="evidence.json"', report)
 
             self.assertEqual(coverage["pilot_records_excluded"], 1)
             self.assertEqual(coverage["fulltext_attempted"]["count"], 0)

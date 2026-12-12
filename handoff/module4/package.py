@@ -1,0 +1,200 @@
+"""Build a portable module-four report from a single handoff."""
+
+import argparse
+import hashlib
+import html
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from importlib.metadata import version
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+ROOT = Path(__file__).resolve().parents[2]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
+from dashboard.build_dashboard_data import _read_jsonl
+from evaluation.evaluate import build as evaluate
+from evaluation.prepare import annotated_cases
+from handoff.module4.build_report import _pair_key, _read_input, build
+
+
+REPORT_CODE = (
+    "citation_screening.py", "honor_documents.py",
+    "handoff/module4/build_report.py", "handoff/module4/pdf_evidence.py",
+    "dashboard/build_dashboard_data.py", "dashboard/app.js", "dashboard/index.html", "dashboard/styles.css",
+    "dashboard/vendor/tabler/LICENSE", "dashboard/vendor/tabler/tabler.min.css",
+    "evaluation/evaluate.py", "evaluation/prepare.py", "evaluation/PROTOCOL.md", "evaluation/README.md",
+)
+RUN_FILES = (
+    "input.json", "01_identity.json", "01_identity_initial.json", "02_work_catalog.json",
+    "03_attribution.json", "04_selected_works.json", "05_citing_candidates.json", "06_decisions.json",
+    "07_author_screening.json", "08_citing_source_reads.json", "representative_candidates.json",
+    "work_attribution_sources.json", "honors_sources.json",
+)
+PRIVATE_FIELD = re.compile(
+    r'"(?:[\w-]*api[_-]?key|authorization|access_token|password)"\s*:\s*"[^"]+|[?&](?:api_key|access_token)=[^&"\s]+',
+    re.IGNORECASE,
+)
+
+
+def _copy(source: Path, destination: Path) -> None:
+    if source.suffix in (".json", ".jsonl") and PRIVATE_FIELD.search(source.read_text(encoding="utf-8")):
+        raise ValueError(f"{source.name} 含有凭据字段，请先清理输入副本")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+
+
+def _copy_reviews(source: Path, inputs: Path) -> Path:
+    copied = inputs / source.name
+    _copy(source, copied)
+    for row in _read_input(copied):
+        if any(not (change.get("reason") or "").strip() for change in row.get("manual_corrections", [])):
+            raise ValueError(f"{_pair_key(row)} 的人工修正缺少理由")
+        name = row["fulltext"].get("local_file")
+        if not name:
+            continue
+        path = (source.parent / name).resolve()
+        if Path(name).is_absolute() or not path.is_relative_to(source.parent.resolve()):
+            raise ValueError(f"原文文件须位于证据目录内：{name}")
+        if path.is_file() and path.suffix.lower() in (".pdf", ".html", ".txt"):
+            _copy(path, inputs / name)
+    return copied
+
+
+def _include_evaluation(source: Path, folder: Path, ledger: Path, run_id: str) -> None:
+    for name in ("cases.jsonl", "annotations_A.jsonl", "annotations_B.jsonl", "adjudicated.jsonl"):
+        _copy(source / name, folder / name)
+    reviews = {_pair_key(row): row for row in _read_jsonl(ledger)}
+    adjudicated = {row["case_id"]: row for row in _read_jsonl(folder / "adjudicated.jsonl")}
+    for case in annotated_cases(folder):
+        final = adjudicated.get(case["case_id"], {})
+        if not final.get("adjudication"):
+            raise ValueError(f"{case['case_id']} 缺少仲裁记录")
+        if case.get("run_id", run_id) != run_id or final.get("run_id") != case.get("run_id"):
+            raise ValueError(f"{case['case_id']} 的评测运行与报告不一致")
+        for field in ("target_work_id", "citing_work_id", "fulltext", "annotations", "disagreements"):
+            if case[field] != final.get(field):
+                raise ValueError(f"{case['case_id']} 的仲裁记录与原始标注或冻结材料不一致：{field}")
+        row = reviews.get(_pair_key(case))
+        material = case["fulltext"]
+        if not row or any(row["fulltext"].get(k) != material.get(k) for k in ("version", "url", "final_url")):
+            raise ValueError(f"{case['case_id']} 的论文对或所读版本与报告不一致")
+        audit = row.get("pdf_audit", {})
+        if bool(material.get("local_file")) != bool(audit.get("bundled")):
+            raise ValueError(f"{case['case_id']} 的本地原文与冻结材料不一致")
+        digest = audit.get("sha256") or row["fulltext"].get("sha256")
+        if material.get("sha256") != digest:
+            raise ValueError(f"{case['case_id']} 的冻结摘要与报告不一致")
+        if material.get("local_file"):
+            relative = f"sources/{digest}.pdf"
+            if material.get("local_file") != relative or hashlib.sha256((source / relative).read_bytes()).hexdigest() != digest:
+                raise ValueError(f"{case['case_id']} 的冻结 PDF 与报告不一致")
+            _copy(source / relative, folder / relative)
+    evaluate(folder / "adjudicated.jsonl", folder / "results")
+
+
+def _index_page(title: str, scope: str, commands: list[str], revision: str, has_evaluation: bool) -> str:
+    links = [("调研报告", "report/report.html"), ("交互星图", "report/dashboard/index.html"),
+             ("证据与过程记录", "report/evidence.json"), ("覆盖统计", "report/coverage.json")]
+    if has_evaluation:
+        links.append(("对照评测", "evaluation/results/evaluation.html"))
+    links.append(("文件校验清单", "manifest.json"))
+    navigation = "".join(f'<a href="{url}">{label}</a>' for label, url in links)
+    replay = html.escape("\n".join(commands))
+    return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>引用调研归档</title>
+<style>body{{max-width:49rem;margin:10vh auto;padding:0 1.25rem;font:16px/1.6 system-ui;color:#18243b;overflow-wrap:anywhere}}
+header{{border-top:4px solid #4338ca;padding-top:1rem;color:#4e5e77}}
+h1{{font:600 clamp(1.8rem,5vw,3rem)/1.15 Georgia,serif;margin:1.2rem 0}}
+nav{{display:flex;flex-wrap:wrap;gap:.7rem 1.2rem;align-items:center;margin:2rem 0}}
+a,summary{{color:#4338ca;text-underline-offset:.2em;cursor:pointer}}
+a:first-child{{background:#4338ca;color:white;border-radius:.4rem;padding:.55rem 1.2rem;text-decoration:none}}
+details{{border-top:1px solid #dce1eb;padding-top:1rem}}pre{{background:#f4f5fb;padding:1rem;white-space:pre-wrap}}</style>
+<header>学者引用调研 · {scope}</header>
+<h1>{html.escape(title)}</h1><nav>{navigation}</nav>
+<details><summary>复现命令与代码版本</summary>
+<p>在解压目录中运行以下命令，结果写入 reproduced。原始输出保存在 report。</p>
+<pre>{replay}</pre><p>归档时的代码提交 {revision}</p></details></html>"""
+
+
+def package(output: Path, *, run: Path | None, module3: Path, evaluation_dir: Path | None = None) -> None:
+    if evaluation_dir and not run:
+        raise ValueError("练习包不能混入正式评测")
+    if output.exists():
+        raise FileExistsError(f"请为本次归档指定新文件名：{output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        root = Path(temp) / "bundle"
+        inputs, report = root / "inputs", root / "report"
+        options = {}
+        if run:
+            run = run.resolve()
+            saved = root / "dsh" / run.name
+            _copy(run / "status.json", saved / "status.json")
+            for name in RUN_FILES:
+                source = run / "result" / name
+                if source.is_file():
+                    _copy(source, saved / "result" / name)
+            for pool in (run / "result").glob("pool_W*.json"):
+                _copy(pool, saved / "result" / pool.name)
+            options["dsh_run"] = saved
+            reviews = _copy_reviews(module3 / "citation_evidence.jsonl", inputs)
+            for key, name in (("decision_input", "decision_trace.jsonl"), ("ecosystem_input", "ecosystem_evidence.jsonl")):
+                if (module3 / name).is_file():
+                    _copy(module3 / name, inputs / name)
+                    options[key] = inputs / name
+        else:
+            pilot = ROOT / "handoff/pilot"
+            reviews = _copy_reviews(pilot / "citation_context_pilot.json", inputs)
+            options["pilot_retrieval_input"] = inputs / "openalex_retrieval.json"
+            _copy(pilot / "openalex_retrieval.json", options["pilot_retrieval_input"])
+
+        coverage = build(reviews, report, with_dashboard=True, include_pdfs=True, **options)
+        if evaluation_dir:
+            _include_evaluation(evaluation_dir, root / "evaluation", report / "ledger.jsonl", run.name)
+        for name in REPORT_CODE:
+            _copy(ROOT / name, root / "code" / name)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        requirements = [f"{name}=={version(name)}" for name in ("beautifulsoup4", "pypdf")]
+        command = ["python code/handoff/module4/build_report.py", f"--input inputs/{reviews.name}"]
+        for key, path in options.items():
+            command.append(f'--{key.replace("_", "-")} "{path.relative_to(root).as_posix()}"')
+        command.append("--dashboard --include-pdfs --output-dir reproduced/report")
+        commands = ["python -m pip install " + " ".join(requirements), " ".join(command)]
+        if evaluation_dir:
+            commands.append("python code/evaluation/evaluate.py --input evaluation/adjudicated.jsonl --output-dir reproduced/results")
+        title = coverage["dsh"]["scholar"] if run else _read_input(reviews)[0]["target_title"]
+        scope = f'正文核查记录 {coverage["provenance"]["formal_pair_count"]} 对' if run else "开发包试跑 · 不计入课程结论"
+        page = _index_page(title, scope, commands, revision, evaluation_dir is not None)
+        (root / "index.html").write_text(page, encoding="utf-8")
+        manifest = {
+            "run_id": run.name if run else None, "pilot": run is None, "git_head": revision,
+            "python": sys.version.split()[0], "dependencies": requirements, "commands": commands,
+            "sha256": {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                       for path in sorted(root.rglob("*")) if path.is_file()},
+        }
+        (root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        archive = Path(temp) / "bundle.zip"
+        with ZipFile(archive, "w", compression=ZIP_DEFLATED) as bundle:
+            for path in sorted(root.rglob("*")):
+                if path.is_file():
+                    bundle.write(path, path.relative_to(root))
+        archive.rename(output)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--pilot", action="store_true", help="Package the repository's practice example")
+    mode.add_argument("--dsh-run", type=Path, help="DSH run directory")
+    parser.add_argument("--module3", type=Path, default=ROOT / "handoff/module3")
+    parser.add_argument("--evaluation-dir", type=Path, help="Frozen annotations and adjudicated predictions")
+    parser.add_argument("--output", type=Path, required=True, help="New ZIP file")
+    args = parser.parse_args()
+    package(args.output, run=args.dsh_run, module3=args.module3, evaluation_dir=args.evaluation_dir)
+    print(args.output)

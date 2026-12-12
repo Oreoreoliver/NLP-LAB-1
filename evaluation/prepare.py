@@ -23,6 +23,10 @@ def _write_new(path: Path, records: list[dict]) -> None:
 def freeze(ledger: Path, directory: Path) -> int:
     cases = {}
     sources = {}
+    coverage = ledger.parent / "coverage.json"
+    run_id = None
+    if coverage.is_file():
+        run_id = json.loads(coverage.read_text(encoding="utf-8")).get("dsh", {}).get("run_id")
     for row in _read_jsonl(ledger):
         if row.get("source_kind") == "pilot" or row.get("is_pilot") is True:
             continue
@@ -54,6 +58,8 @@ def freeze(ledger: Path, directory: Path) -> int:
             "target_title": row.get("target_title"), "citing_title": row.get("citing_title"),
             "citing_doi": row.get("citing_doi"), "fulltext": material,
         }
+        if run_id:
+            cases[case_id]["run_id"] = run_id
     if not cases:
         raise ValueError("没有可冻结的正式论文对")
 
@@ -72,7 +78,7 @@ def freeze(ledger: Path, directory: Path) -> int:
     return len(cases)
 
 
-def compare(directory: Path) -> int:
+def annotated_cases(directory: Path) -> list[dict]:
     cases = _read_jsonl(directory / "cases.jsonl")
     ids = {case["case_id"] for case in cases}
     annotations = {}
@@ -101,6 +107,11 @@ def compare(directory: Path) -> int:
             "gold": None if differences else first,
             "predictions": {condition: {} for condition in CONDITIONS},
         })
+    return drafts
+
+
+def compare(directory: Path) -> int:
+    drafts = annotated_cases(directory)
     _write_new(directory / "adjudication_draft.jsonl", drafts)
     return sum(bool(row["disagreements"]) for row in drafts)
 

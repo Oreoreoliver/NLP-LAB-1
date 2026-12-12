@@ -30,6 +30,26 @@ python handoff/module4/build_report.py `
 
 `--dsh-run` 指向含 `status.json` 和 `result/` 的目录。程序从同一轮读取冻结输入、身份、代表作和检索结果，在 `coverage.json` 的 `dsh` 字段记录学者、运行编号、检索状态、年份、文献类型和数量限制。接入时核对选篇与检索的代表作集合，并核对正文、生态证据的目标 ID 及其已填写的 `run_id`。缺少 `run_id` 时只能核对作品归属。单独提供 `--selected-input`、`--retrieval-input` 的用法适用于手头只有部分文件的情况。
 
+### 归档交付与复现
+
+在 Git 工作树中运行下面的命令。模块三目录提供 `citation_evidence.jsonl` 和相对路径指向的原文。如果同目录有 `decision_trace.jsonl` 或 `ecosystem_evidence.jsonl`，一并归档。评测完成前可省略 `--evaluation-dir`。
+
+```powershell
+python handoff/module4/package.py `
+  --dsh-run runs/dsh/<run_id> `
+  --module3 handoff/module3 `
+  --evaluation-dir evaluation/<run_id> `
+  --output runs/delivery/<run_id>.zip
+```
+
+解压后打开根目录的 `index.html`。可直接浏览 `report/` 下的原始报告和星图，或展开“复现命令与代码版本”，在解压目录用 `code/` 内的脚本从缓存输入重建到 `reproduced/`。离线浏览无需安装 Python。重建脚本使用归档时实际安装的依赖版本。
+
+- `dsh/<run_id>/` 保留运行状态、冻结输入、身份与选篇、检索候选池、决策和来源等阶段文件。`inputs/` 保留模块三原始交接和对应的本地 PDF、HTML 或文本。
+- `evaluation/` 包含冻结样本、两份独立标注、仲裁与三组预测、原文和重新计算的指标。归档时核对样本与报告的论文对、版本、PDF 摘要、已有运行编号和原始标注。
+- `manifest.json` 列出运行编号、归档时 Git HEAD、Python 版本、复现命令和其他文件的 SHA-256。每次归档指定新文件名，已生成的 ZIP 会保留。归档只收录模块四复现材料，课程设计 PDF、答辩幻灯片和完整智能体仓库另行提交。
+
+用开发包生成可转交的练习 ZIP 时运行 `python handoff/module4/package.py --pilot --output runs/delivery/pilot.zip`。该包的首页标明试跑，正式统计为零。
+
 ### 试跑开发包
 
 ```powershell
@@ -70,7 +90,7 @@ python evaluation/evaluate.py `
 
 `--retrieval-input` 接收 DSH 的 `05_citing_candidates.json`，将 `candidates`、`outside_budget`、`important_scholar_citations` 的论文对合并去重。队列回传数取正式账本与 `fulltext_handoff` 的交集。未提供队列时，显示观测记录数和未知分母。显式空队列的分母是 0。
 
-输出文件为 `ledger.jsonl`、`coverage.json`、`report.html`、`decision_trace.jsonl` 和 `ecosystem_evidence.jsonl`。覆盖统计按不同的目标代表作—引用论文对计数。全文尝试、可读、参考文献匹配和正文定位分别以实际进入上一阶段的论文对为分母。同一对论文的多个 occurrence 在账本和报告中分别保留，但标签覆盖只计一次。正文 `evidence_id` 由规范化论文对和 `evidence_key` 确定性生成。
+提交用的 `evidence.json` 可用标准 JSON 阅读器打开。其 `papers` 数组按论文对保存原文片段、证据编号、核查状态、核查决策与人工修正，`ecosystem` 数组保存外部影响证据及排除原因。报告和看板的账本提供完整文件链接。程序还输出 `ledger.jsonl`、`coverage.json`、`report.html`、`decision_trace.jsonl` 和 `ecosystem_evidence.jsonl`。覆盖统计按不同的目标代表作—引用论文对计数。全文尝试、可读、参考文献匹配和正文定位分别以实际进入上一阶段的论文对为分母。同一对论文的多个 occurrence 在账本和报告中分别保留，但标签覆盖只计一次。正文 `evidence_id` 由规范化论文对和 `evidence_key` 确定性生成。
 
 运行测试：
 
