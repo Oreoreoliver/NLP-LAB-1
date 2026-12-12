@@ -15,7 +15,11 @@ def pdf_page(locator) -> int | None:
     return None
 
 
-def _check_excerpt(pages: dict[int, str], page: int | None, excerpt: str) -> dict:
+def normalized_pages(payload: bytes) -> dict[int, str]:
+    return {number: "".join(text.split()) for number, text in pdf_pages(payload)}
+
+
+def check_excerpt(pages: dict[int, str], page: int | None, excerpt: str) -> dict:
     # The pilot uses leading/trailing ellipses for clipping. Preserve internal punctuation.
     quote = "".join(excerpt.split()).strip("…")
     if not quote:
@@ -52,7 +56,7 @@ def check_pdf(row: dict, input_dir: Path, copy_dir: Path | None) -> None:
         audit.update(status="hash_mismatch", message="PDF 与记录的 SHA-256 不符")
         return
 
-    pages = {number: "".join(text.split()) for number, text in pdf_pages(payload)}
+    pages = normalized_pages(payload)
     if not pages:
         audit.update(status="unreadable", message="本地 PDF 无法解析")
         return
@@ -64,10 +68,10 @@ def check_pdf(row: dict, input_dir: Path, copy_dir: Path | None) -> None:
         page = pdf_page(reference.get("locator"))
         if page is None:
             page = pdf_page(reference.get("page"))
-        audit["reference"] = _check_excerpt(pages, page, reference["excerpt"])
+        audit["reference"] = check_excerpt(pages, page, reference["excerpt"])
         checks.append(audit["reference"])
     for item in row["occurrences"]:
-        item["pdf_check"] = _check_excerpt(pages, item["pdf_page"], item["excerpt"] or "")
+        item["pdf_check"] = check_excerpt(pages, item["pdf_page"], item["excerpt"] or "")
         checks.append(item["pdf_check"])
     audit["needs_review"] = any(check["status"] != "matched" for check in checks)
     if copy_dir is not None:

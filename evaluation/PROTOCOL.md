@@ -53,7 +53,8 @@
     "citation_context_status": "reviewed",
     "labels": ["method_adoption"],
     "usage_known": true,
-    "locator_verified": true
+    "locator_verified": true,
+    "evidence": [{"locator":{"page":3},"excerpt":"We use the method of [8]."}]
   },
   "predictions": {
     "full": {
@@ -61,8 +62,9 @@
       "labels": ["method_adoption"],
       "usage_known": true,
       "locator_verified": true,
-      "model_version": "",
-      "prompt_version": "",
+      "evidence": [{"locator":{"page":3},"excerpt":"We use the method of [8]."}],
+      "model_version": "example-model",
+      "prompt_version": "example-full-v1",
       "tool_calls": 0,
       "input_tokens": null,
       "output_tokens": null
@@ -75,12 +77,16 @@
 
 `citation_context_status` 使用并行开发指南的枚举。`labels` 允许六种引用性质多标签。全文不可得或无法定位时，`usage_known` 应为 false，`labels` 应为空。成组引用归因不明时不得预测目标作品的方法采用或正面评价。
 
+每组的 `predictions.<条件>.evidence` 填该组实际提交的冻结版本原文短引。页码按 PDF 文件从 1 起算，写入 `locator.page`。仅有章节时填写 `locator.section`，没有短引时填 `[]`。旧记录缺少该字段时，按未提交短引处理。补查取得的其他版本及页码留在补查记录中。仲裁短引只供人工复核，评分程序不会把它复制到任何一组的预测中。
+
 ## 报告指标
 
 - 每个条件报告纳入案例数、状态准确数/总数及各状态的混淆计数。
+- 整例一致以全部纳入案例为分母，核查状态、用途是否已知、引用标签集合和可评分的定位判断均与仲裁一致才计入分子。已知用途覆盖的分母为仲裁判定用途已知的案例，分子为其中预测也明确给出用途的案例。
 - 只在 gold 与预测都可判定用途的案例上计算引用标签 micro precision、recall 和 F1，并同时展示正确标签数与标签判断总数。
 - 对 gold `usage_known=false` 的案例，报告保留未知数/总数及错误确定率。
 - 定位判断以仲裁给出明确 `locator_verified` 布尔值的案例为分母。仲裁缺失或为 `null` 时排除该项，仲裁明确而预测缺失时计为错误。
+- PDF 短引匹配按条计数。分母为有可解析冻结 PDF 且提交了数字页码的预测短引，分子为在指定页匹配的条数。超范围页码计为未匹配。评分前核对 PDF 的 SHA-256，匹配时忽略排版空白和片段首尾省略号。缺少页码或 PDF 的情况在逐例回查中显示，另报提交短引的案例数及总条数。文字匹配只核对位置与引文，贡献归因仍由人工仲裁。
 - 报告工具调用、输入 token、输出 token 的总数与可统计案例数。缺失成本数据不当作 0。
 - 展示错误案例的 `case_id` 与 gold/prediction 差异，不能仅给汇总分数。
 

@@ -117,6 +117,62 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(result["single_pass"]["locator_accuracy"], {"correct": 1, "total": 1})
         self.assertEqual(result["single_pass"]["errors"], [])
 
+    def test_abstaining_on_known_usage_changes_coverage_even_when_f1_is_perfect(self):
+        first = case("first", gold_labels=["method_adoption"])
+        second = case("second", gold_labels=["resource_reuse"])
+        second["predictions"]["single_pass"] = prediction(status="not_checked", usage_known=False, locator=None)
+        metrics = evaluate([first, second])["conditions"]
+        for condition in ("full", "single_pass"):
+            self.assertEqual(metrics[condition]["label_micro"]["f1"], 1.0)
+        self.assertEqual(metrics["single_pass"]["known_coverage"], {"identified": 1, "total": 2})
+        self.assertEqual(metrics["single_pass"]["exact_match"], {"correct": 1, "total": 2})
+        self.assertEqual(metrics["full"]["exact_match"], {"correct": 2, "total": 2})
+
+    def test_frozen_pdf_quotes_are_checked_independently_of_the_locator_flag(self):
+        pilot_dir = Path(__file__).parents[1] / "handoff/pilot"
+        pilot = json.loads((pilot_dir / "citation_context_pilot.json").read_text(encoding="utf-8"))
+        content = (pilot_dir / pilot["fulltext"]["local_file"]).read_bytes()
+        digest = sha256(content).hexdigest()
+        quote = {"excerpt": pilot["citation_context"]["excerpt"], "locator": {"page": 2}}
+        # Synthetic model outputs on a local PDF, isolated from the course sample.
+        row = case("pdf-check", gold_known=False, gold_status="grouped_attribution_ambiguous")
+        row["gold"]["evidence"] = [quote]
+        row["adjudication"] = {"status": "confirmed"}
+        row["fulltext"] = {"sha256": digest, "local_file": f"sources/{digest}.pdf"}
+        row["predictions"]["full"]["evidence"] = [quote, {**quote, "locator": {"section": "Introduction"}}]
+        row["predictions"]["single_pass"]["evidence"] = [{**quote, "locator": {"page": 13}}]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "sources").mkdir()
+            pdf = root / row["fulltext"]["local_file"]
+            pdf.write_bytes(content)
+            manifest = {key: row[key] for key in ("case_id", "target_work_id", "citing_work_id", "fulltext")}
+            (root / "cases.jsonl").write_text(json.dumps(manifest), encoding="utf-8")
+            source = root / "adjudicated.jsonl"
+            source.write_text(json.dumps(row), encoding="utf-8")
+            result = build(source, root / "results")
+            metrics = result["conditions"]
+            self.assertEqual(metrics["single_pass"]["locator_accuracy"]["correct"], 1)
+            self.assertEqual(metrics["single_pass"]["pdf_quotes"]["matched"], 0)
+            self.assertEqual(metrics["single_pass"]["pdf_quotes"]["mismatch_cases"], ["pdf-check"])
+            self.assertEqual(metrics["full"]["pdf_quotes"], {
+                "cases_with_quotes": 1, "submitted": 2, "checked": 1, "matched": 1, "mismatch_cases": [],
+            })
+            self.assertEqual(metrics["no_evidence_followup"]["pdf_quotes"]["checked"], 0)
+            report = (root / "results/evaluation.html").read_text(encoding="utf-8")
+            self.assertIn(f"{digest}.pdf#page=2", report)
+            self.assertIn("第 13 页未匹配到短引", report)
+            self.assertIn('href="#review-0"', report)
+            self.assertIn('id="review-0"', report)
+            source.write_text(json.dumps({**row, "citing_work_id": "W999"}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "citing_work_id 与冻结清单不一致"):
+                build(source, root / "changed")
+            source.write_text(json.dumps(row), encoding="utf-8")
+            pdf.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "冻结 PDF 已变更"):
+                build(source, root / "changed")
+            self.assertFalse((root / "changed").exists())
+
     def test_empty_sample_keeps_metrics_undefined_and_costs_unavailable(self):
         result = evaluate([])
         for metrics in result["conditions"].values():
@@ -238,6 +294,7 @@ class EvaluationTests(unittest.TestCase):
 
             self.assertEqual(result["case_count"], 1)
             self.assertEqual(result["pilot_cases_excluded"], 1)
+            self.assertEqual(set(report["evidence_review"]), {"valid"})
             self.assertTrue((root / "out" / "evaluation.md").exists())
             self.assertTrue((root / "out" / "evaluation.html").exists())
             self.assertEqual(report["conditions"]["full"]["label_micro"]["f1"], 1.0)
