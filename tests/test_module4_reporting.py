@@ -128,6 +128,17 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual(coverage["pilot_records_excluded"], 1)
             self.assertEqual(coverage["fulltext_attempted"]["count"], 0)
             self.assertEqual(ledger_row["source_kind"], "pilot")
+            pilot = json.loads(pilot_path.read_text(encoding="utf-8"))
+            self.assertEqual(ledger_row["pilot_id"], pilot["pilot_id"])
+            self.assertEqual(ledger_row["decision_trace"], pilot["decision_trace"])
+            self.assertEqual(len(ledger_row["decision_trace"]), 2)
+            self.assertEqual(ledger_row["occurrences"][0]["evidence_id"], "E-2F2A7F6DC590")
+            decisions = [json.loads(line) for line in (output / "decision_trace.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(decisions, [
+                {**step, "target_work_id": pilot["target_work_id"],
+                 "citing_work_id": pilot["citing_work_id"], "source_kind": "pilot"}
+                for step in pilot["decision_trace"]
+            ])
             self.assertEqual(ledger_row["author_overlap"], ["Lu Chen"])
             self.assertEqual(ledger_row["reference_match"]["citation_marker"], "[20]")
             self.assertEqual(ledger_row["reference_match"]["page"], 13)
@@ -177,6 +188,176 @@ class ModuleFourReportingTests(unittest.TestCase):
         self.assertIn("筛选规则：source_kind != pilot", report)
         self.assertIn("代表作选篇理由：career_coverage=mid-career", report)
         self.assertIn("模型选择理由：Representative method paper", report)
+
+    def test_decision_join_preserves_inline_steps_corrections_and_pair_identity(self):
+        inline = {"trigger": "Grouped citation", "action": "Read methods", "result": "Located passage"}
+        extra = {"trigger": "Ambiguous passage", "action": "Read supplement",
+                 "reason": "Resolve attribution", "result": "Still ambiguous"}
+        corrections = [{"field": "labels", "before": ["extension"], "after": [], "reason": "Grouped attribution"}]
+        first = {**record("https://openalex.org/W201"), "target_work_id": "https://openalex.org/W100",
+                 "decision_trace": [inline], "manual_corrections": corrections}
+        second = {**record("W201"), "target_work_id": "W101"}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "evidence.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in [first, second]), encoding="utf-8")
+            decisions = root / "decisions.jsonl"
+            decisions.write_text(json.dumps({**extra, "target_work_id": "W100", "citing_work_id": "W201",
+                                              "source_kind": "formal"}) + "\n", encoding="utf-8")
+            build(source, root / "out", decision_input=decisions)
+            ledger = [json.loads(line) for line in (root / "out" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+            emitted = [json.loads(line) for line in (root / "out" / "decision_trace.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(ledger[0]["decision_trace"], [inline, extra])
+        self.assertEqual(ledger[0]["manual_corrections"], corrections)
+        self.assertEqual(ledger[1]["decision_trace"], [])
+        self.assertNotIn("manual_corrections", ledger[1])
+        self.assertEqual(emitted, [{**step, "target_work_id": first["target_work_id"],
+                                   "citing_work_id": first["citing_work_id"], "source_kind": "formal"}
+                                  for step in [inline, extra]])
+
+    def test_orphan_and_formal_pilot_conflicts_are_rejected(self):
+        formal = {**record("W201"), "target_work_id": "W100"}
+        pilot = {**formal, "target_work_id": "https://openalex.org/W100", "source_kind": "pilot"}
+        cases = [
+            ([formal], {"target_work_id": "W100", "citing_work_id": "W999"}, "Orphan"),
+            ([formal], {"target_work_id": "W100", "citing_work_id": "W201", "source_kind": "pilot"}, "Conflicting"),
+            ([pilot], {"target_work_id": "W100", "citing_work_id": "W201", "source_kind": "formal"}, "Conflicting"),
+            ([formal, pilot], None, "Conflicting"),
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for index, (rows, decision, message) in enumerate(cases):
+                with self.subTest(index=index):
+                    source = root / "evidence.jsonl"
+                    source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    decisions = root / "decisions.jsonl"
+                    decisions.write_text(json.dumps(decision) + "\n", encoding="utf-8")
+                    output = root / str(index)
+                    with self.assertRaisesRegex(ValueError, message):
+                        build(source, output, decision_input=decisions if decision else None)
+                    self.assertFalse(output.exists())
+
+    def test_course_outcomes_are_distinct_and_link_to_the_matching_evidence(self):
+        labels = [
+            ["method_adoption", "positive_evaluation"], ["extension"], ["resource_reuse"],
+            ["limitation_criticism"], ["background_mention"],
+        ]
+        rows = [
+            record(f"W{index}", occurrences=[{"excerpt": f"Sample {index}", "locator": {"page": index},
+                                              "labels": values}])
+            for index, values in enumerate(labels, 1)
+        ]
+        rows.append(record("W6", fulltext="unavailable", context="not_checked"))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "evidence.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            output = root / "out"
+            coverage = build(source, output, with_dashboard=True)
+            report = (output / "report.html").read_text(encoding="utf-8")
+            ledger = [json.loads(line) for line in (output / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertTrue((output / "dashboard/data/dashboard-data.js").is_file())
+            self.assertIn("../report.html", (output / "dashboard/index.html").read_text(encoding="utf-8"))
+        self.assertEqual(coverage["outcomes"], {"positive": 3, "filtered": 2, "unknown": 1})
+        self.assertEqual([row["outcome"] for row in ledger], ["positive"] * 3 + ["filtered"] * 2 + ["unknown"])
+        self.assertIn("正文已定位 5 篇", report)
+        self.assertIn("数据或资源复用（未确认方法采用或扩展）", report)
+        self.assertIn("缺少全文", report)
+        self.assertEqual(report.count("<h2>Target work</h2>"), 1)
+        for row in ledger[:5]:
+            item, = row["occurrences"]
+            evidence_id = item["evidence_id"]
+            self.assertEqual(report.count(f'href="#{evidence_id}"'), len(item["confirmed_labels"]))
+            self.assertEqual(report.count(f'id="{evidence_id}"'), 1)
+
+    def test_canonical_pool_queue_intersection_and_raw_retrieval_totals(self):
+        occurrence = {"evidence_key": "one", "excerpt": "Method adopted", "locator": {"page": 2},
+                      "labels": ["method_adoption"]}
+        first = {**record("W201", occurrences=[occurrence]), "target_work_id": "W100"}
+        rows = [first, {**first, "target_work_id": "https://openalex.org/W100",
+                        "citing_work_id": "https://openalex.org/W201"},
+                {**record("W202"), "target_work_id": "W100"},
+                {**record("W203"), "target_work_id": "W100", "source_kind": "pilot"}]
+        group = {
+            "target_work_id": "https://openalex.org/W100", "matched_count": 100, "pool_count": 8,
+            "candidates": [{"citing_work_id": "https://openalex.org/W201"}],
+            "outside_budget": [{"citing_work_id": "W201"}, {"citing_work_id": "W202"}],
+            "important_scholar_citations": [{"citing_work_id": "W203"}],
+            "fulltext_handoff": [{"citing_work_id": "W201"}, {"citing_work_id": "https://openalex.org/W201"},
+                                 {"citing_work_id": "W203"}],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "evidence.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            retrieval = root / "05_citing_candidates.json"
+            retrieval.write_text(json.dumps([group]), encoding="utf-8")
+            coverage = build(source, root / "out", retrieval_input=retrieval)
+        self.assertEqual(coverage["retrieval_candidates"]["count"], 3)
+        self.assertEqual(coverage["entered_review_queue"], {"count": 1, "denominator": 2, "source": "05_citing_candidates.json"})
+        self.assertEqual(coverage["explicit_queue_size"], 2)
+        self.assertEqual(coverage["outside_queue_count"], 1)
+        self.assertEqual(coverage["retrieval_totals"], {"matched_count": 100, "pool_count": 8,
+                                                       "selected_count": 1, "important_scholar_count": 1})
+        self.assertEqual(coverage["fulltext_attempted"], {"count": 2, "denominator": 2})
+        self.assertEqual(coverage["confirmed_labels"]["method_adoption"], {"count": 1, "denominator": 2})
+        self.assertEqual(coverage["provenance"]["formal_pair_count"], 2)
+        self.assertEqual(coverage["outcomes"], {"positive": 1, "filtered": 0, "unknown": 1})
+
+    def test_missing_and_explicit_empty_queues_and_totals_stay_distinct(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "evidence.jsonl"
+            source.write_text(json.dumps(record("W1")) + "\n", encoding="utf-8")
+            retrieval = root / "05_citing_candidates.json"
+            for explicit in (False, True):
+                with self.subTest(explicit=explicit):
+                    group = {"target_work_id": "W-target", "candidates": [{"citing_work_id": "W1"}]}
+                    if explicit:
+                        group.update(fulltext_handoff=[], important_scholar_citations=[])
+                    retrieval.write_text(json.dumps([group]), encoding="utf-8")
+                    coverage = build(source, root / "out", retrieval_input=retrieval)
+                    self.assertEqual(coverage["entered_review_queue"]["denominator"], 0 if explicit else None)
+                    self.assertEqual(coverage["entered_review_queue"]["count"], 0 if explicit else 1)
+                    self.assertEqual(coverage["explicit_queue_size"], 0 if explicit else None)
+                    self.assertEqual(coverage["outside_queue_count"], 1 if explicit else None)
+                    self.assertEqual(coverage["retrieval_totals"], {
+                        "matched_count": None, "pool_count": None, "selected_count": 1,
+                        "important_scholar_count": 0 if explicit else None})
+                    self.assertEqual(coverage["fulltext_attempted"]["denominator"], 1)
+
+    def test_verified_honors_require_sources_and_actual_upstream_authors(self):
+        author = {"id": "https://openalex.org/A1", "name": "Jane Author", "orcid": "https://orcid.org/0000-0001"}
+        valid = {"name": "Jane Author", "honor": "Fellow", "source_url": "https://example.org/award",
+                 "author": {"id": "A1"}, "award_year": 2020, "timing": "before_publication"}
+        name_only = {"name": "Jane Author", "honor": "Academician", "source_url": "https://example.org/academy"}
+        invalid = [
+            {**valid, "status": "unverified"}, {**valid, "source_url": "javascript:alert(1)"},
+            {**valid, "source_url": "https://bad url"}, {**valid, "source_url": ""},
+            {**valid, "honor": ""}, {**valid, "name": "Other Author", "author": {"id": "A2"}},
+            {**valid, "author": {"id": "A1", "orcid": "0000-9999"}},
+        ]
+        group = {"target_work_id": "https://openalex.org/W100",
+                 "candidates": [{"citing_work_id": "W201", "authors": [author], "honors": [valid, *invalid]}],
+                 "important_scholar_citations": [{"citing_work_id": "https://openalex.org/W201",
+                                                  "honors": [valid, name_only]},
+                                                 {"citing_work_id": "W202", "authors": [author], "honors": [valid]},
+                                                 {"citing_work_id": "W203", "honors": [valid]}]}
+        rows = [{**record(citing), "target_work_id": "W100"} for citing in ("W201", "W202", "W203")]
+        rows.append({**record("W204"), "target_work_id": "W100", "source_kind": "pilot"})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "evidence.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            retrieval = root / "05_citing_candidates.json"
+            retrieval.write_text(json.dumps([group]), encoding="utf-8")
+            build(source, root / "out", retrieval_input=retrieval)
+            ledger = [json.loads(line) for line in (root / "out" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(ledger[0]["verified_honors"], [valid, {**name_only, "award_year": None, "timing": None}])
+        self.assertEqual(ledger[1]["verified_honors"], [valid])
+        self.assertEqual(ledger[2]["verified_honors"], [])
+        self.assertNotIn("verified_honors", ledger[3])
+        self.assertEqual(ledger[0]["citing_authors"], [])
 
     def test_ecosystem_records_are_stable_preserved_escaped_and_counted(self):
         records = [

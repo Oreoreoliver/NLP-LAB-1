@@ -6,8 +6,16 @@ import argparse
 import hashlib
 import html
 import json
+import shutil
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from dashboard.build_dashboard_data import _sourced_honors, _work_key, pack
+from citation_screening import identifier
 
 
 REVIEWED_CONTEXT_STATUSES = {"reviewed"}
@@ -17,14 +25,13 @@ AMBIGUOUS_CONTEXT_STATUSES = {
     "grouped_citation_attribution_ambiguous",
 }
 LOCATED_CONTEXT_STATUSES = REVIEWED_CONTEXT_STATUSES | AMBIGUOUS_CONTEXT_STATUSES
-LABELS = (
-    "method_adoption",
-    "resource_reuse",
-    "extension",
-    "positive_evaluation",
-    "background_mention",
-    "limitation_criticism",
-)
+LABEL_NAMES = {
+    "method_adoption": "方法采用", "extension": "基于原作扩展", "resource_reuse": "数据或资源复用",
+    "positive_evaluation": "明确正面评价", "limitation_criticism": "负向评价或局限讨论",
+    "background_mention": "背景提及",
+}
+POSITIVE_LABELS = {"method_adoption", "extension", "resource_reuse", "positive_evaluation"}
+OUTCOME_NAMES = {"positive": "正向影响", "filtered": "已过滤", "unknown": "用途未知"}
 
 
 def _read_input(path: Path) -> list[dict]:
@@ -59,21 +66,31 @@ def _read_input(path: Path) -> list[dict]:
         "occurrences": [occurrence],
         "source_kind": "pilot",
         "source_url": payload.get("fulltext", {}).get("final_url") or payload.get("fulltext", {}).get("url"),
+        "decision_trace": payload.get("decision_trace", []),
     }
+    if "manual_corrections" in payload:
+        row["manual_corrections"] = payload["manual_corrections"]
+    if "pilot_id" in payload:
+        row["pilot_id"] = payload["pilot_id"]
     return [row]
 
 
 def _pair_key(row: dict) -> tuple[str, str]:
-    return str(row.get("target_work_id", "")), str(row.get("citing_work_id", ""))
+    target = row.get("target_work_id") or ""
+    citing = row.get("citing_work_id") or ""
+    return _work_key(target) or target, _work_key(citing) or citing
 
 
 def _is_pilot(row: dict) -> bool:
     return row.get("source_kind") == "pilot" or row.get("is_pilot") is True
 
 
-def _evidence_id(row: dict, occurrence: dict, index: int) -> str:
-    key = occurrence.get("evidence_key") or str(index)
-    raw = "\0".join((*_pair_key(row), str(key)))
+def _evidence_id(row: dict, occurrence: dict) -> str:
+    key = occurrence.get("evidence_key") or json.dumps(
+        [occurrence.get("locator") or occurrence.get("location"), occurrence.get("excerpt")], sort_keys=True
+    )
+    pair = [f"https://openalex.org/{value}" if _work_key(value) else value for value in _pair_key(row)]
+    raw = "\0".join((*pair, str(key)))
     return "E-" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12].upper()
 
 
@@ -89,13 +106,14 @@ def _locator(value) -> str:
 
 
 def _records_to_ledger(rows: list[dict]) -> list[dict]:
-    ledger = []
+    by_pair = {}
     for row in sorted(rows, key=_pair_key):
+        pair = _pair_key(row)
         occurrences = row.get("occurrences", [])
         evidence = []
-        for index, occurrence in enumerate(occurrences, 1):
+        for occurrence in occurrences:
             evidence.append({
-                "evidence_id": _evidence_id(row, occurrence, index),
+                "evidence_id": _evidence_id(row, occurrence),
                 "evidence_key": occurrence.get("evidence_key"),
                 "marker": occurrence.get("marker") or occurrence.get("citation_marker"),
                 "locator": _locator(occurrence.get("locator")) or _locator(occurrence.get("location")),
@@ -117,32 +135,128 @@ def _records_to_ledger(rows: list[dict]) -> list[dict]:
             "reference_match": row.get("reference_match", {}),
             "citation_context": row.get("citation_context", {}),
             "source_kind": "pilot" if _is_pilot(row) else row.get("source_kind", "formal"),
+            "decision_trace": list(row.get("decision_trace", [])),
             "occurrences": evidence,
         }
+        if "manual_corrections" in row:
+            record["manual_corrections"] = row["manual_corrections"]
+        if "pilot_id" in row:
+            record["pilot_id"] = row["pilot_id"]
         for item in evidence:
             item["confirmed_labels"] = _confirmed_labels(record, item)
-        ledger.append(record)
-    return ledger
+        if pair in by_pair:
+            previous = by_pair[pair]
+            if previous["source_kind"] != record["source_kind"]:
+                raise ValueError(f"Conflicting formal/pilot records for {pair}")
+            if any(previous[key] != record[key] for key in ("fulltext", "reference_match", "citation_context")):
+                raise ValueError(f"Conflicting reviews for {pair}. Supply one review per paper pair.")
+            for key in ("occurrences", "decision_trace", "manual_corrections"):
+                for item in record.get(key, []):
+                    if item not in previous.setdefault(key, []):
+                        previous[key].append(item)
+        else:
+            by_pair[pair] = record
+    for record in by_pair.values():
+        evidence = record["occurrences"]
+        if len({item["evidence_id"] for item in evidence}) != len(evidence):
+            raise ValueError(f"Use distinct evidence_key values for {_pair_key(record)}")
+        record["outcome"] = _outcome(record)
+    return list(by_pair.values())
 
 
-def _retrieval_counts(path: Path | None) -> tuple[int | None, int | None]:
-    if path is None:
-        return None, None
-    groups = json.loads(path.read_text(encoding="utf-8"))
-    candidates = set()
-    queued = set()
+def _retrieval_summary(groups: list[dict] | None) -> dict:
+    memberships = {field: set() for field in (
+        "candidates", "outside_budget", "important_scholar_citations", "fulltext_handoff"
+    )}
+    queue_targets = set()
+    totals = {field: None for field in ("matched_count", "pool_count")}
+    if groups is None:
+        return {"memberships": memberships, "queue_targets": queue_targets,
+                "candidate_count": None, "queue_size": None, "totals": {
+                    **totals, "selected_count": None, "important_scholar_count": None}}
     for group in groups:
-        target_id = group.get("target_work_id")
-        for field in ("candidates", "important_scholar_citations"):
+        target_id = _pair_key(group)[0]
+        if "fulltext_handoff" in group:
+            queue_targets.add(target_id)
+        for field, pairs in memberships.items():
             for paper in group.get(field, []):
-                citing_id = paper.get("citing_work_id")
+                citing_id = _pair_key(paper)[1]
                 if target_id and citing_id:
-                    candidates.add((target_id, citing_id))
-        for handoff in group.get("fulltext_handoff", []):
-            citing_id = handoff.get("citing_work_id")
-            if target_id and citing_id:
-                queued.add((target_id, citing_id))
-    return len(candidates), len(queued)
+                    pairs.add((target_id, citing_id))
+    for field in totals:
+        if groups and all(field in group for group in groups):
+            totals[field] = sum(group[field] for group in groups)
+    totals["selected_count"] = (
+        len(memberships["candidates"]) if all("candidates" in group for group in groups) else None
+    )
+    totals["important_scholar_count"] = (
+        len(memberships["important_scholar_citations"])
+        if groups and all("important_scholar_citations" in group for group in groups) else None
+    )
+    return {
+        "memberships": memberships,
+        "queue_targets": queue_targets,
+        "candidate_count": len(set().union(*(memberships[field] for field in (
+            "candidates", "outside_budget", "important_scholar_citations"
+        )))),
+        "queue_size": len(memberships["fulltext_handoff"])
+        if groups and all("fulltext_handoff" in group for group in groups) else None,
+        "totals": totals,
+    }
+
+
+def _matches_author(honor: dict, author: dict) -> bool:
+    identity = honor.get("author") or {}
+    orcid = identifier(identity.get("orcid") or honor.get("orcid"))
+    if orcid and author.get("orcid"):
+        return orcid == identifier(author["orcid"])
+    author_id = identifier(identity.get("id") or honor.get("openalex_id"))
+    if author_id:
+        return author_id == identifier(author.get("id"))
+    return not orcid and honor["name"].strip().casefold() == (author.get("name") or "").strip().casefold()
+
+
+def _attach_honors(ledger: list[dict], groups: list[dict]) -> None:
+    by_pair = {}
+    for group in groups:
+        target = _pair_key(group)[0]
+        for field in ("candidates", "outside_budget", "important_scholar_citations"):
+            for paper in group.get(field, []):
+                by_pair.setdefault((target, _pair_key(paper)[1]), []).append(paper)
+    for row in ledger:
+        if _is_pilot(row):
+            continue
+        papers = by_pair.get(_pair_key(row), [])
+        authors = [author for paper in papers for author in paper.get("authors", [])]
+        honors = []
+        for paper in papers:
+            for honor in _sourced_honors(paper.get("honors") or []):
+                if honor not in honors and any(_matches_author(honor, author) for author in authors):
+                    honors.append(honor)
+        row["verified_honors"] = honors
+
+
+def _attach_decisions(ledger: list[dict], path: Path | None) -> None:
+    if path is None:
+        return
+    by_pair = {_pair_key(row): row for row in ledger}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        decision = json.loads(line)
+        if not all(isinstance(decision.get(field), str) and decision[field].strip()
+                   for field in ("target_work_id", "citing_work_id")):
+            raise ValueError("Decision rows require target_work_id and citing_work_id")
+        pair = _pair_key(decision)
+        row = by_pair.get(pair)
+        if row is None:
+            raise ValueError(f"Orphan decision for {pair}")
+        if "source_kind" in decision and decision["source_kind"] != row["source_kind"]:
+            raise ValueError(f"Conflicting formal/pilot decision for {pair}")
+        step = {key: value for key, value in decision.items()
+                if key not in ("target_work_id", "citing_work_id", "source_kind")}
+        if step not in row["decision_trace"]:
+            row["decision_trace"].append(step)
 
 
 def _ecosystem_records(path: Path | None) -> list[dict]:
@@ -172,39 +286,51 @@ def _confirmed_labels(row: dict, occurrence: dict) -> list[str]:
         and (occurrence["excerpt"] or "").strip()
         and occurrence["locator"]
     ):
-        return [label for label in occurrence["labels"] if label in LABELS]
+        return [label for label in LABEL_NAMES if label in occurrence["labels"]]
     return []
 
 
-def _coverage(ledger: list[dict], retrieval_counts: tuple[int | None, int | None]) -> dict:
+def _coverage(ledger: list[dict], retrieval: dict) -> dict:
     formal = [row for row in ledger if row["source_kind"] != "pilot"]
-    pair_count = len({(row["target_work_id"], row["citing_work_id"]) for row in formal})
+    formal_pairs = {_pair_key(row) for row in formal}
+    pair_count = len(formal_pairs)
     fulltext_attempted = [row for row in formal if row["fulltext"].get("status") not in (None, "not_attempted")]
     readable = [row for row in formal if row["fulltext"].get("status") == "parsed"]
     reference_matched = [row for row in readable if row["reference_match"].get("status") in ("matched", "found")]
     located = [row for row in reference_matched if row["citation_context"].get("status") in LOCATED_CONTEXT_STATUSES]
     ambiguous = [row for row in located if row["citation_context"].get("status") in AMBIGUOUS_CONTEXT_STATUSES]
-    label_pairs = {label: set() for label in LABELS}
+    label_pairs = {label: set() for label in LABEL_NAMES}
     for row in formal:
         pair = _pair_key(row)
         for occurrence in row["occurrences"]:
             for label in occurrence["confirmed_labels"]:
                 label_pairs[label].add(pair)
-    known_usage_pairs = set().union(*label_pairs.values())
-    candidate_count, queued_count = retrieval_counts
+    outcomes = {key: sum(row["outcome"] == key for row in formal) for key in OUTCOME_NAMES}
+    candidate_count = retrieval["candidate_count"]
+    queued_count = retrieval["queue_size"]
+    queue_targets = retrieval["queue_targets"]
+    queued = retrieval["memberships"]["fulltext_handoff"]
+    observed_in_queue = len(formal_pairs & queued)
+    outside_queue = len({pair for pair in formal_pairs if pair[0] in queue_targets} - queued)
+    queue_observed_count = observed_in_queue if queue_targets else pair_count
     return {
         "scope": "formal_records_only",
         "pilot_records_excluded": sum(row["source_kind"] == "pilot" for row in ledger),
         "counting_unit": "distinct (target_work_id, citing_work_id) pairs",
         "retrieval_candidates": {"count": candidate_count, "denominator": candidate_count, "source": "05_citing_candidates.json" if candidate_count is not None else None},
-        "entered_review_queue": {"count": pair_count, "denominator": queued_count, "source": "05_citing_candidates.json" if queued_count is not None else "citation_evidence.jsonl observed records"},
-        "fulltext_attempted": {"count": len({ _pair_key(row) for row in fulltext_attempted }), "denominator": pair_count},
-        "fulltext_readable": {"count": len({ _pair_key(row) for row in readable }), "denominator": len({ _pair_key(row) for row in fulltext_attempted })},
-        "reference_matched": {"count": len({ _pair_key(row) for row in reference_matched }), "denominator": len({ _pair_key(row) for row in readable })},
-        "body_context_located": {"count": len({ _pair_key(row) for row in located }), "denominator": len({ _pair_key(row) for row in reference_matched })},
-        "grouped_attribution_ambiguous": {"count": len({ _pair_key(row) for row in ambiguous }), "denominator": len({ _pair_key(row) for row in located })},
-        "confirmed_labels": {label: {"count": len(pairs), "denominator": len({ _pair_key(row) for row in located })} for label, pairs in label_pairs.items()},
-        "usage_unknown": {"count": pair_count - len(known_usage_pairs), "denominator": pair_count},
+        "entered_review_queue": {"count": queue_observed_count, "denominator": queued_count, "source": "05_citing_candidates.json" if queue_targets else "citation_evidence.jsonl observed records"},
+        "explicit_queue_size": len(queued) if queue_targets else None,
+        "outside_queue_count": outside_queue if queue_targets else None,
+        "retrieval_totals": retrieval["totals"],
+        "fulltext_attempted": {"count": len(fulltext_attempted), "denominator": pair_count},
+        "fulltext_readable": {"count": len(readable), "denominator": len(fulltext_attempted)},
+        "reference_matched": {"count": len(reference_matched), "denominator": len(readable)},
+        "body_context_located": {"count": len(located), "denominator": len(reference_matched)},
+        "grouped_attribution_ambiguous": {"count": len(ambiguous), "denominator": len(located)},
+        "confirmed_labels": {label: {"count": len(pairs), "denominator": len(located)}
+                             for label, pairs in label_pairs.items()},
+        "outcomes": outcomes,
+        "usage_unknown": {"count": outcomes["unknown"], "denominator": pair_count},
     }
 
 
@@ -238,59 +364,161 @@ def _safe_link(url: str | None, label: str = "来源") -> str:
     return f'<a href="{escaped}" rel="noreferrer">{html.escape(label)}</a>'
 
 
-def _render_html(
-    ledger: list[dict], coverage: dict, ecosystem_records: list[dict], selected_works: dict
-) -> str:
-    sections = []
-    for row in ledger:
-        context_status = row["citation_context"].get("status")
-        entries = []
-        for item in row["occurrences"]:
-            attribution_status = item.get("attribution_status")
-            labels = ", ".join(item["confirmed_labels"]) or "用途未确认"
-            if (attribution_status or context_status) in AMBIGUOUS_CONTEXT_STATUSES:
-                labels = "成组歧义，未确认目标论文贡献"
-            entries.append(
-                "<li>"
-                f"<strong>{html.escape(item['evidence_id'])}</strong> "
-                f"{html.escape(str(item.get('marker') or ''))} "
-                f"{html.escape(item.get('locator', ''))} "
-                f"<span>归因状态：{html.escape(str(attribution_status or '未知'))}</span> "
-                f"<span>{html.escape(labels)}</span> "
-                f"<blockquote>{html.escape(item.get('excerpt') or '尚无可引用原文')}</blockquote>"
-                f"{html.escape(item.get('reason') or '')} {_safe_link(item.get('source_url'))}"
-                "</li>"
-            )
-        pilot_note = '<p class="note">试跑练习记录，不计入正式覆盖统计。</p>' if row["source_kind"] == "pilot" else ""
-        authors = html.escape(json.dumps(row["citing_authors"], ensure_ascii=False))
-        overlap = html.escape(json.dumps(row["author_overlap"], ensure_ascii=False))
-        fulltext = row["fulltext"]
-        reference = row["reference_match"]
-        selection = selected_works.get(row.get("target_work_id"), {})
-        selection_reasons = selection.get("selection_reasons") or []
-        selection_text = "；".join(str(reason) for reason in selection_reasons) or "未提供"
-        model_reason = selection.get("model_selection_reason")
-        ambiguity_note = ""
-        if context_status in AMBIGUOUS_CONTEXT_STATUSES:
-            ambiguity_note = (
-                '<p class="note">成组引文无法将贡献单独归到目标代表作，'
-                "不据此确认正面评价或方法采用。</p>"
-            )
-        sections.append(
-            f"<section><h2>{html.escape(row.get('target_title') or row.get('target_work_id') or '代表作')}</h2>"
-            f"<h3>{html.escape(row.get('citing_title') or row.get('citing_work_id') or '引用论文')}</h3>"
-            f"<p>代表作选篇理由：{html.escape(selection_text)} · "
-            f"模型选择理由：{html.escape(str(model_reason or '未提供'))}</p>"
-            f"<p>引用作者：{authors} · 与目标学者重合：{overlap}</p>"
-            f"<p>核查状态：{html.escape(str(context_status or '未知'))} · "
-            f"全文：{html.escape(str(fulltext.get('status') or '未知'))} · "
-            f"版本：{html.escape(str(fulltext.get('version') or '未知'))} "
-            f"{_safe_link(fulltext.get('final_url') or fulltext.get('url'), '全文')}</p>"
-            f"<p>参考文献匹配：{html.escape(str(reference.get('status') or '未知'))} · "
-            f"标记：{html.escape(str(reference.get('marker') or reference.get('citation_marker') or '未知'))} · "
-            f"位置：{html.escape(_locator(reference.get('locator') or reference.get('page')) or '未知')}</p>"
-            f"{pilot_note}{ambiguity_note}<ul>{''.join(entries)}</ul></section>"
+def _outcome(row: dict) -> str:
+    labels = {label for item in row["occurrences"] for label in item["confirmed_labels"]}
+    if labels & POSITIVE_LABELS:
+        return "positive"
+    return "filtered" if labels else "unknown"
+
+
+def _text(value) -> str:
+    if isinstance(value, (list, dict)):
+        value = json.dumps(value, ensure_ascii=False)
+    return html.escape(str(value))
+
+
+def _evidence_html(row: dict) -> str:
+    fulltext = row["fulltext"]
+    reference = row["reference_match"]
+    context = row["citation_context"]
+    title = row.get("citing_title") or row["citing_work_id"]
+    parts = [f'<article><h3>{_text(title)}</h3>']
+    if row["author_overlap"]:
+        overlap = "、".join(_text(author) for author in row["author_overlap"])
+        parts.append(f'<p class="note">与目标学者有作者重合 · {overlap}</p>')
+    if context.get("status") in AMBIGUOUS_CONTEXT_STATUSES:
+        parts.append('<p class="note">成组引文无法将贡献单独归到目标代表作。</p>')
+    for honor in row.get("verified_honors", []):
+        timing = {"before_publication": "发表前获授", "same_year": "发表同年获授",
+                  "after_publication": "发表后获授"}.get(honor.get("timing"), "授予时点未知")
+        parts.append(
+            f'<p>署名作者 {_text(honor["name"])} · {_text(honor["honor"])} · '
+            f'{_text(honor.get("award_year") or "年份未知")}（{timing}） '
+            f'{_safe_link(honor["source_url"], "身份来源")}</p>'
         )
+    source = fulltext.get("final_url") or fulltext.get("url")
+    parts.append(f'<p class="meta">版本：{_text(fulltext.get("version") or "未知")} '
+                 f'{_safe_link(source, "全文")} {_safe_link(row.get("citing_doi"), "出版页面")}</p><ul>')
+    for item in row["occurrences"]:
+        evidence_id = item["evidence_id"]
+        labels = item["confirmed_labels"]
+        status = item.get("attribution_status") or context.get("status")
+        label_text = "、".join(LABEL_NAMES[label] for label in labels) or "用途未确认"
+        if status in AMBIGUOUS_CONTEXT_STATUSES:
+            label_text = "成组歧义，未确认目标论文贡献"
+        parts.append(
+            f'<li id="{evidence_id}"><strong>{evidence_id}</strong> <span>{label_text}</span>'
+            f'<p class="meta">{_text(item["marker"] or "")} · {_text(item["locator"] or "位置未知")} '
+            f'{_safe_link(item["source_url"], "原文来源")}</p>'
+            f'<blockquote>{_text(item["excerpt"] or "尚无可引用原文")}</blockquote>'
+            f'<p>{_text(item["reason"] or "")}</p>'
+            f'<details><summary>归因记录</summary>{_text(status or "未知")} · '
+            f'<span>{", ".join(labels) or "用途未确认"}</span></details></li>'
+        )
+    parts.append('</ul>')
+    for step in (fulltext, reference, context):
+        reason = step.get("failure_reason") or step.get("reason") or step.get("error")
+        if reason:
+            parts.append(f'<p>{_text(reason)}</p>')
+    marker = reference.get("marker") or reference.get("citation_marker") or "未知"
+    position = _locator(reference.get("locator") or reference.get("page")) or "未知"
+    parts.append(
+        '<details><summary>作者与文献核查</summary>'
+        f'<p>引用作者：{_text(row["citing_authors"] or "未提供")}</p>'
+        f'<p>全文：{_text(fulltext.get("status") or "未知")} · '
+        f'正文核查：{_text(context.get("status") or "未知")} · '
+        f'参考文献匹配：{_text(reference.get("status") or "未知")} · '
+        f'标记：{_text(marker)} · 位置：{_text(position)}</p>'
+        f'<p>{_text(reference.get("excerpt") or "")}</p></details>'
+    )
+    for key, heading in (("decision_trace", "核查决策"), ("manual_corrections", "人工修正")):
+        steps = row.get(key, [])
+        if not steps:
+            continue
+        parts.append(f'<details><summary>{heading} · {len(steps)} 条</summary>')
+        for step in steps:
+            if key == "manual_corrections":
+                parts.append(f'<p>{_text(step)}</p>')
+                continue
+            parts.append('<dl>')
+            for field, name in (("trigger", "触发"), ("action", "动作"), ("reason", "理由"), ("result", "结果")):
+                if step.get(field):
+                    parts.append(f'<dt>{name}</dt><dd>{_text(step[field])}</dd>')
+            parts.append('</dl>')
+        parts.append('</details>')
+    return "".join(parts) + "</article>"
+
+
+def _summary_line(row: dict, anchor: str) -> str:
+    by_label = {}
+    for item in row["occurrences"]:
+        for label in item["confirmed_labels"]:
+            by_label.setdefault(label, []).append(item["evidence_id"])
+    findings = []
+    for label, name in LABEL_NAMES.items():
+        if label not in by_label:
+            continue
+        if label == "resource_reuse" and not {"method_adoption", "extension"}.intersection(by_label):
+            name += "（未确认方法采用或扩展）"
+        links = " ".join(f'<a href="#{eid}">{eid}</a>' for eid in by_label[label])
+        findings.append(f'{name} {links}')
+    if not findings:
+        reason = {"unavailable": "缺少全文", "unreadable": "全文无法解析",
+                  "not_attempted": "尚未尝试获取全文"}.get(row["fulltext"].get("status"))
+        context = row["citation_context"].get("status")
+        if not reason:
+            reason = {"reference_not_matched": "参考文献未匹配",
+                      "citation_not_located": "正文引用未定位"}.get(context, "用途未确认")
+            if context in AMBIGUOUS_CONTEXT_STATUSES:
+                reason = "合引归因不明"
+        links = " ".join(f'<a href="#{item["evidence_id"]}">{item["evidence_id"]}</a>' for item in row["occurrences"])
+        findings.append(f"{reason} {links}")
+    title = _text(row.get("citing_title") or row["citing_work_id"])
+    honors = "、".join(_text(h["honor"]) for h in row.get("verified_honors", []))
+    participation = f" · {honors} 署名作者参与" if honors else ""
+    return f'<p><a href="#{anchor}">{title}</a>{participation}<br>{" · ".join(findings)}</p>'
+
+
+def _render_html(
+    ledger: list[dict], coverage: dict, ecosystem_records: list[dict], selected_works: dict,
+    with_dashboard: bool = False,
+) -> str:
+    selected = {(_work_key(key) or key): work for key, work in selected_works.items()}
+    groups = {(False, key): [] for key in selected}
+    for row in ledger:
+        groups.setdefault((_is_pilot(row), _pair_key(row)[0]), []).append(row)
+    sections = ['<a href="dashboard/index.html">查看交互星图 →</a>'] if with_dashboard else []
+    for index, ((pilot, target_id), rows) in enumerate(groups.items()):
+        selection = {} if pilot else selected.get(target_id, {})
+        title = selection.get("title") or next((r["target_title"] for r in rows if r["target_title"]), target_id)
+        sections.append(f'<section><h2>{_text(title)}</h2>')
+        if pilot:
+            sections.append('<p class="note">试跑练习记录，不计入正式覆盖统计。</p>')
+        elif selection:
+            reasons = "；".join(map(str, selection.get("selection_reasons") or []))
+            sections.append(f'<details><summary>代表作入选依据</summary><p>代表作选篇理由：{_text(reasons or "未提供")}</p>'
+                            f'<p>模型选择理由：{_text(selection.get("model_selection_reason") or "未提供")}</p></details>')
+        if not rows:
+            sections.append('<p>尚无正文核查记录。</p></section>')
+            continue
+        by_outcome = {key: [] for key in OUTCOME_NAMES}
+        for row in rows:
+            by_outcome[row["outcome"]].append(row)
+        totals = " · ".join(f"{name} {len(by_outcome[key])} 篇" for key, name in OUTCOME_NAMES.items())
+        located = sum(row["citation_context"].get("status") in LOCATED_CONTEXT_STATUSES
+                      and row["fulltext"].get("status") == "parsed"
+                      and row["reference_match"].get("status") in ("matched", "found") for row in rows)
+        sections.append(f'<p class="totals">有核查记录 {len(rows)} 篇 · 正文已定位 {located} 篇<br>{totals}</p>')
+        papers = []
+        for key, items in by_outcome.items():
+            if not items:
+                continue
+            sections.append(f'<h3 class="{key}">{OUTCOME_NAMES[key]}</h3>')
+            for row in items:
+                anchor = f"paper-{index}-{len(papers)}"
+                sections.append(_summary_line(row, anchor))
+                papers.append(f'<div id="{anchor}">{_evidence_html(row)}</div>')
+        sections.append('<h3 class="heading">逐篇证据</h3>' + "".join(papers) + "</section>")
     ecosystem_sections = []
     grouped_ecosystem = {}
     for row in ecosystem_records:
@@ -330,12 +558,50 @@ def _render_html(
         f"全文检查时间：{html.escape(checked_at)}；"
         f"样本：{provenance['formal_pair_count']} 个论文对，代表作 {html.escape(representative_ids)}</p>"
     )
-    return """<!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>引用证据报告</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#202124}section{border-top:1px solid #ccc;padding:1rem 0}article{border-top:1px solid #ddd;padding:.75rem 0}blockquote{margin:.5rem 0;padding:.5rem 1rem;border-left:3px solid #55746b;background:#f5f7f5}pre{white-space:pre-wrap;background:#f4f4f4;padding:1rem}.note{color:#805a00}</style>
-<h1>引用证据报告</h1>""" + provenance_html + """<h2>覆盖统计</h2><pre>""" + coverage_text + """</pre>
-<h2>逐篇证据</h2>""" + "".join(sections) + ecosystem_html + "</html>"
+    stages = {
+        "retrieval_candidates": "去重候选", "entered_review_queue": "已交回记录 / 全文交接队列",
+        "fulltext_attempted": "尝试获取 / 有核查记录", "fulltext_readable": "可读全文 / 已尝试",
+        "reference_matched": "参考文献匹配 / 可读全文", "body_context_located": "正文定位 / 参考文献匹配",
+        "grouped_attribution_ambiguous": "合引归因不明 / 正文定位", "usage_unknown": "用途未知 / 有核查记录",
+    }
+    stats = []
+    for key, name in stages.items():
+        metric = coverage[key]
+        count, denominator = metric["count"], metric["denominator"]
+        value = "未知" if count is None else str(count)
+        if key != "retrieval_candidates":
+            value += " / " + ("未知" if denominator is None else str(denominator))
+        stats.append(f'<dt>{name}</dt><dd>{value}</dd>')
+    page = """<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>代表作引用影响力报告</title>
+<style>
+body{margin:0 auto;padding:2rem clamp(1rem,5vw,4rem);max-width:56rem;color:#18243b;
+font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+header{border-top:4px solid #4338ca}h1{font-size:clamp(1.5rem,4vw,2rem)}
+h2{font:600 clamp(1.35rem,3vw,1.8rem)/1.25 Georgia,"Songti SC",serif}
+h3{font-size:1.08rem;line-height:1.45;margin:1.25rem 0 .5rem}
+section,article,footer,.heading{border-top:1px solid #dce1eb;margin-top:1.5rem}
+.heading{padding-top:1rem}article{margin-top:.6rem}p{margin:.45rem 0}
+.meta,details,header p,footer{font-size:.9rem;color:#4e5e77}
+a,summary,.positive{color:#4036b4}a{text-underline-offset:.2em}
+a[href^="#E-"],strong{font:600 .82rem/1.4 monospace;display:inline-block}
+ul{list-style:none;padding:0}li{padding:1rem 0}li+li{border-top:1px dashed #ccd2df}
+blockquote,.totals{margin:.6rem 0;padding:.75rem 1rem;background:#f4f5fb;border-left:3px solid #6258cb}
+blockquote{font:1.05rem/1.65 Georgia,"Songti SC",serif;white-space:pre-wrap}
+.totals{font-weight:600}.note,.unknown{color:#925008}.filtered{color:#52617c}
+summary{cursor:pointer}details{margin:.45rem 0}dl{display:grid;grid-template-columns:auto 1fr;gap:.35rem 1rem}
+dd{margin:0}dt{font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+:target{background:#fff5d6;scroll-margin-top:1rem}footer{padding-top:1rem}
+@media print{body{padding:0;font-size:11pt}h2,h3{break-after:avoid}li,blockquote{break-inside:avoid}}
+</style><body><header><h1>代表作引用影响力报告</h1>
+<p>按代表作与引用论文配对统计。采用、扩展、资源复用或明确肯定计入正向影响。仅有背景提及或局限讨论的论文单列。结论限于本次核查材料。</p></header>"""
+    return (
+        page + "".join(sections) + ecosystem_html + '<footer><h2>正式覆盖统计</h2><dl>'
+        + "".join(stats) + '</dl>' + provenance_html
+        + '<details><summary>完整统计记录</summary><pre>' + coverage_text
+        + '</pre></details></footer></body></html>'
+    )
 
 
 def build(
@@ -344,11 +610,19 @@ def build(
     retrieval_input: Path | None = None,
     ecosystem_input: Path | None = None,
     selected_input: Path | None = None,
+    *,
+    decision_input: Path | None = None,
+    with_dashboard: bool = False,
+    pilot_retrieval_input: Path | None = None,
 ) -> dict:
     rows = _read_input(input_path)
     ledger = _records_to_ledger(rows)
+    _attach_decisions(ledger, decision_input)
+    groups = json.loads(retrieval_input.read_text(encoding="utf-8")) if retrieval_input else None
+    if groups is not None:
+        _attach_honors(ledger, groups)
     ecosystem_records = _ecosystem_records(ecosystem_input)
-    coverage = _coverage(ledger, _retrieval_counts(retrieval_input))
+    coverage = _coverage(ledger, _retrieval_summary(groups))
     selected_works = {}
     if selected_input:
         selected_payload = json.loads(selected_input.read_text(encoding="utf-8"))
@@ -359,18 +633,35 @@ def build(
     coverage["ecosystem_impact"] = {
         "input_provided": ecosystem_input is not None,
         "record_count": len(ecosystem_records),
-        "representative_work_count": len({row["target_work_id"] for row in ecosystem_records}),
+        "representative_work_count": len({_pair_key(row)[0] for row in ecosystem_records}),
     }
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "ledger.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in ledger), encoding="utf-8"
     )
+    (output_dir / "decision_trace.jsonl").write_text(
+        "".join(json.dumps({**step, "target_work_id": row["target_work_id"],
+                            "citing_work_id": row["citing_work_id"], "source_kind": row["source_kind"]},
+                           ensure_ascii=False) + "\n"
+                for row in ledger for step in row["decision_trace"]), encoding="utf-8"
+    )
     (output_dir / "coverage.json").write_text(json.dumps(coverage, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (output_dir / "ecosystem_evidence.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in ecosystem_records), encoding="utf-8"
     )
+    if with_dashboard:
+        assets = Path(__file__).resolve().parents[2] / "dashboard"
+        site = output_dir / "dashboard"
+        pack(output_dir, site / "data/dashboard-data.js", retrieval_input=retrieval_input,
+             pilot_retrieval_input=pilot_retrieval_input)
+        shutil.copytree(assets / "vendor", site / "vendor", dirs_exist_ok=True)
+        for name in ("styles.css", "app.js"):
+            shutil.copyfile(assets / name, site / name)
+        index = (assets / "index.html").read_text(encoding="utf-8")
+        (site / "index.html").write_text(index.replace("<!-- report-link -->",
+            '<a class="appnav-link" href="../report.html">调研报告</a>'), encoding="utf-8")
     (output_dir / "report.html").write_text(
-        _render_html(ledger, coverage, ecosystem_records, selected_works), encoding="utf-8"
+        _render_html(ledger, coverage, ecosystem_records, selected_works, with_dashboard), encoding="utf-8"
     )
     return coverage
 
@@ -379,11 +670,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build module 4 evidence outputs")
     parser.add_argument("--input", required=True, type=Path, help="citation_evidence.jsonl or pilot JSON")
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--retrieval-input", type=Path, help="05_citing_candidates.json for retrieval/queue denominators")
+    retrieval = parser.add_mutually_exclusive_group()
+    retrieval.add_argument("--retrieval-input", type=Path, help="05_citing_candidates.json for retrieval/queue denominators")
+    retrieval.add_argument("--pilot-retrieval-input", type=Path, help="Include pilot candidates in the offline dashboard")
+    parser.add_argument("--dashboard", action="store_true", help="Build an offline dashboard beside report.html")
     parser.add_argument("--ecosystem-input", type=Path, help="ecosystem_evidence.jsonl with external-impact evidence")
     parser.add_argument("--selected-input", type=Path, help="04_selected_works.json for representative-work reasons")
+    parser.add_argument("--decision-input", type=Path, help="decision_trace.jsonl with pair-level decisions")
     args = parser.parse_args()
-    coverage = build(args.input, args.output_dir, args.retrieval_input, args.ecosystem_input, args.selected_input)
+    coverage = build(args.input, args.output_dir, args.retrieval_input, args.ecosystem_input,
+                     args.selected_input, decision_input=args.decision_input,
+                     with_dashboard=args.dashboard or args.pilot_retrieval_input is not None,
+                     pilot_retrieval_input=args.pilot_retrieval_input)
     print(json.dumps(coverage, ensure_ascii=False, indent=2))
 
 

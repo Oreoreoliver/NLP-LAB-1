@@ -132,7 +132,7 @@ def pack(
     ecosystem_path = data_dir / "ecosystem_evidence.jsonl"
     payload = {
         "source": {
-            "data_dir": str(data_dir),
+            "data_dir": data_dir.name,
             "ledger_file": ledger_path.name,
             "coverage_file": coverage_path.name,
             "ecosystem_file": ecosystem_path.name if ecosystem_path.exists() else None,

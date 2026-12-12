@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>引用证据阅览台 · 模块四</title>
+<title>引用证据阅览台</title>
 <link rel="stylesheet" href="vendor/tabler/tabler.min.css">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -33,6 +33,7 @@
       <a class="appnav-link" href="#evidence" data-open="evidence">证据账本</a>
       <a class="appnav-link" href="#coverage" data-open="coverage">覆盖统计</a>
       <a class="appnav-link" href="#ecosystem" data-open="ecosystem">论文之外的影响</a>
+      <!-- report-link -->
     </nav>
   </div>
 </header>
@@ -48,6 +49,13 @@
       <span id="source-tag" class="tag" hidden></span>
       <span id="target-counts" class="pagehead-counts"></span>
     </p>
+    <div class="outcome-bar" role="group" aria-label="按核查结论筛选">
+      <button type="button" data-facet="outcome" data-value="all">全部 <b></b></button>
+      <button type="button" data-facet="outcome" data-value="positive">正向影响 <b></b></button>
+      <button type="button" data-facet="outcome" data-value="filtered" title="仅有局限讨论或背景提及">已过滤 <b></b></button>
+      <button type="button" data-facet="outcome" data-value="unknown">用途未知 <b></b></button>
+      <button type="button" data-facet="outcome" data-value="pending">待核查 <b></b></button>
+    </div>
   </section>
 
   <div class="ws-tabs" role="tablist" aria-label="图谱与论文切换">
@@ -71,7 +79,8 @@
 
       <div id="legend-panel" class="legend-panel" hidden>
         <ul class="legend-list">
-          <li><span class="mark mark-confirmed" aria-hidden="true"></span>已确认引用性质（有正文证据）</li>
+          <li><span class="mark mark-confirmed" aria-hidden="true"></span>正向影响</li>
+          <li><span class="mark mark-filtered" aria-hidden="true"></span>已过滤，只有背景提及或局限讨论</li>
           <li><span class="mark mark-unconfirmed" aria-hidden="true"></span>引用性质待确认</li>
           <li><span class="mark mark-pending" aria-hidden="true"></span>尚无正文核查记录</li>
           <li><span class="mark mark-ambiguous" aria-hidden="true"></span>合引归因不明</li>
@@ -102,10 +111,7 @@
         </div>
       </div>
 
-      <p class="plot-foot">
-        <span class="foot-wide">越靠近中心，正文核查优先级越高。点选论文可查看证据。</span>
-        <span class="foot-narrow">越靠近中心，正文核查优先级越高。点选节点可查看证据。</span>
-      </p>
+      <p class="plot-foot"></p>
     </div>
 
     <aside class="card ws-index" id="pane-list" aria-label="引用论文索引">
@@ -138,7 +144,7 @@
         </div>
 
         <div class="filter-field index-outcome">
-          <label class="form-label" for="control-outcome">按引用结论筛选</label>
+          <label class="visually-hidden" for="control-outcome">按引用结论筛选</label>
           <select id="control-outcome" class="form-select form-select-sm">
             <option value="all">全部引用结论</option>
           </select>
@@ -220,7 +226,7 @@
       <span id="evidence-count" class="panel-summary-count"></span>
     </summary>
     <div class="panel-body">
-      <p class="panel-note">每条结论都带 <code>evidence_id</code>、原文位置和来源链接；全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。账本范围跟随上方图谱的筛选。</p>
+      <p class="panel-note">每条结论都带证据编号、原文位置和来源链接；全文不可得、引用未定位和成组归因歧义的论文对同样可以检索查看。账本范围跟随上方图谱的筛选。</p>
       <div id="evidence-body"></div>
     </div>
   </details>
@@ -228,10 +234,10 @@
   <details id="coverage" class="card panel">
     <summary class="panel-summary">
       <span class="panel-summary-title">覆盖统计</span>
-      <span id="coverage-count" class="panel-summary-count">coverage.json</span>
+      <span id="coverage-count" class="panel-summary-count">分阶段计数</span>
     </summary>
     <div class="panel-body">
-      <p class="panel-note">数值原样取自 <code>coverage.json</code>。计数单位为“目标代表作—引用论文”唯一论文对；未知分母显示为“未知”，不做反推。</p>
+      <p class="panel-note">数值原样取自覆盖统计文件。计数单位为“目标代表作—引用论文”唯一论文对；未知分母显示为“未知”，不做反推。</p>
       <div id="coverage-body"></div>
       <details class="source-details">
         <summary>数据来源</summary>
@@ -246,13 +252,16 @@
       <span id="ecosystem-count" class="panel-summary-count"></span>
     </summary>
     <div class="panel-body">
-      <p class="panel-note">只展示能从代表作追溯到第三方代码、模型、数据集、产品或社区使用的记录。结论原样呈现 <code>allowed_conclusion</code>，传播指标单独列示，不推断为实际采用。</p>
+      <p class="panel-note">只展示能从代表作追溯到第三方代码、模型、数据集、产品或社区使用的记录。结论原样呈现账本记录的允许表述，传播指标单独列示，不推断为实际采用。</p>
       <div id="ecosystem-body"></div>
     </div>
   </details>
 
   <footer class="page-foot">
-    <p>账本、覆盖统计与生态证据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。图谱候选来自数据文件中的可选 <code>graph_candidates</code>，未提供时只显示账本中的论文对。</p>
+    <details class="source-details">
+      <summary>数据与开发说明</summary>
+      <p>账本、覆盖统计与生态证据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。图谱候选来自数据文件中的可选 <code>graph_candidates</code>，未提供时只显示账本中的论文对。模块三负责正文核查与原文短引，模块四负责合并编号、覆盖统计与本看板。</p>
+    </details>
   </footer>
 </main>
 

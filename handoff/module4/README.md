@@ -2,16 +2,26 @@
 
 `build_report.py` 将模块三证据 JSONL 汇总为证据账本、覆盖统计和中文 HTML 报告。
 
-**从输入到结果。** 调研从 DeepSeek Harness（DSH）开始。按[项目启动说明](../../README.md#2-启动与复现)配置环境后，在 DSH 提示中给出学者姓名、机构或主页、研究重点与数量上限，也可以引用输入 JSON。检索结束时，DSH 返回 `run_id` 和产物路径。模块三从该运行的 `05_citing_candidates.json` 读取 `fulltext_handoff` 并核查原文。拿到模块三交付的证据 JSONL 后，运行下面的命令生成报告，再按本文“交互看板”一节打包并打开页面。当前 DSH Skill 的自动流程到检索交接为止。课程演示如需一次输入后直接获得报告和看板入口，还要在同一运行中串接模块三与模块四。
+调研从 DeepSeek Harness（DSH）开始。按[项目启动说明](../../README.md#2-启动与复现)配置环境后，在 DSH 提示中给出学者姓名、机构或主页、研究重点与数量上限，也可以引用输入 JSON。检索结束时，DSH 返回 `run_id` 和产物路径。模块三从该运行的 `05_citing_candidates.json` 读取 `fulltext_handoff` 并核查原文。拿到证据 JSONL 后，将下方 `<run_id>` 替换为实际编号，运行一次即可生成报告和离线看板。
 
 ```powershell
 python handoff/module4/build_report.py `
   --input handoff/module3/citation_evidence.jsonl `
   --selected-input runs/dsh/<run_id>/result/04_selected_works.json `
   --retrieval-input runs/dsh/<run_id>/result/05_citing_candidates.json `
+  --decision-input handoff/module3/decision_trace.jsonl `
   --ecosystem-input handoff/module3/ecosystem_evidence.jsonl `
+  --dashboard `
   --output-dir report/<run_id>
 ```
+
+打开输出目录里的 `report.html` 或 `dashboard/index.html`，两个页面可以互相跳转。分享时复制整个输出目录。只试跑开发包时可执行
+
+```powershell
+python handoff/module4/build_report.py --input handoff/pilot/citation_context_pilot.json --pilot-retrieval-input handoff/pilot/openalex_retrieval.json --dashboard --output-dir runs/module4-pilot
+```
+
+记录已内嵌 `decision_trace` 时可省略 `--decision-input`。独立 JSONL 每行包含论文对 ID 和一步决策的 `trigger`、`action`、`reason`、`result`。合并结果保存在 `decision_trace.jsonl`。在证据记录的 `manual_corrections` 数组中单列人工修正及其 `reason`。
 
 `--selected-input` 可选，接收同一 DSH 运行的 `04_selected_works.json`，报告将呈现代表作的选篇理由。`coverage.json` 的 `provenance` 记录输入文件名、pilot 过滤规则、正式论文对数、代表作 ID 和全文检查日期；未提供的来源信息显示为未提供，不从其他字段推测。
 
@@ -33,9 +43,9 @@ python evaluation/evaluate.py `
 
 每行输入按 `target_work_id`、`citing_work_id` 表示一个论文对。支持并保留 `target_title`、`citing_title`、`citing_doi`、`citing_authors`、`author_overlap`、`fulltext`、`reference_match`、`citation_context` 和 `occurrences`。每个 occurrence 使用 `evidence_key`、`marker`、`locator`、`excerpt`、`attribution_status`、`labels`、`reason` 和可选 `source_url`。标签采用并行开发指南中的六种枚举值。缺少全文或未定位的论文对可以将 `occurrences` 设为空数组，模块四不会伪造证据片段。
 
-`--retrieval-input` 接收 DSH 的 `05_citing_candidates.json`，统计 `candidates`、`important_scholar_citations` 的论文对并去重，再统计 `fulltext_handoff` 队列。省略该参数时，检索池和队列分母显示为未知，不从正文证据反推上游候选数。
+`--retrieval-input` 接收 DSH 的 `05_citing_candidates.json`，将 `candidates`、`outside_budget`、`important_scholar_citations` 的论文对合并去重。队列回传数取正式账本与 `fulltext_handoff` 的交集。未提供队列时，显示观测记录数和未知分母。显式空队列的分母是 0。
 
-输出文件为 `ledger.jsonl`、`coverage.json`、`report.html` 和 `ecosystem_evidence.jsonl`。覆盖统计按不同的目标代表作—引用论文对计数。全文尝试、可读、参考文献匹配和正文定位分别以实际进入上一阶段的论文对为分母。同一对论文的多个 occurrence 在账本和报告中分别保留，但标签覆盖只计一次。正文 `evidence_id` 由论文对和 `evidence_key` 确定性生成。
+输出文件为 `ledger.jsonl`、`coverage.json`、`report.html`、`decision_trace.jsonl` 和 `ecosystem_evidence.jsonl`。覆盖统计按不同的目标代表作—引用论文对计数。全文尝试、可读、参考文献匹配和正文定位分别以实际进入上一阶段的论文对为分母。同一对论文的多个 occurrence 在账本和报告中分别保留，但标签覆盖只计一次。正文 `evidence_id` 由规范化论文对和 `evidence_key` 确定性生成。
 
 运行测试：
 
@@ -47,6 +57,8 @@ python -B -m unittest discover -s tests
 ## 交互看板
 
 ### 分类依据
+
+星图上方的快捷筛选与报告共用账本的 `outcome`。老师的虚构示例中，E01–E03 归入正向影响（3 篇），E04、E05 归入已过滤（2 篇），E06 归入用途未知（1 篇）。三组互斥。没有核查记录的检索候选另列为待核查。组内可以按引用性质、核查进度和已核验头衔继续筛选。
 
 老师的《著名学者引用智能体设计》第二节规定核验边界，第三节的 E01–E06 是虚构的验收示例。看板按下面的维度组合筛选，每篇代表作分别计数。对同一篇后续论文，两个性质都成立时可以在两类中各看到一次。
 
