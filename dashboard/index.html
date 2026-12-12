@@ -65,7 +65,7 @@
       <div class="outcome-bar" role="group" aria-label="按核查结论筛选">
         <button type="button" data-facet="outcome" data-value="all">全部 <b></b></button>
         <button type="button" data-facet="outcome" data-value="positive">正向影响 <b></b></button>
-        <button type="button" data-facet="outcome" data-value="filtered" title="仅有局限讨论或背景提及">已过滤 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="filtered" title="仅有局限讨论或背景提及，已从正向影响中过滤">背景或局限 <b></b></button>
         <button type="button" data-facet="outcome" data-value="unknown">用途未知 <b></b></button>
         <button type="button" data-facet="outcome" data-value="pending">待核查 <b></b></button>
       </div>
@@ -89,14 +89,14 @@
         <div id="atlas-field" class="field">
           <svg id="atlas-guides" class="guides" viewBox="0 0 100 100" aria-hidden="true" focusable="false"></svg>
           <svg id="atlas-spokes" class="spokes" viewBox="0 0 100 100" aria-hidden="true" focusable="false"></svg>
-          <div id="atlas-core" class="core" role="img">
+          <button type="button" id="atlas-core" class="core" aria-haspopup="dialog" title="查看代表作的引用分布">
             <svg class="core-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M6.5 3.2h7.4l4.6 4.3v13.3H6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
               <path d="M13.7 3.4v4.3h4.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
               <path d="M9.4 11.6h6.2M9.4 14.6h6.2M9.4 17.6h3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
             <span id="atlas-core-label" class="core-text"></span>
-          </div>
+          </button>
           <div id="atlas-stars" class="stars" role="group" aria-label="引用论文节点"></div>
           <div id="atlas-labels" class="labels" aria-hidden="true"></div>
           <div id="atlas-tip" class="node-tip" hidden></div>
@@ -106,6 +106,7 @@
 
       <div class="plot-tools">
         <p class="plot-foot"></p>
+        <button type="button" id="plot-reset" hidden>重置筛选</button>
         <button type="button" id="legend-toggle" aria-expanded="false" aria-controls="legend-panel">
           <span aria-hidden="true">ⓘ</span> 图例
         </button>
@@ -204,6 +205,14 @@
 
       <div id="atlas-list" class="list-group list-group-flush index-list" role="group" aria-label="引用论文索引"></div>
     </aside>
+
+    <dialog id="work-summary" aria-labelledby="summary-title">
+      <form method="dialog"><button aria-label="关闭引用分布">×</button></form>
+      <h2 id="summary-title"></h2>
+      <p id="summary-scope"></p>
+      <div id="summary-chart"></div>
+      <a id="summary-report">查看代表作入选依据与摘要 ↗</a>
+    </dialog>
 
     <dialog id="paper-drawer" class="paper-drawer" aria-labelledby="drawer-title">
       <div class="drawer-inner">

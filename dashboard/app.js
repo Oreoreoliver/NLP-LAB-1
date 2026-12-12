@@ -1054,6 +1054,7 @@
   }
 
   function facetValueMatches(star, facet, value) {
+    if (facet === "outcome") return star.outcomes.includes(value);
     if (facet === "nature") return natureMatches(star, value);
     if (facet === "progress") return progressMatches(star, value);
     if (facet === "honor") return honorMatches(star, value);
@@ -1234,8 +1235,10 @@
     document.querySelectorAll(".outcome-bar button").forEach(button => {
       var key = button.dataset.value;
       button.setAttribute("aria-pressed", String(state.filters.outcome === key));
-      button.querySelector("b").textContent = key === "all" ? candidates.length :
+      var count = key === "all" ? candidates.length :
         candidates.filter(star => star.outcomes.includes(key)).length;
+      button.querySelector("b").textContent = count;
+      button.hidden = !count && key !== "all" && key !== state.filters.outcome;
     });
     renderFacet(FACET_CONTAINERS.nature, "nature", target ? natureOptions() : []);
     renderFacet(FACET_CONTAINERS.progress, "progress", target ? progressOptions(target) : []);
@@ -1275,19 +1278,16 @@
     if (target.retrieval?.status === "query_failed") {
       countsNode.textContent = "引用检索失败 · " + target.retrieval.error;
     } else if (total) {
-      countsNode.append(scope.length + (mixed ? " 篇正式引用候选中，" : " 篇引用候选中，"));
-      if (!located) {
+      if (positive) {
+        countsNode.append(h("strong", { text: positive + " 篇有正向影响证据" }));
+      } else if (!located) {
         countsNode.append("尚未定位到正文引用");
+      } else if (scope.filter(star => star.progress === "grouped_ambiguous").length === located) {
+        countsNode.append(h("strong", { className: "ambiguous-result", text: "合引暂无法单独归因" }));
       } else {
-        countsNode.append(located + " 篇已定位正文，");
-        if (positive) {
-          countsNode.append(h("strong", { text: positive + " 篇有正向影响证据" }));
-        } else if (scope.filter(star => star.progress === "grouped_ambiguous").length === located) {
-          countsNode.append("合引暂无法单独归因");
-        } else {
-          countsNode.append("尚未确认正向影响");
-        }
+        countsNode.append("尚未确认正向影响");
       }
+      countsNode.append("　" + (mixed ? "正式候选 " : "引用候选 ") + scope.length + " 篇 · 已定位正文 " + located + " 篇");
     }
 
     tagNode.hidden = false;
@@ -1316,8 +1316,47 @@
     }
 
     label.textContent = "代表作";
-    core.setAttribute("aria-label", "目标代表作：" + target.title);
+    core.setAttribute("aria-label", "查看代表作引用分布：" + target.title);
   }
+
+  document.getElementById("atlas-core").addEventListener("click", function () {
+    var target = currentTarget();
+    var stars = visibleStars();
+    var dialog = document.getElementById("work-summary");
+    var chart = document.getElementById("summary-chart");
+    document.getElementById("summary-title").textContent = target.title;
+    var source = stars.some(star => star.pilot) ? "（含练习样例）" : "";
+    document.getElementById("summary-scope").textContent =
+      "当前 " + stars.length + " 篇" + source + " · 同一篇可以有多种引用用途";
+    chart.replaceChildren();
+
+    function addBar(name, facet, value, tone) {
+      var matches = stars.filter(star => facetValueMatches(star, facet, value));
+      if (!matches.length) return;
+      var bar = h("button", { attrs: { type: "button", "data-value": tone } }, [
+        name, h("progress", { attrs: { max: stars.length, value: matches.length, "aria-hidden": true } }),
+        h("b", { text: matches.length + " 篇" }), "›"
+      ]);
+      bar.addEventListener("click", function (event) {
+        event.stopPropagation();
+        dialog.close();
+        state.filters[facet] = value;
+        applyFilters();
+        selectStar(document.querySelector("#atlas-list [data-star-key]").dataset.starKey, "stars");
+      });
+      chart.appendChild(bar);
+    }
+
+    Object.keys(LABEL_NAMES).forEach(label => {
+      addBar(LABEL_NAMES[label], "nature", "label:" + label, POSITIVE_LABELS.includes(label) ? "positive" : "filtered");
+    });
+    addBar("用途未知", "outcome", "unknown", "unknown");
+    addBar("待核查", "outcome", "pending", "pending");
+    var link = document.getElementById("summary-report");
+    link.hidden = !target.retrieval || !document.getElementById("report-link");
+    link.href = "../report.html#work-" + encodeURIComponent(target.id);
+    dialog.showModal();
+  });
 
   /* 渲染：图谱 */
 
@@ -1408,8 +1447,9 @@
   }
 
   function labelCandidates(visible) {
-    return visible
-      .filter(function (star) { return briefTitle(star.citingTitle); })
+    var reviewed = visible.filter(star => star.ledgerRow || star.verifiedHonors.length);
+    return (reviewed.length ? reviewed : visible)
+      .filter(function (star) { return star.ledgerRow || briefTitle(star.citingTitle); })
       .sort(function (a, b) { return (a.rank ?? Infinity) - (b.rank ?? Infinity); })
       .slice(0, labelCount());
   }
@@ -1529,9 +1569,10 @@
     var target = currentTarget();
     var visible = target ? visibleStars() : [];
     var hasUnknown = visible.some(function (star) { return !star.scoreKnown; });
-    document.querySelector(".plot-foot").textContent = target?.stars.some(star => star.scoreKnown)
-      ? "越靠近中心，核查优先级越高"
-      : "无优先级评分，按等距展示";
+    var hint = "点击中心看引用分布，点击星点看证据";
+    if (target?.stars.some(star => star.scoreKnown)) hint = "越靠近中心，核查优先级越高";
+    if (state.filters.nature !== "all") hint = "当前用途 · " + LABEL_NAMES[state.filters.nature.slice(6)];
+    document.querySelector(".plot-foot").textContent = hint;
 
     renderCore();
     document.getElementById("atlas-core").hidden = !visible.length;
@@ -2066,6 +2107,7 @@
   }
 
   function renderFilterSummary() {
+    document.getElementById("plot-reset").hidden = !isFiltered();
     document.getElementById("control-reset").hidden = !isFiltered() && document.getElementById("filter-panel").hidden;
     var countNode = document.getElementById("filter-summary-count");
     var detail = document.getElementById("filter-summary");
@@ -2717,6 +2759,7 @@
   document.getElementById("control-search").addEventListener("input", applyFilters);
   document.getElementById("control-source").addEventListener("change", applyFilters);
   document.getElementById("control-reset").addEventListener("click", resetFilters);
+  document.getElementById("plot-reset").addEventListener("click", resetFilters);
 
   var present = document.getElementById("present");
   present.hidden = !document.fullscreenEnabled;
