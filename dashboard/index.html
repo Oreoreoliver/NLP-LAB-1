@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-bs-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,9 +14,9 @@
   <div class="appbar-inner">
     <a class="brand" href="#workspace">
       <svg class="brand-mark" viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
-        <circle cx="18" cy="18" r="7" fill="currentColor"/>
-        <ellipse cx="18" cy="18" rx="17" ry="8" transform="rotate(-38 18 18)" fill="none" stroke="currentColor" stroke-width="2"/>
-        <circle cx="10" cy="5" r="3" fill="#17af99"/>
+        <path d="M18 4Q19 17 31 18Q19 19 18 32Q17 19 5 18Q17 17 18 4" fill="currentColor"/>
+        <ellipse cx="18" cy="18" rx="18" ry="8" transform="rotate(-38 18 18)" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <circle cx="28" cy="6" r="3" fill="#77ecdf"/>
       </svg>
       <span class="brand-name">引文星图</span>
     </a>
@@ -42,7 +42,6 @@
 
   <section class="pagehead" aria-labelledby="target-title">
     <div class="pagehead-meta">
-      <span class="pagehead-kicker">目标代表作</span>
       <label class="target-picker form-select form-select-sm" hidden>
         <span id="target-position"></span>
         <select id="control-target" aria-label="切换代表作"></select>
@@ -119,6 +118,10 @@
           <h2 class="index-heading" id="index-heading">引用论文</h2>
           <span id="atlas-list-count" class="index-count"></span>
           <button type="button" id="control-reset" hidden>重置筛选</button>
+          <label class="visually-hidden" for="control-outcome">按引用结论筛选</label>
+          <select id="control-outcome" class="form-select form-select-sm">
+            <option value="all">全部引用结论</option>
+          </select>
         </div>
 
         <div class="index-search-row">
@@ -141,13 +144,6 @@
               <path d="M4 5h16l-6.3 7.4v5.6l-3.4 1.9v-7.5z"/>
             </svg>筛选
           </button>
-        </div>
-
-        <div class="filter-field index-outcome">
-          <label class="visually-hidden" for="control-outcome">按引用结论筛选</label>
-          <select id="control-outcome" class="form-select form-select-sm">
-            <option value="all">全部引用结论</option>
-          </select>
         </div>
 
         <p id="filter-summary-count" class="visually-hidden" role="status"></p>
@@ -209,6 +205,24 @@
       <div id="atlas-list" class="list-group list-group-flush index-list" role="group" aria-label="引用论文索引"></div>
     </aside>
 
+    <dialog id="paper-drawer" class="paper-drawer" aria-labelledby="drawer-title">
+      <div class="drawer-inner">
+        <header class="drawer-head">
+          <div class="drawer-head-text">
+            <p class="drawer-kicker" id="drawer-position"></p>
+            <p id="drawer-verdict" aria-live="polite"></p>
+            <h2 id="drawer-title" class="drawer-title" aria-live="polite"></h2>
+            <p id="drawer-meta" class="drawer-meta"></p>
+          </div>
+          <button type="button" id="drawer-close" aria-label="关闭论文详情" title="关闭 (Esc)">×</button>
+        </header>
+        <div id="drawer-body" class="drawer-body"></div>
+        <nav class="drawer-nav" aria-label="浏览筛选结果">
+          <button type="button" id="drawer-prev" aria-keyshortcuts="ArrowLeft">← 上一篇</button>
+          <button type="button" id="drawer-next" aria-keyshortcuts="ArrowRight">下一篇 →</button>
+        </nav>
+      </div>
+    </dialog>
   </section>
 
   <details id="evidence" class="card panel">
@@ -255,20 +269,6 @@
     </details>
   </footer>
 </main>
-
-<dialog id="paper-drawer" class="paper-drawer" aria-labelledby="drawer-title">
-  <div class="drawer-inner">
-    <header class="drawer-head">
-      <div class="drawer-head-text">
-        <p class="drawer-kicker">引用论文</p>
-        <h2 id="drawer-title" class="drawer-title"></h2>
-        <p id="drawer-meta" class="drawer-meta"></p>
-      </div>
-      <button type="button" id="drawer-close" class="btn btn-sm btn-outline-secondary" aria-label="关闭论文详情">关闭</button>
-    </header>
-    <div id="drawer-body" class="drawer-body"></div>
-  </div>
-</dialog>
 
 <script src="app.js"></script>
 </body>
