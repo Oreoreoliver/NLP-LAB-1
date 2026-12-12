@@ -9,12 +9,12 @@ import json
 import shutil
 import sys
 from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from dashboard.build_dashboard_data import _sourced_honors, _work_key, pack
+from dashboard.build_dashboard_data import _sourced_honors, _work_key, pack, valid_source_url
 from citation_screening import identifier
 from handoff.module4.pdf_evidence import check_pdf, pdf_page
 
@@ -273,11 +273,23 @@ def _ecosystem_records(path: Path | None) -> list[dict]:
     ]
     identified = []
     counts = {}
+    fields = {
+        "target_work_id": "代表作 ID", "resource_type": "资源类型",
+        "external_user_or_project": "外部使用者或项目", "connection_basis": "关联依据",
+        "evidence_excerpt": "原文短引", "checked_at": "检查日期", "allowed_conclusion": "允许表述",
+    }
     for row in sorted(rows, key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True)):
         canonical = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12].upper()
         counts[digest] = counts.get(digest, 0) + 1
-        identified.append({**row, "ecosystem_evidence_id": f"X-{digest}-{counts[digest]:03d}"})
+        missing = [name for key, name in fields.items() if not (row.get(key) or "").strip()]
+        if not valid_source_url(row.get("resource_url")):
+            missing.append("有效资源链接")
+        reason = "缺少" + "、".join(missing) if missing else None
+        if _is_pilot(row):
+            reason = "练习样例"
+        identified.append({**row, "ecosystem_evidence_id": f"X-{digest}-{counts[digest]:03d}",
+                           "exclusion_reason": reason})
     return identified
 
 
@@ -407,10 +419,7 @@ def _provenance(
 
 
 def _safe_link(url: str | None, label: str = "来源") -> str:
-    if not url:
-        return ""
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
+    if not valid_source_url(url):
         return ""
     escaped = html.escape(url, quote=True)
     return f'<a href="{escaped}" rel="noreferrer">{html.escape(label)}</a>'
@@ -605,29 +614,37 @@ def _render_html(
         sections.append('<h3 class="heading">逐篇证据</h3>' + "".join(papers) + "</section>")
     ecosystem_sections = []
     grouped_ecosystem = {}
+    exclusions = []
     for row in ecosystem_records:
-        grouped_ecosystem.setdefault(row["target_work_id"], []).append(row)
+        if row["exclusion_reason"]:
+            exclusions.append(f'<p>{row["ecosystem_evidence_id"]} · {_text(row["exclusion_reason"])}</p>')
+            continue
+        grouped_ecosystem.setdefault(_pair_key(row)[0], []).append(row)
     for target_id, records in sorted(grouped_ecosystem.items()):
-        target_title = next((row.get("target_title") for row in records if row.get("target_title")), target_id)
+        target_title = selected.get(target_id, {}).get("title") or next(
+            (row["target_title"] for row in records if row.get("target_title")), target_id
+        )
         entries = []
         for row in records:
             source_url = row.get("source_url") or row.get("evidence_url")
-            resource_url = row.get("resource_url")
+            resource_url = row["resource_url"]
             entries.append(
-                "<article>"
-                f"<h4>{html.escape(str(row.get('resource_type') or '外部资源'))} · "
-                f"{html.escape(str(row.get('external_user_or_project') or '未注明使用者/项目'))}</h4>"
-                f"<p>资源：{_safe_link(resource_url, str(resource_url or '未提供'))}</p>"
-                f"<p>关联依据：{html.escape(str(row.get('connection_basis') or '未提供'))}</p>"
-                f"<blockquote>{html.escape(str(row.get('evidence_excerpt') or '未提供原文证据'))}</blockquote>"
-                f"<p>检查日期：{html.escape(str(row.get('checked_at') or '未知'))} · "
-                f"允许表述：{html.escape(str(row.get('allowed_conclusion') or '未提供'))} · "
+                f'<article id="{row["ecosystem_evidence_id"]}">'
+                f"<h4>{_text(row['resource_type'])} · {_text(row['external_user_or_project'])}</h4>"
+                f"<p>资源：{_safe_link(resource_url, resource_url)}</p>"
+                f"<p>关联依据：{_text(row['connection_basis'])}</p>"
+                f"<blockquote>{_text(row['evidence_excerpt'])}</blockquote>"
+                f"<p>检查日期：{_text(row['checked_at'])} · "
+                f"允许表述：{_text(row['allowed_conclusion'])} · "
                 f"{_safe_link(source_url, '证据来源')}</p>"
                 f"<small>{html.escape(row['ecosystem_evidence_id'])}</small></article>"
             )
         ecosystem_sections.append(
             f"<section><h3>{html.escape(str(target_title))}</h3>{''.join(entries)}</section>"
         )
+    if exclusions:
+        ecosystem_sections.append(f'<details><summary>未纳入外部影响统计 · {len(exclusions)} 条</summary>'
+                                  f'{"".join(exclusions)}</details>')
     ecosystem_html = f"<h2>论文之外的影响证据</h2>{''.join(ecosystem_sections)}" if ecosystem_sections else ""
     coverage_text = html.escape(json.dumps(coverage, ensure_ascii=False, indent=2))
     provenance = coverage["provenance"]
@@ -744,10 +761,12 @@ def build(
     if scope:
         coverage["dsh"] = scope
     coverage["provenance"] = _provenance(ledger, input_path, retrieval_input, selected_input)
+    documented = [row for row in ecosystem_records if not row["exclusion_reason"]]
     coverage["ecosystem_impact"] = {
         "input_provided": ecosystem_input is not None,
-        "record_count": len(ecosystem_records),
-        "representative_work_count": len({_pair_key(row)[0] for row in ecosystem_records}),
+        "record_count": len(documented),
+        "representative_work_count": len({_pair_key(row)[0] for row in documented}),
+        "excluded_count": len(ecosystem_records) - len(documented),
     }
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "ledger.jsonl").write_text(

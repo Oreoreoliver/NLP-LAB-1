@@ -172,6 +172,8 @@
   ];
 
   var ECOSYSTEM_KNOWN_FIELDS = {
+    exclusion_reason: true,
+    source_kind: true,
     target_work_id: true,
     target_title: true,
     resource_type: true,
@@ -2250,32 +2252,37 @@
       return;
     }
 
-    var records = state.data.ecosystem || [];
+    var allRecords = state.data.ecosystem || [];
+    var records = allRecords.filter(record => !record.exclusion_reason);
+    var excluded = allRecords.filter(record => record.exclusion_reason);
     var impact = (state.data.coverage && state.data.coverage.ecosystem_impact) || {};
-    count.textContent = records.length + " 条";
-
-    body.appendChild(h("p", {
-      className: "panel-note panel-note-tight",
-      text: "生态记录 " + describe(impact.record_count) + " 条，涉及代表作 " + describe(impact.representative_work_count) +
-        " 篇；是否提供生态输入：" + (impact.input_provided ? "是" : "否") + "。"
-    }));
+    count.textContent = records.length + " 条" + (excluded.length ? " · 未纳入 " + excluded.length + " 条" : "");
+    if (excluded.length) {
+      body.appendChild(h("details", { className: "source-details" }, [
+        h("summary", { text: "查看未纳入原因" }),
+        ...excluded.map(record => h("p", { text: [
+          record.ecosystem_evidence_id, record.external_user_or_project, record.exclusion_reason
+        ].filter(Boolean).join(" · ") }))
+      ]));
+    }
 
     if (!records.length) {
-      body.appendChild(h("p", { className: "empty", text: "没有生态影响记录。未提供输入时不显示生态案例。" }));
+      body.appendChild(h("p", { className: "empty", text: impact.input_provided
+        ? "本次没有可纳入的外部影响证据。" : "尚未提供外部影响证据。" }));
       return;
     }
 
     var groups = {};
     records.forEach(function (record) {
-      var key = String(record.target_work_id || "未注明代表作");
+      var key = normalizeWorkId(record.target_work_id) || "未注明代表作";
       if (!groups[key]) groups[key] = [];
       groups[key].push(record);
     });
 
     Object.keys(groups).sort().forEach(function (key) {
       var rows = groups[key];
-      var title = rows[0].target_title || key;
-      body.appendChild(h("h3", { className: "sub-title", text: title + "（" + key + "）" }));
+      var title = state.data.coverage?.dsh?.works[key]?.title || rows.find(row => row.target_title)?.target_title;
+      body.appendChild(h("h3", { className: "sub-title", text: title ? title + "（" + key + "）" : key }));
       var list = h("div", { className: "eco-list" });
       rows.forEach(function (record) {
         list.appendChild(ecosystemNode(record));

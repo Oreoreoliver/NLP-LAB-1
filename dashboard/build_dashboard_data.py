@@ -28,21 +28,24 @@ def _work_key(value: str) -> str | None:
     return match[1].upper() if match else None
 
 
+def valid_source_url(url: str | None) -> bool:
+    if not isinstance(url, str) or any(char.isspace() for char in url):
+        return False
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.hostname)
+
+
 def _sourced_honors(honors: list[dict]):
     for honor in honors:
         if not isinstance(honor, dict) or honor.get("status", "source_verified") != "source_verified":
             continue
         name = honor.get("name") or (honor.get("author") or {}).get("name")
-        source_url = honor.get("source_url")
-        if not all(isinstance(value, str) and value.strip() for value in (name, honor.get("honor"), source_url)):
+        if not all(isinstance(value, str) and value.strip() for value in (name, honor.get("honor"))):
             continue
-        if any(char.isspace() for char in source_url):
-            continue
-        try:
-            source = urlsplit(source_url)
-        except ValueError:
-            continue
-        if source.scheme in ("http", "https") and source.hostname:
+        if valid_source_url(honor.get("source_url")):
             yield {**honor, "name": name, "award_year": honor.get("award_year"), "timing": honor.get("timing")}
 
 

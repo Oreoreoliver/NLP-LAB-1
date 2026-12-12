@@ -52,7 +52,7 @@ python handoff/module4/build_report.py --input handoff/pilot/citation_context_pi
 
 `--ecosystem-input` 可选，接收模块三的生态影响 JSONL。每行支持 `target_work_id`、`resource_type`、`resource_url`、`external_user_or_project`、`connection_basis`、`evidence_excerpt`、`checked_at`、`allowed_conclusion`，并保留其他来源字段。可额外提供 `source_url` 或 `evidence_url` 作为证据来源链接。生态证据独立输出到 `ecosystem_evidence.jsonl`，自动生成的 `ecosystem_evidence_id` 基于完整记录稳定生成。`coverage.json` 中分别报告生态记录数和关联代表作数。没有生态输入时输出空 JSONL，不显示生态案例。
 
-报告原样呈现证据支持的 `allowed_conclusion`，不会从下载量、星标等传播数据推断实际采用。
+只有上述八项完整且资源地址为有效 HTTP(S) 链接的正式记录进入 `record_count`。练习样例和材料不全的记录保留在输出中，`exclusion_reason` 说明原因，`excluded_count` 汇总排除数量。报告和看板按规范化代表作 ID 归组，只呈现纳入记录的 `allowed_conclusion`。实际采用与传播指标的解读仍由原文依据决定。字段完整性检查只核对提交内容，链接可访问性和语义归因由模块三核查。
 
 按 [对照评测协议](../../evaluation/PROTOCOL.md) 评估冻结后的仲裁 JSONL：
 

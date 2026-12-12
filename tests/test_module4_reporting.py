@@ -211,6 +211,7 @@ class ModuleFourReportingTests(unittest.TestCase):
                 "input_provided": False,
                 "record_count": 0,
                 "representative_work_count": 0,
+                "excluded_count": 0,
             })
             self.assertEqual((output / "ecosystem_evidence.jsonl").read_text(encoding="utf-8"), "")
             self.assertNotIn("论文之外的影响证据", report)
@@ -463,6 +464,39 @@ class ModuleFourReportingTests(unittest.TestCase):
         self.assertNotIn("verified_honors", ledger[3])
         self.assertEqual(ledger[0]["citing_authors"], [])
 
+    def test_ecosystem_excludes_pilot_and_incomplete_claims_but_keeps_the_source_rows(self):
+        documented = {
+            "target_work_id": "W12", "resource_type": "dataset", "resource_url": "https://example.org/data",
+            "external_user_or_project": "Example project", "connection_basis": "The dataset cites the paper.",
+            "evidence_excerpt": "We evaluated on this dataset.", "checked_at": "2026-12-10",
+            "allowed_conclusion": "Reused the dataset",
+        }
+        cases = [
+            documented, {**documented, "target_work_id": "https://openalex.org/W12", "external_user_or_project": "B"},
+            {**documented, "is_pilot": True, "allowed_conclusion": "Practice only"},
+            {**documented, "resource_url": "javascript:alert(1)", "allowed_conclusion": "Bad link"},
+            {**documented, "evidence_excerpt": " ", "stars": 1200, "allowed_conclusion": "Unsupported adoption"},
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            ecosystem = root / "ecosystem.jsonl"
+            ecosystem.write_text("".join(json.dumps(row) + "\n" for row in cases), encoding="utf-8")
+            source = root / "reviews.jsonl"
+            source.write_text("", encoding="utf-8")
+            coverage = build(source, root / "out", ecosystem_input=ecosystem)
+            output = (root / "out/ecosystem_evidence.jsonl").read_text(encoding="utf-8").splitlines()
+            report = (root / "out/report.html").read_text(encoding="utf-8")
+        self.assertEqual(coverage["ecosystem_impact"], {
+            "input_provided": True, "record_count": 2, "representative_work_count": 1, "excluded_count": 3,
+        })
+        self.assertEqual(len(output), 5)
+        self.assertEqual(report.count("<h3>W12</h3>"), 1)
+        self.assertIn("Reused the dataset", report)
+        for row in map(json.loads, output):
+            if row["exclusion_reason"]:
+                self.assertIn(row["exclusion_reason"], report)
+                self.assertNotIn(row["allowed_conclusion"], report)
+
     def test_ecosystem_records_are_stable_preserved_escaped_and_counted(self):
         records = [
             {
@@ -526,6 +560,7 @@ class ModuleFourReportingTests(unittest.TestCase):
             "input_provided": True,
             "record_count": 3,
             "representative_work_count": 2,
+            "excluded_count": 0,
         })
         self.assertEqual(
             {row["resource_url"]: row["ecosystem_evidence_id"] for row in ecosystem_rows},
