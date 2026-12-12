@@ -46,6 +46,10 @@
     <p class="pagehead-kicker">目标代表作</p>
     <h1 id="target-title" class="pagehead-title"></h1>
     <p class="pagehead-meta">
+      <label class="target-picker form-select form-select-sm" hidden>
+        <span id="target-position"></span>
+        <select id="control-target" aria-label="切换代表作"></select>
+      </label>
       <span id="source-tag" class="tag" hidden></span>
       <span id="target-counts" class="pagehead-counts"></span>
     </p>
@@ -168,11 +172,6 @@
           <legend>引用作者头衔</legend>
           <div class="facet-chips" id="facet-honor-chips" role="group" aria-label="已核验荣誉"></div>
         </fieldset>
-
-        <div class="filter-field">
-          <label class="form-label" for="control-target">目标代表作</label>
-          <select id="control-target" class="form-select form-select-sm"></select>
-        </div>
 
         <details class="retrieval-filters">
           <summary>检索筛选与交接</summary>

@@ -213,6 +213,22 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
   color: var(--ink-2);
 }
 .pagehead-counts:empty { display: none; }
+.pagehead-meta .target-picker {
+  position: relative;
+  width: auto;
+  margin: 0;
+  color: var(--iris-2);
+  font-weight: 600;
+}
+.target-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.target-picker:focus-within { outline: 2px solid var(--iris); outline-offset: 2px; }
 
 .tag {
   display: inline-flex;
@@ -547,6 +563,7 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
   color: var(--ink-3);
   font-size: .78rem;
 }
+.plot-foot:empty { display: none; }
 
 /* ---------- 论文索引卡 ---------- */
 

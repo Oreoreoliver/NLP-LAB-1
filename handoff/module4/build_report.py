@@ -9,7 +9,7 @@ import json
 import shutil
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -349,8 +349,45 @@ def _coverage(ledger: list[dict], retrieval: dict) -> dict:
     }
 
 
+def _dsh_scope(run: Path, selected: dict, groups: list[dict], evidence: list[dict]) -> dict:
+    result = run / "result"
+    config = json.loads((result / "input.json").read_text(encoding="utf-8"))
+    identity = json.loads((result / "01_identity.json").read_text(encoding="utf-8"))["identity"]
+    status = json.loads((run / "status.json").read_text(encoding="utf-8"))["status"]
+    by_target = {_pair_key(group)[0]: group for group in groups}
+    if by_target.keys() != selected.keys():
+        raise ValueError(f"{run.name} 的代表作与检索结果不一致：{sorted(by_target.keys() ^ selected.keys())}")
+    for row in evidence:
+        target, citing = _pair_key(row)
+        if _is_pilot(row) or target not in selected or row.get("run_id", run.name) != run.name:
+            raise ValueError(f"证据与 DSH 运行 {run.name} 不一致：{target} {citing}")
+
+    works = {}
+    for target, work in selected.items():
+        group = by_target[target]
+        info = {"title": work["title"], "status": group.get("status", "retrieved")}
+        if info["status"] == "query_failed":
+            info["error"] = group["error"]
+        else:
+            for field in ("source", "retrieved_at", "matched_count", "pool_count", "unique_count"):
+                info[field] = group[field]
+            if "fulltext_handoff" in group:
+                info["handoff_count"] = len(group["fulltext_handoff"])
+        works[target] = info
+
+    screening = config["citation_screening"]
+    return {
+        "run_id": run.name, "retrieval_status": status,
+        "scholar": identity["display_name"], "scholar_id": identity.get("openalex_id"),
+        "research_focus": config.get("research_focus"),
+        "from_year": screening.get("from_year"), "to_year": screening.get("to_year"),
+        "work_types": screening.get("work_types", []), "pool_limit": screening["pool_limit"],
+        "citation_limit": config["citation_limit"], "works": works,
+    }
+
+
 def _provenance(
-    ledger: list[dict], input_path: Path, retrieval_input: Path | None, selected_input: Path | None
+    ledger: list[dict], input_path: Path | None, retrieval_input: Path | None, selected_input: Path | None
 ) -> dict:
     formal = [row for row in ledger if row["source_kind"] != "pilot"]
     checked_at = sorted({
@@ -359,7 +396,7 @@ def _provenance(
         if row["fulltext"].get("checked_at")
     })
     return {
-        "evidence_input": input_path.name,
+        "evidence_input": input_path.name if input_path else None,
         "retrieval_input": retrieval_input.name if retrieval_input else None,
         "selected_works_input": selected_input.name if selected_input else None,
         "formal_filter": "source_kind != pilot",
@@ -508,14 +545,20 @@ def _summary_line(row: dict, anchor: str) -> str:
 
 
 def _render_html(
-    ledger: list[dict], coverage: dict, ecosystem_records: list[dict], selected_works: dict,
+    ledger: list[dict], coverage: dict, ecosystem_records: list[dict], selected: dict,
     with_dashboard: bool = False,
 ) -> str:
-    selected = {(_work_key(key) or key): work for key, work in selected_works.items()}
     groups = {(False, key): [] for key in selected}
     for row in ledger:
         groups.setdefault((_is_pilot(row), _pair_key(row)[0]), []).append(row)
     sections = ['<a href="dashboard/index.html">查看交互星图 →</a>'] if with_dashboard else []
+    run = coverage.get("dsh")
+    if run:
+        sections.append(f'<h2>{_text(run["scholar"])}</h2>')
+        if run["research_focus"]:
+            sections.append(f'<p>{_text(run["research_focus"])}</p>')
+        if not coverage["provenance"]["evidence_input"]:
+            sections.append('<p class="note">检索预览 · 尚未接收正文核查记录。</p>')
     for index, ((pilot, target_id), rows) in enumerate(groups.items()):
         selection = {} if pilot else selected.get(target_id, {})
         title = selection.get("title") or next((r["target_title"] for r in rows if r["target_title"]), target_id)
@@ -526,6 +569,19 @@ def _render_html(
             reasons = "；".join(map(str, selection.get("selection_reasons") or []))
             sections.append(f'<details><summary>代表作入选依据</summary><p>代表作选篇理由：{_text(reasons or "未提供")}</p>'
                             f'<p>模型选择理由：{_text(selection.get("model_selection_reason") or "未提供")}</p></details>')
+        if run:
+            info = run["works"][target_id]
+            if with_dashboard and len(selected) > 1:
+                query = urlencode({"target": target_id})
+                sections.append(f'<a href="dashboard/index.html?{query}">查看本篇星图 →</a>')
+            if info["status"] == "query_failed":
+                sections.append(f'<p class="note">引用检索失败 · {_text(info["error"])}</p>')
+            else:
+                sections.append(
+                    f'<p class="meta">{_text(info["source"])} · {_text(info["retrieved_at"])}<br>'
+                    f'命中 {_text(info["matched_count"])} 条 · 取样 {_text(info["pool_count"])} 条 · '
+                    f'去重后 {_text(info["unique_count"])} 篇 · 交接 {_text(info.get("handoff_count", "未知"))} 篇</p>'
+                )
         if not rows:
             sections.append('<p>尚无正文核查记录。</p></section>')
             continue
@@ -579,13 +635,21 @@ def _render_html(
     representative_ids = ", ".join(provenance["representative_work_ids"]) or "无"
     provenance_html = (
         "<h2>数据范围</h2><p>正式证据来源："
-        f"{html.escape(provenance['evidence_input'])}；检索队列来源："
+        f"{html.escape(provenance['evidence_input'] or '未提供')}；检索队列来源："
         f"{html.escape(provenance['retrieval_input'] or '未提供')}；代表作来源："
         f"{html.escape(provenance['selected_works_input'] or '未提供')}；"
         f"筛选规则：{html.escape(provenance['formal_filter'])}；"
         f"全文检查时间：{html.escape(checked_at)}；"
-        f"样本：{provenance['formal_pair_count']} 个论文对，代表作 {html.escape(representative_ids)}</p>"
+        f"样本：{provenance['formal_pair_count']} 个论文对，证据涉及代表作 {html.escape(representative_ids)}</p>"
     )
+    if run:
+        types = "、".join(run["work_types"]) or "不限"
+        provenance_html += (
+            f'<p>DSH 运行 {_text(run["run_id"])} · 检索状态 {_text(run["retrieval_status"])}<br>'
+            f'发表年份 {_text(run["from_year"] or "不限")} 至 {_text(run["to_year"] or "不限")} · '
+            f'文献类型 {_text(types)} · 每篇代表作候选池上限 {_text(run["pool_limit"])} · '
+            f'常规优先上限 {_text(run["citation_limit"])}</p>'
+        )
     stages = {
         "retrieval_candidates": "去重候选", "entered_review_queue": "已交回记录 / 全文交接队列",
         "fulltext_attempted": "尝试获取 / 有核查记录", "fulltext_readable": "可读全文 / 已尝试",
@@ -634,7 +698,7 @@ dd{margin:0}dt{font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
 
 def build(
-    input_path: Path,
+    input_path: Path | None,
     output_dir: Path,
     retrieval_input: Path | None = None,
     ecosystem_input: Path | None = None,
@@ -644,27 +708,41 @@ def build(
     with_dashboard: bool = False,
     pilot_retrieval_input: Path | None = None,
     include_pdfs: bool = False,
+    dsh_run: Path | None = None,
 ) -> dict:
-    rows = _read_input(input_path)
-    ledger = _records_to_ledger(rows)
-    _attach_decisions(ledger, decision_input)
-    input_dir = input_path.resolve().parent
-    for row in ledger:
-        check_pdf(row, input_dir, output_dir / "sources" if include_pdfs else None)
-        for item in row["occurrences"]:
-            item["confirmed_labels"] = _confirmed_labels(row, item)
-        row["outcome"] = _outcome(row)
+    if dsh_run:
+        if retrieval_input or selected_input or pilot_retrieval_input:
+            raise ValueError("--dsh-run 已指定选篇与检索数据，请勿同时传入单独的选篇或检索文件")
+        dsh_run = dsh_run.resolve()
+        selected_input = dsh_run / "result/04_selected_works.json"
+        retrieval_input = dsh_run / "result/05_citing_candidates.json"
+    elif not input_path:
+        raise ValueError("请提供 --input 或 --dsh-run")
+
+    rows = _read_input(input_path) if input_path else []
     groups = json.loads(retrieval_input.read_text(encoding="utf-8")) if retrieval_input else None
-    if groups is not None:
-        _attach_honors(ledger, groups)
-    ecosystem_records = _ecosystem_records(ecosystem_input)
-    coverage = _coverage(ledger, _retrieval_summary(groups))
     selected_works = {}
     if selected_input:
         selected_payload = json.loads(selected_input.read_text(encoding="utf-8"))
-        selected_works = {
-            work["openalex_id"]: work for work in selected_payload.get("works", [])
-        }
+        for work in selected_payload["works"]:
+            key = work["openalex_id"]
+            selected_works[_work_key(key) or key] = work
+    ecosystem_records = _ecosystem_records(ecosystem_input)
+    scope = _dsh_scope(dsh_run, selected_works, groups, rows + ecosystem_records) if dsh_run else None
+    ledger = _records_to_ledger(rows)
+    _attach_decisions(ledger, decision_input)
+    if input_path:
+        input_dir = input_path.resolve().parent
+        for row in ledger:
+            check_pdf(row, input_dir, output_dir / "sources" if include_pdfs else None)
+            for item in row["occurrences"]:
+                item["confirmed_labels"] = _confirmed_labels(row, item)
+            row["outcome"] = _outcome(row)
+    if groups is not None:
+        _attach_honors(ledger, groups)
+    coverage = _coverage(ledger, _retrieval_summary(groups))
+    if scope:
+        coverage["dsh"] = scope
     coverage["provenance"] = _provenance(ledger, input_path, retrieval_input, selected_input)
     coverage["ecosystem_impact"] = {
         "input_provided": ecosystem_input is not None,
@@ -704,9 +782,10 @@ def build(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build module 4 evidence outputs")
-    parser.add_argument("--input", required=True, type=Path, help="citation_evidence.jsonl or pilot JSON")
+    parser.add_argument("--input", type=Path, help="citation_evidence.jsonl or pilot JSON")
     parser.add_argument("--output-dir", required=True, type=Path)
     retrieval = parser.add_mutually_exclusive_group()
+    retrieval.add_argument("--dsh-run", type=Path, help="DSH run directory, omit --input to preview its retrieval queue")
     retrieval.add_argument("--retrieval-input", type=Path, help="05_citing_candidates.json for retrieval/queue denominators")
     retrieval.add_argument("--pilot-retrieval-input", type=Path, help="Include pilot candidates in the offline dashboard")
     parser.add_argument("--dashboard", action="store_true", help="Build an offline dashboard beside report.html")
@@ -717,8 +796,9 @@ def main() -> None:
     args = parser.parse_args()
     coverage = build(args.input, args.output_dir, args.retrieval_input, args.ecosystem_input,
                      args.selected_input, decision_input=args.decision_input,
-                     with_dashboard=args.dashboard or args.pilot_retrieval_input is not None,
-                     pilot_retrieval_input=args.pilot_retrieval_input, include_pdfs=args.include_pdfs)
+                     with_dashboard=args.dashboard or args.pilot_retrieval_input is not None or args.dsh_run is not None,
+                     pilot_retrieval_input=args.pilot_retrieval_input, include_pdfs=args.include_pdfs,
+                     dsh_run=args.dsh_run)
     print(json.dumps(coverage, ensure_ascii=False, indent=2))
 
 

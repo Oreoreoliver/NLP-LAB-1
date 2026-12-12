@@ -875,9 +875,15 @@
     return stars;
   }
 
-  function buildTargets(stars) {
+  function buildTargets(stars, run) {
     var map = {};
     var list = [];
+
+    Object.entries(run?.works || {}).forEach(function ([id, work]) {
+      var target = { id: id, title: work.title, stars: [], retrieval: work };
+      map[id] = target;
+      list.push(target);
+    });
 
     stars.forEach(function (star) {
       var id = star.targetId;
@@ -1141,10 +1147,12 @@
 
   function renderTargetSelect() {
     var select = document.getElementById("control-target");
+    select.parentElement.hidden = state.targets.length < 2;
     var options = state.targets.map(function (target) {
       return {
         value: target.id,
-        text: target.title + (target.id ? "（" + target.id + "）" : "") + " · " + target.stars.length + " 篇"
+        text: target.title + (target.id ? "（" + target.id + "）" : "") + " · " +
+          (target.retrieval?.status === "query_failed" ? "检索失败" : target.stars.length + " 篇")
       };
     });
     fillSelect(select, options);
@@ -1181,6 +1189,8 @@
   function renderFacets() {
     var target = currentTarget();
     var outcomeSelect = document.getElementById("control-outcome");
+    document.querySelector(".outcome-bar").hidden = !target?.stars.length;
+    outcomeSelect.closest(".index-outcome").hidden = !target?.stars.length;
     var candidates = target ? target.stars.filter(star => starMatches(star, "outcome")) : [];
     fillSelect(outcomeSelect, [{
       value: "all",
@@ -1224,14 +1234,20 @@
     }
 
     var total = target.stars.length;
+    document.getElementById("target-position").textContent =
+      "切换代表作 " + (state.targets.indexOf(target) + 1) + " / " + state.targets.length;
     var located = target.stars.filter(star => star.progress === "reviewed" || star.progress === "grouped_ambiguous").length;
-    countsNode.textContent = total + " 篇引用候选 · " + located + " 篇已登记正文位置";
+    countsNode.textContent = target.retrieval?.status === "query_failed"
+      ? "引用检索失败 · " + target.retrieval.error
+      : total + " 篇引用候选 · " + located + " 篇已登记正文位置";
 
     var pilotCount = target.stars.filter(function (star) { return star.pilot; }).length;
     tagNode.hidden = false;
     if (!pilotCount) {
       tagNode.className = "tag tag-formal";
-      tagNode.textContent = "正式检索";
+      var coverage = state.data.coverage;
+      tagNode.textContent = coverage?.dsh?.scholar || "正式检索";
+      if (coverage?.dsh && !coverage.provenance.evidence_input) tagNode.textContent += " · 检索预览";
     } else {
       tagNode.className = "tag tag-pilot";
       tagNode.textContent = pilotCount === total
@@ -1463,6 +1479,7 @@
       : "暂无核查优先分。点选节点查看证据。";
 
     renderCore();
+    document.getElementById("atlas-core").hidden = !visible.length;
     renderGuides(hasUnknown);
     renderSpokes(visible);
 
@@ -1475,6 +1492,9 @@
       showCanvasEmpty("尚未加载数据文件。");
     } else if (!target) {
       showCanvasEmpty("数据中没有可展示的论文对。");
+    } else if (!target.stars.length) {
+      showCanvasEmpty(emptyTargetMessage(target));
+      document.querySelector(".plot-foot").textContent = "";
     } else if (!visible.length) {
       showCanvasEmpty("当前筛选没有匹配的论文。可在“筛选”中重置筛选，恢复全部 " + target.stars.length + " 篇。");
     } else {
@@ -1932,6 +1952,12 @@
     ]);
   }
 
+  function emptyTargetMessage(target) {
+    return target.retrieval?.status === "query_failed"
+      ? "本次引用检索失败，候选数量未知。"
+      : "本次检索范围内没有引用候选。";
+  }
+
   function renderList() {
     var list = document.getElementById("atlas-list");
     var count = document.getElementById("atlas-list-count");
@@ -1951,10 +1977,12 @@
       return a.citingId < b.citingId ? -1 : 1;
     });
 
-    count.textContent = stars.length + " 篇";
+    var target = currentTarget();
+    count.textContent = target?.retrieval?.status === "query_failed" ? "检索失败" : stars.length + " 篇";
 
     if (!stars.length) {
-      list.appendChild(h("p", { className: "index-empty", text: "没有符合当前筛选条件的论文。" }));
+      var message = target && !target.stars.length ? emptyTargetMessage(target) : "没有符合当前筛选条件的论文。";
+      list.appendChild(h("p", { className: "index-empty", text: message }));
       return;
     }
 
@@ -1979,7 +2007,7 @@
     var detail = document.getElementById("filter-summary");
     var target = currentTarget();
 
-    if (!state.data || !target) {
+    if (!state.data || !target || !target.stars.length) {
       countNode.textContent = "";
       detail.textContent = "";
       return;
@@ -2068,6 +2096,19 @@
     }
 
     var coverage = state.data.coverage || {};
+    var run = coverage.dsh;
+    if (run) {
+      body.appendChild(h("h3", { className: "sub-title", text: run.scholar + " · 检索范围" }));
+      body.appendChild(h("dl", { className: "meta-list" }, [
+        fieldRow("DSH 运行", h("code", { text: run.run_id })),
+        fieldRow("检索状态", h("span", { text: run.retrieval_status })),
+        fieldRow("调研重点", h("span", { text: describeOr(run.research_focus, "未提供") })),
+        fieldRow("发表年份", h("span", { text: (run.from_year || "不限") + " 至 " + (run.to_year || "不限") })),
+        fieldRow("文献类型", h("span", { text: run.work_types.join("、") || "不限" })),
+        fieldRow("每篇候选池上限", h("span", { text: String(run.pool_limit) })),
+        fieldRow("常规优先上限", h("span", { text: String(run.citation_limit) }))
+      ]));
+    }
     body.appendChild(h("dl", { className: "meta-list" }, [
       fieldRow("统计范围", h("code", { text: describe(coverage.scope) })),
       fieldRow("计数单位", h("span", { text: describe(coverage.counting_unit) })),
@@ -2151,7 +2192,8 @@
     count.textContent = stars.length + " / " + ledger.length + " 对";
 
     if (!stars.length) {
-      body.appendChild(h("p", { className: "empty", text: "没有符合当前筛选条件的账本论文对。" }));
+      body.appendChild(h("p", { className: "empty", text: ledger.length
+        ? "没有符合当前筛选条件的账本论文对。" : "尚未接收正文核查记录。" }));
       return;
     }
 
@@ -2324,6 +2366,7 @@
     if (target && target.value !== state.filters.target) {
       state.filters.target = target.value;
       clearFacetFilters();
+      document.getElementById("control-search").value = "";
       state.selectedKey = null;
     }
     state.filters.query = (document.getElementById("control-search").value || "").trim().toLowerCase();
@@ -2428,8 +2471,9 @@
     if (!state.data) return false;
 
     state.stars = buildStars(state.data);
-    state.targets = buildTargets(state.stars);
-    state.filters.target = state.targets.length ? state.targets[0].id : null;
+    state.targets = buildTargets(state.stars, state.data.coverage?.dsh);
+    var requested = new URLSearchParams(window.location.search).get("target");
+    state.filters.target = state.targets.find(target => target.id === requested)?.id || state.targets[0]?.id || null;
     clearFacetFilters();
     state.filters.source = "all";
     state.filters.query = "";

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from handoff.module4.build_report import build
+from staged_retrieval import StagedRun
 
 
 def record(citing_id, *, fulltext="parsed", context="reviewed", occurrences=None):
@@ -21,6 +22,57 @@ def record(citing_id, *, fulltext="parsed", context="reviewed", occurrences=None
 
 
 class ModuleFourReportingTests(unittest.TestCase):
+    def test_dsh_run_previews_all_selected_works_then_accepts_only_matching_reviews(self):
+        def write(path, data):
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            run = StagedRun(root / "example-run", root, root, write)
+            run.result.mkdir(parents=True)
+            write(run.result / "input.json", {
+                "representative_limit": 3, "citation_limit": 1, "research_focus": "Dialogue systems",
+                "citation_screening": {"pool_limit": 30, "from_year": 2020, "work_types": ["article"]},
+            })
+            write(run.result / "01_identity.json", {"identity": {"openalex_id": "A1", "display_name": "A & B"}})
+            works = [{"openalex_id": key, "title": f"Paper {key}", "abstract": "Dialogue"}
+                     for key in ("W10", "W20", "W30")]
+            write(run.result / "representative_candidates.json", {"works": works, "eligible_count": 3, "coverage": []})
+            run.transition({"seed_honors": [], "honor_sources": [], "honor_page_limit": 1, "reviewed_sources": {},
+                            "separate_impact_evidence": True}, "representative_choice")
+            run.select([{"work_id": work["openalex_id"], "reason": "Dialogue"} for work in works])
+            response = {"id": "https://openalex.org/W100", "display_name": "Dialogue study", "publication_year": 2022}
+            with patch("fetch_citing_works.openalex_json", side_effect=[
+                ({"meta": {"count": 1}, "results": [response]}, "https://example.org/1"),
+                ({"meta": {"count": 0}, "results": []}, "https://example.org/2"),
+                TimeoutError(),
+            ]):
+                run.search()
+            self.assertEqual(run.finish("test partial retrieval"), "partial")
+            output = root / "report"
+            preview = build(None, output, dsh_run=run.directory, with_dashboard=True)
+            self.assertEqual(preview["dsh"]["retrieval_status"], "partial")
+            self.assertEqual(preview["dsh"]["works"]["W10"]["handoff_count"], 1)
+            self.assertEqual(preview["dsh"]["works"]["W20"]["unique_count"], 0)
+            self.assertEqual(preview["dsh"]["works"]["W30"]["error"], "TimeoutError")
+            self.assertEqual(preview["provenance"]["formal_pair_count"], 0)
+            self.assertEqual((output / "ledger.jsonl").read_text(), "")
+            report = (output / "report.html").read_text(encoding="utf-8")
+            for text in ("检索预览", "A &amp; B", "候选池上限 30", "2020 至 不限", "引用检索失败",
+                         "去重后 0 篇", "dashboard/index.html?target=W20"):
+                self.assertIn(text, report)
+
+            source = root / "reviews.jsonl"
+            review = {**record("W100"), "target_work_id": "W10", "run_id": run.run_id}
+            write(source, review)
+            final = build(source, output, dsh_run=run.directory, with_dashboard=True)
+            self.assertEqual(final["entered_review_queue"]["count"], 1)
+            self.assertNotIn("检索预览", (output / "report.html").read_text(encoding="utf-8"))
+            for conflict in ({"target_work_id": "W99"}, {"run_id": "other"}, {"source_kind": "pilot"}):
+                write(source, {**review, **conflict})
+                with self.assertRaisesRegex(ValueError, "example-run"):
+                    build(source, output, dsh_run=run.directory)
+
     def test_multiple_occurrences_get_stable_ids_and_pair_level_counts(self):
         first = record("W1", occurrences=[
             {"evidence_key": "first", "locator": {"page": 2}, "excerpt": "Method adopted", "labels": ["method_adoption"]},

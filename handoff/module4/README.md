@@ -2,20 +2,35 @@
 
 `build_report.py` 将模块三证据 JSONL 汇总为证据账本、覆盖统计和中文 HTML 报告。
 
-调研从 DeepSeek Harness（DSH）开始。按[项目启动说明](../../README.md#2-启动与复现)配置环境后，在 DSH 提示中给出学者姓名、机构或主页、研究重点与数量上限，也可以引用输入 JSON。检索结束时，DSH 返回 `run_id` 和产物路径。模块三从该运行的 `05_citing_candidates.json` 读取 `fulltext_handoff` 并核查原文。拿到证据 JSONL 后，将下方 `<run_id>` 替换为实际编号，运行一次即可生成报告和离线看板。
+调研从 DeepSeek Harness（DSH）开始。按[项目启动说明](../../README.md#2-启动与复现)配置环境后，在 DSH 提示中给出学者姓名、机构或主页、研究重点与数量上限，也可以引用输入 JSON。检索结束时，DSH 返回 `run_id` 和产物路径。将下方 `<run_id>` 替换为实际编号。
+
+### 拿到 DSH 运行目录后
+
+模块三读取 `05_citing_candidates.json` 的 `fulltext_handoff` 核查原文。此时模块四可以直接预览检索队列。
+
+```powershell
+python handoff/module4/build_report.py --dsh-run runs/dsh/<run_id> --output-dir runs/preview/<run_id>
+```
+
+打开 `runs/preview/<run_id>/dashboard/index.html`。页面顶部可以切换代表作，检索失败、成功但零候选、候选待核查分别显示。预览时证据账本为空。报告逐篇列出检索来源、日期、命中数、候选池大小、去重和交接数量。
+
+### 收到模块三核查结果后
 
 ```powershell
 python handoff/module4/build_report.py `
   --input handoff/module3/citation_evidence.jsonl `
-  --selected-input runs/dsh/<run_id>/result/04_selected_works.json `
-  --retrieval-input runs/dsh/<run_id>/result/05_citing_candidates.json `
+  --dsh-run runs/dsh/<run_id> `
   --decision-input handoff/module3/decision_trace.jsonl `
   --ecosystem-input handoff/module3/ecosystem_evidence.jsonl `
-  --dashboard `
+  --include-pdfs `
   --output-dir report/<run_id>
 ```
 
-打开输出目录里的 `report.html` 或 `dashboard/index.html`，两个页面可以互相跳转。分享时复制整个输出目录。只试跑开发包时可执行
+打开输出目录里的 `report.html` 或 `dashboard/index.html`。报告可直接跳到相应代表作的星图。分享时复制整个输出目录。
+
+`--dsh-run` 指向含 `status.json` 和 `result/` 的目录。程序从同一轮读取冻结输入、身份、代表作和检索结果，在 `coverage.json` 的 `dsh` 字段记录学者、运行编号、检索状态、年份、文献类型和数量限制。接入时核对选篇与检索的代表作集合，并核对正文、生态证据的目标 ID 及其已填写的 `run_id`。缺少 `run_id` 时只能核对作品归属。单独提供 `--selected-input`、`--retrieval-input` 的用法适用于手头只有部分文件的情况。
+
+### 试跑开发包
 
 ```powershell
 python handoff/module4/build_report.py --input handoff/pilot/citation_context_pilot.json --pilot-retrieval-input handoff/pilot/openalex_retrieval.json --dashboard --include-pdfs --output-dir runs/module4-pilot
