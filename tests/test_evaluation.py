@@ -1,9 +1,11 @@
 import json
 import tempfile
 import unittest
+from hashlib import sha256
 from pathlib import Path
 
 from evaluation.evaluate import build, evaluate
+from evaluation.prepare import compare, freeze
 from handoff.module4.build_report import build as build_report
 
 
@@ -43,12 +45,77 @@ def case(case_id, *, gold_status="reviewed", gold_labels=None, gold_known=True,
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_freeze_blinds_annotations_and_requires_human_resolution_before_scoring(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            directory = root / "frozen"
+            source = root / "ledger.jsonl"
+            content = b"frozen source"
+            digest = sha256(content).hexdigest()
+            pdf = Path("sources") / f"{digest}.pdf"
+            (root / "sources").mkdir()
+            (root / pdf).write_bytes(content)
+            seen = {
+                "target_work_id": "https://openalex.org/W1", "citing_work_id": "W2",
+                "fulltext": {"status": "parsed", "version": "v1"},
+                "pdf_audit": {"bundled": True, "sha256": digest},
+                "occurrences": [{"excerpt": "hidden", "labels": ["method_adoption"]}],
+                "decision_trace": [{"result": "hidden"}], "outcome": "positive",
+            }
+            unavailable = {"target_work_id": "W1", "citing_work_id": "W3", "fulltext": {"status": "unavailable"}}
+            pilot = {**seen, "source_kind": "pilot"}
+            source.write_text("".join(json.dumps(r) + "\n" for r in [seen, unavailable, pilot]), encoding="utf-8")
+            self.assertEqual(freeze(source, directory), 2)
+            self.assertEqual((directory / pdf).read_bytes(), content)
+            manifest = (directory / "cases.jsonl").read_text(encoding="utf-8")
+            self.assertNotIn("hidden", manifest)
+            self.assertNotIn("positive", manifest)
+            with self.assertRaises(FileExistsError):
+                freeze(source, directory)
+            with self.assertRaisesRegex(ValueError, "核查状态"):
+                compare(directory)
+
+            for person, label in (("A", "method_adoption"), ("B", "resource_reuse")):
+                path = directory / f"annotations_{person}.jsonl"
+                first, second = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+                first.update(citation_context_status="reviewed", usage_known=True, labels=[label],
+                             locator_verified=True, evidence=[{"locator": "p. 2", "excerpt": "We use [3]."}])
+                second.update(citation_context_status="not_checked", usage_known=False)
+                order = [first, second] if person == "A" else [second, first]
+                path.write_text("".join(json.dumps(r) + "\n" for r in order), encoding="utf-8")
+            self.assertEqual(compare(directory), 1)
+            drafts = (directory / "adjudication_draft.jsonl").read_text(encoding="utf-8").splitlines()
+            pending, agreement = map(json.loads, drafts)
+            self.assertEqual(pending["disagreements"], ["labels"])
+            self.assertIsNone(pending["gold"])
+            self.assertEqual(agreement["gold"]["citation_context_status"], "not_checked")
+            partial = directory / "adjudicated.jsonl"
+            partial.write_text(drafts[0] + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "W1-W3"):
+                build(partial, directory / "results")
+            with self.assertRaisesRegex(ValueError, "尚未完成仲裁"):
+                evaluate([pending])
+            pending["gold"] = pending["annotations"]["B"]
+            pending["adjudication"]["status"] = "confirmed"
+            with self.assertRaisesRegex(ValueError, "仲裁理由"):
+                evaluate([pending])
+            pending["adjudication"]["reason"] = "Only the evaluation data was used."
+            with self.assertRaisesRegex(ValueError, "缺少 full"):
+                evaluate([pending])
+            for key in pending["predictions"]:
+                pending["predictions"][key] = prediction(labels=["resource_reuse"])
+            self.assertEqual(evaluate([pending])["conditions"]["full"]["label_micro"]["f1"], 1.0)
+            pending["predictions"]["single_pass"]["model_version"] = "other"
+            with self.assertRaisesRegex(ValueError, "同一模型"):
+                evaluate([pending])
+
     def test_missing_locator_is_never_a_correct_prediction(self):
         missing = case("unavailable", gold_locator=None, full=prediction(locator=None))
         omitted = case("omitted", gold_locator=True, full=prediction(locator=None))
         result = evaluate([missing, omitted])["conditions"]
         self.assertEqual(result["full"]["locator_accuracy"], {"correct": 0, "total": 1})
         self.assertEqual(result["single_pass"]["locator_accuracy"], {"correct": 1, "total": 1})
+        self.assertEqual(result["single_pass"]["errors"], [])
 
     def test_empty_sample_keeps_metrics_undefined_and_costs_unavailable(self):
         result = evaluate([])

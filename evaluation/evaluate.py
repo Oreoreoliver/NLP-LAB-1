@@ -25,6 +25,25 @@ LABELS = {
 }
 
 
+def validate_annotation(entry: dict, name: str) -> None:
+    status = entry.get("citation_context_status")
+    if status not in ("reviewed", "grouped_attribution_ambiguous", "citation_not_located",
+                      "reference_not_matched", "not_checked"):
+        raise ValueError(f"{name} 需要填写核查状态")
+    labels = entry.get("labels")
+    if not isinstance(labels, list) or not set(labels) <= LABELS:
+        raise ValueError(f"{name} 引用标签无效")
+    if entry.get("usage_known") is not bool(labels) or (status != "reviewed" and labels):
+        raise ValueError(f"{name} 的核查状态、用途判断与标签不一致")
+    if "locator_verified" not in entry or type(entry["locator_verified"]) not in (bool, type(None)):
+        raise ValueError(f"{name} 的定位判断应为 true、false 或 null")
+    evidence = entry.get("evidence")
+    if not isinstance(evidence, list) or (status in ("reviewed", "grouped_attribution_ambiguous") and not evidence):
+        raise ValueError(f"{name} 请提供定位证据，未定位时填空数组")
+    if any(not item.get("locator") or not (item.get("excerpt") or "").strip() for item in evidence):
+        raise ValueError(f"{name} 的每条证据都需要原文短引和位置")
+
+
 def _score_condition(cases: list[dict], condition: str) -> dict:
     status_confusion = {}
     status_correct = 0
@@ -75,9 +94,11 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
         for field in PREDICTION_FIELDS:
             gold_value = gold.get(field)
             predicted_value = prediction.get(field)
+            if field == "locator_verified" and gold_value is None:
+                continue
             if field == "labels":
-                gold_value = sorted(gold_value or [])
-                predicted_value = sorted(predicted_value or [])
+                gold_value = sorted(set(gold_value or []))
+                predicted_value = sorted(set(predicted_value or []))
             if gold_value != predicted_value:
                 differences[field] = {"gold": gold_value, "prediction": predicted_value}
         if differences:
@@ -131,11 +152,38 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
     }
 
 
-def evaluate(records: list[dict]) -> dict:
+def evaluate(records: list[dict], *, frozen_ids: set[str] | None = None) -> dict:
     cases = [
         row for row in records
         if row.get("source_kind") != "pilot" and row.get("is_pilot") is not True
     ]
+    submitted = {case["case_id"] for case in cases}
+    if len(submitted) != len(cases):
+        raise ValueError("存在重复 case_id，请核对冻结样本")
+    if frozen_ids is not None and frozen_ids != submitted:
+        raise ValueError(f"仲裁文件与冻结清单的案例不一致：{sorted(frozen_ids ^ submitted)}")
+    models = set()
+    for case in cases:
+        key = case["case_id"]
+        decision = case.get("adjudication")
+        if decision is not None:
+            if decision.get("status") != "confirmed" or not case.get("gold"):
+                raise ValueError(f"{key} 尚未完成仲裁")
+            if case.get("disagreements") and not decision.get("reason", "").strip():
+                raise ValueError(f"{key} 缺少分歧仲裁理由")
+            validate_annotation(case["gold"], f"{key} 仲裁")
+        for condition in CONDITIONS:
+            prediction = case.get("predictions", {}).get(condition)
+            if not prediction or not prediction.get("citation_context_status"):
+                raise ValueError(f"{key} 缺少 {condition} 条件的结果")
+            if decision is not None:
+                if not prediction.get("model_version") or not prediction.get("prompt_version"):
+                    raise ValueError(f"{key} 的 {condition} 缺少模型或提示版本")
+                if not isinstance(prediction.get("labels"), list) or not isinstance(prediction.get("usage_known"), bool):
+                    raise ValueError(f"{key} 的 {condition} 缺少引用标签或用途判断")
+                models.add(prediction["model_version"])
+    if len(models) > 1:
+        raise ValueError("三种条件须使用同一模型版本")
     conditions = {condition: _score_condition(cases, condition) for condition in CONDITIONS}
     return {
         "scope": "descriptive_results_for_frozen_adjudicated_cases",
@@ -236,7 +284,11 @@ def build(input_path: Path, output_dir: Path) -> dict:
         for line in input_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    result = evaluate(records)
+    manifest = input_path.parent / "cases.jsonl"
+    frozen = None
+    if manifest.is_file():
+        frozen = {json.loads(line)["case_id"] for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip()}
+    result = evaluate(records, frozen_ids=frozen)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "evaluation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (output_dir / "evaluation.md").write_text(_render_markdown(result), encoding="utf-8")

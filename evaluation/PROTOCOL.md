@@ -6,6 +6,32 @@
 
 每名标注者独立保存一份 `annotations_<annotator>.jsonl`。查看分歧后，由成员记录 `adjudicated.jsonl`，保留两份原始标注、仲裁状态、仲裁理由及证据位置。评测指标只读取仲裁文件。
 
+### 操作步骤
+
+1. 在运行三组对照前选定样本，覆盖可定位、合引歧义、仅背景或局限、全文不可得四种情况。将选中的完整账本行另存为同一报告目录下的 `sample.jsonl`。如使用全部论文对，可直接指定 `ledger.jsonl`。有本地 PDF 时构建报告需带 `--include-pdfs`。
+
+   ```powershell
+   python evaluation/prepare.py freeze --ledger report/<run_id>/sample.jsonl --output-dir evaluation/<run_id>
+   ```
+
+2. 将新目录中的 `cases.jsonl` 和已有的 `sources/` 分给两人，A 只填 `annotations_A.jsonl`，B 只填 `annotations_B.jsonl`。样本清单仅包含论文标识、题名、来源及版本。两人按 `case_id` 查原文，独立写下判断。下面是一行虚构标注。
+
+   ```json
+   {"case_id":"W1-W2","citation_context_status":"reviewed","labels":["resource_reuse"],"usage_known":true,"locator_verified":true,"evidence":[{"locator":{"page":3},"excerpt":"We evaluate on the dataset released in [8]."}]}
+   ```
+
+   `reviewed` 和 `grouped_attribution_ambiguous` 都要保留原文短引与位置。合引无法归因时，`labels` 填 `[]`，`usage_known` 填 `false`。没取得全文时填 `not_checked`，证据数组为空，无法核验的定位判断填 `null`。
+
+3. 收齐两份文件后，在冻结目录里比较标注。两份文件的行序可以不同。
+
+   ```powershell
+   python evaluation/prepare.py compare --dir evaluation/<run_id>
+   ```
+
+4. 将生成的 `adjudication_draft.jsonl` 复制为同目录的 `adjudicated.jsonl`。每行的 `annotations` 保留两人原始判断，`disagreements` 列出分歧字段。双方完全一致时预填 `gold`，存在分歧时由两人查原文后填写完整 `gold` 和 `adjudication.reason`。逐条复核后将 `adjudication.status` 改成 `confirmed`。
+
+5. 给三组模型相同的初始材料，单独保存模型输出，再按 `case_id` 填入 `predictions`。标注和仲裁结论仅用于评分。完成后按 [评测命令](README.md) 生成结果。冻结和比较命令均保留已有文件，重做时使用新的冻结目录。
+
 ## 三种条件
 
 - `full`：完整流程，允许模型依据中间证据追加检索、扩读或停止。
@@ -16,7 +42,7 @@
 
 ## JSONL 记录
 
-仲裁文件每行包含：
+以下示例说明评分所用的字段。手工填写另两个条件时，使用与 `full` 相同的字段结构。通过上方命令生成的草稿还含原始标注、仲裁记录及证据，填写时一并保留。
 
 ```json
 {
