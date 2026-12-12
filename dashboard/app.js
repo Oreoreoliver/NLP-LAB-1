@@ -148,6 +148,7 @@
     { key: "background_only", name: "仅背景提及", short: "仅背景提及", matches: s => s.confirmedLabels.length === 1 && s.confirmedLabels[0] === "background_mention" },
     { key: "no_fulltext", name: "缺少全文 · 用途未知", short: "缺全文 · 用途未知", matches: s => s.progress === "fulltext_unavailable" },
     { key: "ambiguous", name: "合引归因不明", short: "归因不明", matches: s => s.progress === "grouped_ambiguous" },
+    { key: "pdf_review", name: "PDF 版本、短引或位置需要复核", short: "PDF 待复核", matches: s => s.ledgerRow?.pdf_audit?.needs_review },
     { key: "pending", name: "尚无正文核查记录", short: "尚无核查记录", matches: s => !s.ledgerRow }
   ];
   var FACET_CONTAINERS = {
@@ -165,7 +166,7 @@
     { key: "fulltext_attempted", name: "尝试获取全文", denominator: "有核查记录的论文对" },
     { key: "fulltext_readable", name: "全文可读", denominator: "尝试获取全文的论文对" },
     { key: "reference_matched", name: "参考文献匹配", denominator: "全文可读的论文对" },
-    { key: "body_context_located", name: "正文引用定位", denominator: "参考文献匹配的论文对" },
+    { key: "body_context_located", name: "已登记正文位置", denominator: "参考文献匹配的论文对" },
     { key: "grouped_attribution_ambiguous", name: "成组归因歧义", denominator: "正文已定位的论文对" },
     { key: "usage_unknown", name: "用途未知", denominator: "有核查记录的论文对" }
   ];
@@ -531,6 +532,18 @@
     ]);
   }
 
+  function pdfCheckNode(audit, check) {
+    if (!check) return null;
+    if (check.status === "matched" && audit.bundled && document.getElementById("report-link")) {
+      return h("a", {
+        className: "source-link",
+        text: check.message + " ↗",
+        attrs: { href: "../sources/" + audit.sha256 + ".pdf#page=" + check.page, target: "_blank", rel: "noreferrer" }
+      });
+    }
+    return h("span", { className: check.status === "matched" ? "" : "note note-ambiguous", text: check.message });
+  }
+
   function citationStrip(row, occurrence) {
     var ambiguous = isAmbiguousOccurrence(row, occurrence);
     var confirmed = occurrenceConfirmedLabels(row, occurrence);
@@ -543,6 +556,7 @@
     var body = [hasExcerpt
       ? h("blockquote", { className: "excerpt" }, markedNodes(occurrence.excerpt, [occurrence.marker]))
       : h("blockquote", { className: "excerpt", text: "尚无可引用原文" })];
+    body.push(pdfCheckNode(row.pdf_audit, occurrence.pdf_check));
 
     if (confirmed.length) {
       body.push(h("p", { className: "occurrence-labels" }, [h("span", { className: "row-label", text: "已确认引用性质：" })].concat(
@@ -650,6 +664,14 @@
 
   function pairNotes(row) {
     var notes = [];
+    if (row.pdf_audit?.message) {
+      notes.push(h("p", { className: "note note-ambiguous", text: row.pdf_audit.message }));
+    }
+    if (row.pdf_audit?.reference) {
+      notes.push(h("p", { className: "occurrence-source" }, [
+        "参考文献 · ", pdfCheckNode(row.pdf_audit, row.pdf_audit.reference)
+      ]));
+    }
     if (isPilot(row)) {
       notes.push(h("p", { className: "note note-pilot", text: "试跑练习记录，不计入正式覆盖统计，也不作为课程结论。" }));
     }
@@ -1203,7 +1225,7 @@
 
     var total = target.stars.length;
     var located = target.stars.filter(star => star.progress === "reviewed" || star.progress === "grouped_ambiguous").length;
-    countsNode.textContent = total + " 篇引用候选 · " + located + " 篇已定位正文引用";
+    countsNode.textContent = total + " 篇引用候选 · " + located + " 篇已登记正文位置";
 
     var pilotCount = target.stars.filter(function (star) { return star.pilot; }).length;
     tagNode.hidden = false;
@@ -1679,6 +1701,10 @@
 
   function evidenceSection(star) {
     var children = [h("h3", { className: "drawer-subtitle", text: "正文证据" })];
+    var audit = star.ledgerRow?.pdf_audit;
+    if (audit?.message) {
+      children.push(h("p", { className: "note note-ambiguous", text: audit.message }));
+    }
 
     if (!star.ledgerRow) {
       children.push(h("p", { className: "note note-empty", text: "这篇论文尚无正文核查记录。" }));
@@ -1719,6 +1745,7 @@
       ])
     ];
 
+    children.push(pdfCheckNode(row.pdf_audit, row.pdf_audit?.reference));
     var excerpt = referenceExcerptDetails(reference);
     if (excerpt) children.push(excerpt);
 
@@ -2067,6 +2094,11 @@
     });
     body.appendChild(h("h3", { className: "sub-title", text: "分阶段论文对计数" }));
     body.appendChild(stages);
+    if (coverage.pdf_excerpt_matches) {
+      body.appendChild(h("p", { className: "panel-note",
+        text: "PDF 指定页匹配 " + ratioText(coverage.pdf_excerpt_matches).text + " 条，分母为全部非空正文短引。"
+      }));
+    }
 
     body.appendChild(h("h3", { className: "sub-title", text: "已确认引用性质（按论文对计一次）" }));
     var labels = coverage.confirmed_labels || {};

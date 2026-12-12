@@ -16,6 +16,7 @@ if not __package__:
 
 from dashboard.build_dashboard_data import _sourced_honors, _work_key, pack
 from citation_screening import identifier
+from handoff.module4.pdf_evidence import check_pdf, pdf_page
 
 
 REVIEWED_CONTEXT_STATUSES = {"reviewed"}
@@ -112,11 +113,17 @@ def _records_to_ledger(rows: list[dict]) -> list[dict]:
         occurrences = row.get("occurrences", [])
         evidence = []
         for occurrence in occurrences:
+            locator = occurrence.get("locator")
+            position = _locator(locator)
+            if not position:
+                locator = occurrence.get("location")
+                position = _locator(locator)
             evidence.append({
                 "evidence_id": _evidence_id(row, occurrence),
                 "evidence_key": occurrence.get("evidence_key"),
                 "marker": occurrence.get("marker") or occurrence.get("citation_marker"),
-                "locator": _locator(occurrence.get("locator")) or _locator(occurrence.get("location")),
+                "locator": position,
+                "pdf_page": pdf_page(locator),
                 "excerpt": occurrence.get("excerpt"),
                 "attribution_status": occurrence.get("attribution_status") or (occurrence.get("attribution") or {}).get("status"),
                 "labels": occurrence.get("labels") or occurrence.get("citation_types") or [],
@@ -142,8 +149,6 @@ def _records_to_ledger(rows: list[dict]) -> list[dict]:
             record["manual_corrections"] = row["manual_corrections"]
         if "pilot_id" in row:
             record["pilot_id"] = row["pilot_id"]
-        for item in evidence:
-            item["confirmed_labels"] = _confirmed_labels(record, item)
         if pair in by_pair:
             previous = by_pair[pair]
             if previous["source_kind"] != record["source_kind"]:
@@ -160,7 +165,6 @@ def _records_to_ledger(rows: list[dict]) -> list[dict]:
         evidence = record["occurrences"]
         if len({item["evidence_id"] for item in evidence}) != len(evidence):
             raise ValueError(f"Use distinct evidence_key values for {_pair_key(record)}")
-        record["outcome"] = _outcome(record)
     return list(by_pair.values())
 
 
@@ -278,6 +282,14 @@ def _ecosystem_records(path: Path | None) -> list[dict]:
 
 
 def _confirmed_labels(row: dict, occurrence: dict) -> list[str]:
+    audit = row.get("pdf_audit")
+    if audit:
+        if audit["status"] != "parsed":
+            return []
+        if "reference" in audit and audit["reference"]["status"] not in ("matched", "text_only"):
+            return []
+        if occurrence["pdf_check"]["status"] not in ("matched", "text_only"):
+            return []
     if (
         row["fulltext"].get("status") == "parsed"
         and row["reference_match"].get("status") in ("matched", "found")
@@ -306,6 +318,8 @@ def _coverage(ledger: list[dict], retrieval: dict) -> dict:
             for label in occurrence["confirmed_labels"]:
                 label_pairs[label].add(pair)
     outcomes = {key: sum(row["outcome"] == key for row in formal) for key in OUTCOME_NAMES}
+    excerpts = [item for row in formal for item in row["occurrences"] if (item["excerpt"] or "").strip()]
+    matched = sum(item.get("pdf_check", {}).get("status") == "matched" for item in excerpts)
     candidate_count = retrieval["candidate_count"]
     queued_count = retrieval["queue_size"]
     queue_targets = retrieval["queue_targets"]
@@ -330,6 +344,7 @@ def _coverage(ledger: list[dict], retrieval: dict) -> dict:
         "confirmed_labels": {label: {"count": len(pairs), "denominator": len(located)}
                              for label, pairs in label_pairs.items()},
         "outcomes": outcomes,
+        "pdf_excerpt_matches": {"count": matched, "denominator": len(excerpts)},
         "usage_unknown": {"count": outcomes["unknown"], "denominator": pair_count},
     }
 
@@ -377,12 +392,25 @@ def _text(value) -> str:
     return html.escape(str(value))
 
 
+def _pdf_note(audit: dict, check: dict | None) -> str:
+    if not check:
+        return ""
+    if check["status"] == "matched" and audit.get("bundled"):
+        return f'<a href="sources/{audit["sha256"]}.pdf#page={check["page"]}">{check["message"]} ↗</a>'
+    return f'<span>{check["message"]}</span>'
+
+
 def _evidence_html(row: dict) -> str:
     fulltext = row["fulltext"]
     reference = row["reference_match"]
     context = row["citation_context"]
     title = row.get("citing_title") or row["citing_work_id"]
     parts = [f'<article><h3>{_text(title)}</h3>']
+    audit = row.get("pdf_audit", {})
+    if audit.get("message"):
+        parts.append(f'<p class="note">{audit["message"]}</p>')
+    if audit.get("reference"):
+        parts.append(f'<p class="meta">参考文献 · {_pdf_note(audit, audit["reference"])}</p>')
     if row["author_overlap"]:
         overlap = "、".join(_text(author) for author in row["author_overlap"])
         parts.append(f'<p class="note">与目标学者有作者重合 · {overlap}</p>')
@@ -409,7 +437,7 @@ def _evidence_html(row: dict) -> str:
         parts.append(
             f'<li id="{evidence_id}"><strong>{evidence_id}</strong> <span>{label_text}</span>'
             f'<p class="meta">{_text(item["marker"] or "")} · {_text(item["locator"] or "位置未知")} '
-            f'{_safe_link(item["source_url"], "原文来源")}</p>'
+            f'{_safe_link(item["source_url"], "原文来源")} {_pdf_note(audit, item.get("pdf_check"))}</p>'
             f'<blockquote>{_text(item["excerpt"] or "尚无可引用原文")}</blockquote>'
             f'<p>{_text(item["reason"] or "")}</p>'
             f'<details><summary>归因记录</summary>{_text(status or "未知")} · '
@@ -508,7 +536,7 @@ def _render_html(
         located = sum(row["citation_context"].get("status") in LOCATED_CONTEXT_STATUSES
                       and row["fulltext"].get("status") == "parsed"
                       and row["reference_match"].get("status") in ("matched", "found") for row in rows)
-        sections.append(f'<p class="totals">有核查记录 {len(rows)} 篇 · 正文已定位 {located} 篇<br>{totals}</p>')
+        sections.append(f'<p class="totals">有核查记录 {len(rows)} 篇 · 已登记正文位置 {located} 篇<br>{totals}</p>')
         papers = []
         for key, items in by_outcome.items():
             if not items:
@@ -561,8 +589,9 @@ def _render_html(
     stages = {
         "retrieval_candidates": "去重候选", "entered_review_queue": "已交回记录 / 全文交接队列",
         "fulltext_attempted": "尝试获取 / 有核查记录", "fulltext_readable": "可读全文 / 已尝试",
-        "reference_matched": "参考文献匹配 / 可读全文", "body_context_located": "正文定位 / 参考文献匹配",
+        "reference_matched": "参考文献匹配 / 可读全文", "body_context_located": "已登记正文定位 / 参考文献匹配",
         "grouped_attribution_ambiguous": "合引归因不明 / 正文定位", "usage_unknown": "用途未知 / 有核查记录",
+        "pdf_excerpt_matches": "PDF 指定页匹配 / 全部非空正文短引（条）",
     }
     stats = []
     for key, name in stages.items():
@@ -614,10 +643,17 @@ def build(
     decision_input: Path | None = None,
     with_dashboard: bool = False,
     pilot_retrieval_input: Path | None = None,
+    include_pdfs: bool = False,
 ) -> dict:
     rows = _read_input(input_path)
     ledger = _records_to_ledger(rows)
     _attach_decisions(ledger, decision_input)
+    input_dir = input_path.resolve().parent
+    for row in ledger:
+        check_pdf(row, input_dir, output_dir / "sources" if include_pdfs else None)
+        for item in row["occurrences"]:
+            item["confirmed_labels"] = _confirmed_labels(row, item)
+        row["outcome"] = _outcome(row)
     groups = json.loads(retrieval_input.read_text(encoding="utf-8")) if retrieval_input else None
     if groups is not None:
         _attach_honors(ledger, groups)
@@ -659,7 +695,7 @@ def build(
             shutil.copyfile(assets / name, site / name)
         index = (assets / "index.html").read_text(encoding="utf-8")
         (site / "index.html").write_text(index.replace("<!-- report-link -->",
-            '<a class="appnav-link" href="../report.html">调研报告</a>'), encoding="utf-8")
+            '<a id="report-link" class="appnav-link" href="../report.html">调研报告</a>'), encoding="utf-8")
     (output_dir / "report.html").write_text(
         _render_html(ledger, coverage, ecosystem_records, selected_works, with_dashboard), encoding="utf-8"
     )
@@ -674,6 +710,7 @@ def main() -> None:
     retrieval.add_argument("--retrieval-input", type=Path, help="05_citing_candidates.json for retrieval/queue denominators")
     retrieval.add_argument("--pilot-retrieval-input", type=Path, help="Include pilot candidates in the offline dashboard")
     parser.add_argument("--dashboard", action="store_true", help="Build an offline dashboard beside report.html")
+    parser.add_argument("--include-pdfs", action="store_true", help="Bundle local PDF copies with page links")
     parser.add_argument("--ecosystem-input", type=Path, help="ecosystem_evidence.jsonl with external-impact evidence")
     parser.add_argument("--selected-input", type=Path, help="04_selected_works.json for representative-work reasons")
     parser.add_argument("--decision-input", type=Path, help="decision_trace.jsonl with pair-level decisions")
@@ -681,7 +718,7 @@ def main() -> None:
     coverage = build(args.input, args.output_dir, args.retrieval_input, args.ecosystem_input,
                      args.selected_input, decision_input=args.decision_input,
                      with_dashboard=args.dashboard or args.pilot_retrieval_input is not None,
-                     pilot_retrieval_input=args.pilot_retrieval_input)
+                     pilot_retrieval_input=args.pilot_retrieval_input, include_pdfs=args.include_pdfs)
     print(json.dumps(coverage, ensure_ascii=False, indent=2))
 
 

@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from handoff.module4.build_report import build
 
@@ -121,7 +122,7 @@ class ModuleFourReportingTests(unittest.TestCase):
         pilot_path = Path(__file__).parents[1] / "handoff" / "pilot" / "citation_context_pilot.json"
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "out"
-            coverage = build(pilot_path, output)
+            coverage = build(pilot_path, output, include_pdfs=True)
             report = (output / "report.html").read_text(encoding="utf-8")
             ledger_row = json.loads((output / "ledger.jsonl").read_text(encoding="utf-8"))
 
@@ -129,6 +130,16 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual(coverage["fulltext_attempted"]["count"], 0)
             self.assertEqual(ledger_row["source_kind"], "pilot")
             pilot = json.loads(pilot_path.read_text(encoding="utf-8"))
+            audit = ledger_row["pdf_audit"]
+            self.assertFalse(audit["needs_review"])
+            self.assertEqual(audit["reference"]["page"], 13)
+            self.assertEqual(ledger_row["occurrences"][0]["pdf_check"]["page"], 2)
+            self.assertEqual(ledger_row["outcome"], "unknown")
+            self.assertEqual(coverage["pdf_excerpt_matches"], {"count": 0, "denominator": 0})
+            pdf = f'sources/{pilot["fulltext"]["sha256"]}.pdf'
+            self.assertEqual((output / pdf).read_bytes(), (pilot_path.parent / pilot["fulltext"]["local_file"]).read_bytes())
+            self.assertIn(f'href="{pdf}#page=2"', report)
+            self.assertIn(f'href="{pdf}#page=13"', report)
             self.assertEqual(ledger_row["pilot_id"], pilot["pilot_id"])
             self.assertEqual(ledger_row["decision_trace"], pilot["decision_trace"])
             self.assertEqual(len(ledger_row["decision_trace"]), 2)
@@ -151,6 +162,47 @@ class ModuleFourReportingTests(unittest.TestCase):
             })
             self.assertEqual((output / "ecosystem_evidence.jsonl").read_text(encoding="utf-8"), "")
             self.assertNotIn("论文之外的影响证据", report)
+
+    def test_pdf_audit_rejects_bad_quotes_individually_and_wrong_references_for_the_pair(self):
+        valid = {"excerpt": "…We use [8].…", "locator": {"page": 2}, "labels": ["method_adoption"]}
+        review = record("W1", occurrences=[
+            valid,
+            {**valid, "locator": {"page": 1}, "labels": ["positive_evaluation"]},
+            {**valid, "locator": {"page": 0}, "labels": ["extension"]},
+            {**valid, "excerpt": "We also reuse the dataset.", "labels": ["resource_reuse"]},
+            {**valid, "locator": {"section": "Methods"}},
+        ])
+        review["fulltext"]["local_file"] = "paper.pdf"
+        review["reference_match"].update(locator={"page": "3"}, excerpt="[8] Original.")
+        wrong_ref = {**review, "citing_work_id": "W2", "reference_match": {
+            "status": "matched", "page": 3, "excerpt": "[8] Different paper."
+        }}
+        wrong_file = {**review, "citing_work_id": "W3", "fulltext": {**review["fulltext"], "sha256": "0" * 64}}
+        missing = {**review, "citing_work_id": "W4", "fulltext": {**review["fulltext"], "local_file": "missing.pdf"}}
+        pages = [(1, "Introduction"), (2, "We\nuse [8]."), (3, "[8] Original.")]
+        with tempfile.TemporaryDirectory() as temp, patch("handoff.module4.pdf_evidence.pdf_pages", return_value=pages):
+            root = Path(temp)
+            (root / "paper.pdf").write_bytes(b"test PDF")
+            source = root / "evidence.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in (review, wrong_ref, wrong_file, missing)), encoding="utf-8")
+            coverage = build(source, root / "out")
+            ledger = [json.loads(line) for line in (root / "out/ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+            report = (root / "out/report.html").read_text(encoding="utf-8")
+            self.assertFalse((root / "out/sources").exists())
+        self.assertEqual([item["pdf_check"]["status"] for item in ledger[0]["occurrences"]],
+                         ["matched", "not_found", "invalid_page", "not_found", "text_only"])
+        self.assertTrue(all(row["pdf_audit"]["needs_review"] for row in ledger))
+        self.assertEqual(ledger[0]["occurrences"][1]["labels"], ["positive_evaluation"])
+        self.assertEqual(ledger[0]["occurrences"][1]["confirmed_labels"], [])
+        self.assertEqual(ledger[1]["pdf_audit"]["reference"]["status"], "not_found")
+        self.assertEqual(ledger[2]["pdf_audit"]["status"], "hash_mismatch")
+        self.assertEqual(ledger[3]["pdf_audit"]["status"], "missing")
+        self.assertEqual(coverage["outcomes"], {"positive": 1, "filtered": 0, "unknown": 3})
+        self.assertEqual(coverage["confirmed_labels"]["method_adoption"]["count"], 1)
+        self.assertEqual(coverage["confirmed_labels"]["positive_evaluation"]["count"], 0)
+        self.assertEqual(coverage["pdf_excerpt_matches"], {"count": 2, "denominator": 20})
+        self.assertIn("第 1 页未匹配到短引", report)
+        self.assertIn("PDF 与记录的 SHA-256 不符", report)
 
     def test_report_records_formal_scope_and_dsh_queue_source(self):
         row = record("W1")
@@ -260,7 +312,7 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertIn("../report.html", (output / "dashboard/index.html").read_text(encoding="utf-8"))
         self.assertEqual(coverage["outcomes"], {"positive": 3, "filtered": 2, "unknown": 1})
         self.assertEqual([row["outcome"] for row in ledger], ["positive"] * 3 + ["filtered"] * 2 + ["unknown"])
-        self.assertIn("正文已定位 5 篇", report)
+        self.assertIn("已登记正文位置 5 篇", report)
         self.assertIn("数据或资源复用（未确认方法采用或扩展）", report)
         self.assertIn("缺少全文", report)
         self.assertEqual(report.count("<h2>Target work</h2>"), 1)

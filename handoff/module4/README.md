@@ -18,8 +18,18 @@ python handoff/module4/build_report.py `
 打开输出目录里的 `report.html` 或 `dashboard/index.html`，两个页面可以互相跳转。分享时复制整个输出目录。只试跑开发包时可执行
 
 ```powershell
-python handoff/module4/build_report.py --input handoff/pilot/citation_context_pilot.json --pilot-retrieval-input handoff/pilot/openalex_retrieval.json --dashboard --output-dir runs/module4-pilot
+python handoff/module4/build_report.py --input handoff/pilot/citation_context_pilot.json --pilot-retrieval-input handoff/pilot/openalex_retrieval.json --dashboard --include-pdfs --output-dir runs/module4-pilot
 ```
+
+### PDF 原文回查
+
+模块三可在 `fulltext.local_file` 填写相对证据文件所在目录的 PDF 路径，可用同目录或子目录，并在 `fulltext.sha256` 记录所读版本的摘要。对于状态为 `parsed` 的本地 PDF，构建时自动核对已提供的摘要、正文短引和参考文献短引。页码按 PDF 文件从 1 起算，正文用 `locator.page`，参考文献可用 `locator.page` 或 `page`。匹配忽略排版空白及短引首尾的省略号 `…`。
+
+文件缺失、解析失败、摘要冲突或参考文献短引不符时，该论文对的标签暂缓确认。正文错页或短引不符只影响对应片段。仅给章节或段落且全文能找到短引时，沿用模块三的归因判断，位置留待人工复核。以上待查记录都能在看板中筛选“PDF 待复核”。未声明本地 PDF 的记录沿用模块三提交的证据。
+
+`coverage.json` 的 `pdf_excerpt_matches` 按片段统计，分母为正式记录中的全部非空正文短引，分子为在指定页找到的条数。文字匹配与贡献归因分别记录。添加 `--include-pdfs` 会把核对版本后可解析的 PDF 复制到 `sources/`，报告和随附看板可直接跳到匹配页。试跑时打开 AgentGraph，点击正文第 2 页和参考文献第 13 页即可复核。
+
+### 其他输入
 
 记录已内嵌 `decision_trace` 时可省略 `--decision-input`。独立 JSONL 每行包含论文对 ID 和一步决策的 `trigger`、`action`、`reason`、`result`。合并结果保存在 `decision_trace.jsonl`。在证据记录的 `manual_corrections` 数组中单列人工修正及其 `reason`。
 
