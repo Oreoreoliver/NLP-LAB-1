@@ -20,7 +20,7 @@ def _write_new(path: Path, records: list[dict]) -> None:
             output.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def freeze(ledger: Path, directory: Path) -> int:
+def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> int:
     cases = {}
     sources = {}
     coverage = ledger.parent / "coverage.json"
@@ -63,7 +63,23 @@ def freeze(ledger: Path, directory: Path) -> int:
     if not cases:
         raise ValueError("没有可冻结的正式论文对")
 
+    if contexts is not None:
+        inputs = _read_jsonl(contexts)
+        if len(inputs) != len(cases) or {item["case_id"] for item in inputs} != cases.keys():
+            raise ValueError("每个正式论文对须有且仅有一份初始上下文")
+        for item in inputs:
+            key = item["case_id"]
+            context = item.get("initial_context")
+            if not isinstance(context, str) or not context.strip():
+                raise ValueError(f"{key} 缺少初始上下文")
+            cases[key]["initial_context_sha256"] = sha256(context.encode("utf-8")).hexdigest()
+
     directory.mkdir(parents=True, exist_ok=False)
+    if contexts is not None:
+        (directory / "model_runs").mkdir()
+        _write_new(directory / "model_runs/inputs.jsonl", [
+            {"case_id": item["case_id"], "initial_context": item["initial_context"]} for item in inputs
+        ])
     if sources:
         (directory / "sources").mkdir()
         for relative, source in sources.items():
@@ -121,11 +137,13 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     freeze_parser = commands.add_parser("freeze")
     freeze_parser.add_argument("--ledger", type=Path, required=True)
+    freeze_parser.add_argument("--contexts", type=Path, help="三组共用的逐例初始上下文 JSONL")
     freeze_parser.add_argument("--output-dir", type=Path, required=True)
     commands.add_parser("compare").add_argument("--dir", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "freeze":
-        print(f"已冻结 {freeze(args.ledger, args.output_dir)} 对论文，已生成 A、B 两份空白标注。")
+        count = freeze(args.ledger, args.output_dir, contexts=args.contexts)
+        print(f"已冻结 {count} 对论文，已生成 A、B 两份空白标注。")
     else:
         print(f"有 {compare(args.dir)} 对论文存在分歧，请审核 adjudication_draft.jsonl。")
 

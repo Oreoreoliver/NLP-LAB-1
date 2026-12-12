@@ -18,7 +18,7 @@ if not __package__:
     sys.path.insert(0, str(ROOT))
 
 from dashboard.build_dashboard_data import _read_jsonl
-from evaluation.evaluate import build as evaluate
+from evaluation.evaluate import CONDITIONS, build as evaluate
 from evaluation.prepare import annotated_cases
 from handoff.module4.build_report import _pair_key, _read_input, build
 
@@ -70,6 +70,10 @@ def _copy_reviews(source: Path, inputs: Path) -> Path:
 def _include_evaluation(source: Path, folder: Path, ledger: Path, run_id: str) -> None:
     for name in ("cases.jsonl", "annotations_A.jsonl", "annotations_B.jsonl", "adjudicated.jsonl"):
         _copy(source / name, folder / name)
+    if (source / "model_runs").is_dir():
+        for name in ("inputs", *CONDITIONS):
+            relative = f"model_runs/{name}.jsonl"
+            _copy(source / relative, folder / relative)
     reviews = {_pair_key(row): row for row in _read_jsonl(ledger)}
     adjudicated = {row["case_id"]: row for row in _read_jsonl(folder / "adjudicated.jsonl")}
     for case in annotated_cases(folder):

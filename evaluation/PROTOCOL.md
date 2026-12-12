@@ -8,10 +8,10 @@
 
 ### 操作步骤
 
-1. 在运行三组对照前选定样本，覆盖可定位、合引歧义、仅背景或局限、全文不可得四种情况。将选中的完整账本行另存为同一报告目录下的 `sample.jsonl`。如使用全部论文对，可直接指定 `ledger.jsonl`。有本地 PDF 时构建报告需带 `--include-pdfs`。
+1. 在运行三组对照前选定样本，覆盖可定位、合引歧义、仅背景或局限、全文不可得四种情况。将选中的完整账本行另存为同一报告目录下的 `sample.jsonl`。如使用全部论文对，可直接指定 `ledger.jsonl`。有本地 PDF 时构建报告需带 `--include-pdfs`。将各案例的共同输入保存到 `contexts.jsonl`，格式见下方“独立运行记录”。
 
    ```powershell
-   python evaluation/prepare.py freeze --ledger report/<run_id>/sample.jsonl --output-dir evaluation/<run_id>
+   python evaluation/prepare.py freeze --ledger report/<run_id>/sample.jsonl --contexts contexts.jsonl --output-dir evaluation/<run_id>
    ```
 
 2. 将新目录中的 `cases.jsonl` 和已有的 `sources/` 分给两人，A 只填 `annotations_A.jsonl`，B 只填 `annotations_B.jsonl`。样本清单仅包含论文标识、题名、来源及版本。两人按 `case_id` 查原文，独立写下判断。下面是一行虚构标注。
@@ -30,7 +30,7 @@
 
 4. 将生成的 `adjudication_draft.jsonl` 复制为同目录的 `adjudicated.jsonl`。每行的 `annotations` 保留两人原始判断，`disagreements` 列出分歧字段。双方完全一致时预填 `gold`，存在分歧时由两人查原文后填写完整 `gold` 和 `adjudication.reason`。逐条复核后将 `adjudication.status` 改成 `confirmed`。
 
-5. 给三组模型相同的初始材料，单独保存模型输出，再按 `case_id` 填入 `predictions`。标注和仲裁结论仅用于评分。完成后按 [评测命令](README.md) 生成结果。冻结和比较命令均保留已有文件，重做时使用新的冻结目录。
+5. 三组分别运行并保存原始输出。仲裁文件保留草稿的空 `predictions`。按 [评测命令](README.md) 评分时，程序按 `case_id` 自动关联运行记录。冻结和比较命令均保留已有文件，重做时使用新的冻结目录。
 
 ## 三种条件
 
@@ -40,7 +40,29 @@
 
 三种条件必须使用相同样本、初始上下文、模型版本和标签定义。记录每个案例的模型版本、提示版本、工具调用数、输入/输出 token 数；不可取得 token 数时保留 null。
 
-## JSONL 记录
+## 独立运行记录
+
+`contexts.jsonl` 每行给出一对论文的共同初始材料。案例编号按代表作 ID、连字符、引用论文 ID 拼接。下面是虚构的格式示例。
+
+```json
+{"case_id":"W1-W2","initial_context":"目标论文 W1，引用论文 W2。\n初始片段：We reuse the dataset from [8]."}
+```
+
+`initial_context` 保存实际送入模型的公共材料全文，包括初始候选、版本、可见片段和标签定义。各组专属指令由 `prompt_version` 区分。冻结后，`cases.jsonl` 记录逐例 SHA-256，`model_runs/inputs.jsonl` 保存共同输入。运行模型时只分发共同输入和约定的原始材料。标注、仲裁和其他组的输出仅供事后复核。
+
+分别将三组运行日志保存为 `model_runs/full.jsonl`、`model_runs/single_pass.jsonl` 和 `model_runs/no_evidence_followup.jsonl`。每组每个案例一行，顺序任意。下面是一条模拟单轮阅读记录。
+
+```json
+{"case_id":"W1-W2","condition":"single_pass","initial_context":"目标论文 W1，引用论文 W2。\n初始片段：We reuse the dataset from [8].","model_version":"example-model","prompt_version":"single-v1","tool_calls":0,"followup_calls":0,"followup_sources":[],"input_tokens":null,"output_tokens":null,"raw_output":"{\"citation_context_status\":\"reviewed\",\"usage_known\":true,\"labels\":[\"resource_reuse\"],\"locator_verified\":null,\"evidence\":[{\"excerpt\":\"We reuse the dataset from [8].\",\"locator\":{\"section\":\"Methods\"}}]}"}
+```
+
+- 在发起调用时记录实际请求的 `initial_context`，在收到回答时保存模型返回的 JSON 对象原文到字符串 `raw_output`。使用 JSON 序列化写出整行。评分按解码后的初始材料逐字比较，保留空格和换行差异。无法解析的输出会提示案例和条件。
+- `tool_calls` 是总工具调用量，`followup_calls` 是其中由中间证据触发的补查次数。单轮阅读两项均为 0，关闭补查组的 `followup_calls` 为 0。完整流程在 `followup_sources` 中保留本次补查实际新增的 URL。仅扩读已取得的材料时该列表可以为空。
+- 评分页列出三组日志与共同输入的链接、核对案例数和补查总量。展开具体案例可看输入摘要和补查来源。核对范围限于提供的运行记录。
+
+## 旧版汇总记录
+
+已有手工汇总数据可沿用不带 `--contexts` 的冻结命令，直接在仲裁记录填写三组预测。报告会标明“未核对三组运行的初始上下文”。两种输入方式使用相同的评分口径。
 
 以下示例说明评分所用的字段。手工填写另两个条件时，使用与 `full` 相同的字段结构。通过上方命令生成的草稿还含原始标注、仲裁记录及证据，填写时一并保留。
 

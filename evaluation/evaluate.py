@@ -184,6 +184,69 @@ def _formal_cases(records: list[dict]) -> list[dict]:
     return [row for row in records if row.get("source_kind") != "pilot" and row.get("is_pilot") is not True]
 
 
+def _run_rows(path: Path, frozen: dict) -> dict:
+    rows = _read_jsonl(path)
+    indexed = {row["case_id"]: row for row in rows}
+    if len(indexed) != len(rows) or indexed.keys() != frozen.keys():
+        raise ValueError(f"{path.name} 有重复、缺失或额外案例，请与冻结清单核对")
+    return indexed
+
+
+def _run_prediction(row: dict, name: str, context: str) -> dict:
+    key = row["case_id"]
+    label = f"{key} 的 {name}"
+    if row.get("condition") != name:
+        raise ValueError(f"{label} 条件与文件名不一致")
+    if row.get("initial_context") != context:
+        raise ValueError(f"{label} 初始上下文与冻结输入不一致")
+    for field in ("tool_calls", "followup_calls", "input_tokens", "output_tokens"):
+        value = row.get(field)
+        if field.endswith("_tokens") and value is None:
+            continue
+        if type(value) is not int or value < 0:
+            raise ValueError(f"{label} 的 {field} 应为非负整数")
+    if name == "single_pass" and row["tool_calls"]:
+        raise ValueError(f"{label} 单轮阅读含工具调用")
+    sources = row.get("followup_sources", [])
+    if not isinstance(sources, list) or not all(valid_source_url(url) for url in sources):
+        raise ValueError(f"{label} 补查来源须为 URL 列表")
+    if row["followup_calls"] > row["tool_calls"] or (sources and not row["followup_calls"]):
+        raise ValueError(f"{label} 补查记录与调用次数不一致")
+    if name != "full" and row["followup_calls"]:
+        raise ValueError(f"{label} 含证据触发的补查")
+    try:
+        answer = json.loads(row.get("raw_output", ""))
+    except (TypeError, json.JSONDecodeError) as error:
+        raise ValueError(f"{label} 原始输出须为 JSON 对象文本") from error
+    if not isinstance(answer, dict):
+        raise ValueError(f"{label} 原始输出须为 JSON 对象文本")
+    return {
+        **{field: answer[field] for field in (*PREDICTION_FIELDS, "evidence") if field in answer},
+        **{field: row.get(field) for field in ("model_version", "prompt_version", "tool_calls",
+                                                "input_tokens", "output_tokens", "followup_calls")},
+        "followup_sources": sources,
+    }
+
+
+def _load_runs(directory: Path, frozen: dict, records: list[dict]) -> None:
+    """Join independent run logs only in memory, leaving adjudication untouched."""
+    inputs = _run_rows(directory / "inputs.jsonl", frozen)
+    runs = {name: _run_rows(directory / f"{name}.jsonl", frozen) for name in CONDITIONS}
+    for case in _formal_cases(records):
+        key = case["case_id"]
+        if key not in frozen:
+            raise ValueError(f"{key} 不在冻结清单中")
+        context = inputs[key]["initial_context"]
+        digest = sha256(context.encode("utf-8")).hexdigest()
+        if frozen[key].get("initial_context_sha256") != digest or case.get("initial_context_sha256") != digest:
+            raise ValueError(f"{key} 初始上下文与冻结摘要不一致")
+        if any(case.get("predictions", {}).values()):
+            raise ValueError(f"{key} 已有手填预测，请勿与原始运行记录混用")
+        case["predictions"] = {
+            name: _run_prediction(rows[key], name, context) for name, rows in runs.items()
+        }
+
+
 def evaluate(records: list[dict], *, frozen_ids: set[str] | None = None) -> dict:
     cases = _formal_cases(records)
     submitted = {case["case_id"] for case in cases}
@@ -263,6 +326,11 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
             "reason": (case.get("adjudication") or {}).get("reason"),
             "judgments": {},
         }
+        if "initial_context_sha256" in source and key in frozen:
+            full = case["predictions"]["full"]
+            review["initial_context_sha256"] = source["initial_context_sha256"]
+            review["followup_calls"] = full["followup_calls"]
+            review["followup_sources"] = full["followup_sources"]
         for name in ("gold", *CONDITIONS):
             entry = case["gold"] if name == "gold" else case["predictions"][name]
             review["judgments"][name] = {field: entry.get(field) for field in PREDICTION_FIELDS}
@@ -293,6 +361,14 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
     result["evidence_review"] = reviews
 
 
+def _audit_summary(result: dict) -> str:
+    audit = result["input_audit"]
+    if not audit["verified_cases"]:
+        return "使用汇总预测，未核对三组运行的初始上下文。"
+    return (f'三组运行记录的初始上下文与冻结输入一致 {audit["verified_cases"]} / {result["case_count"]} 例'
+            f' · 完整流程中由证据触发的补查共 {audit["followup_calls"]} 次')
+
+
 def _render_markdown(result: dict) -> str:
     lines = [
         "# 对照评测结果",
@@ -300,6 +376,8 @@ def _render_markdown(result: dict) -> str:
         f"纳入案例数：{result['case_count']}。练习 pilot 排除：{result['pilot_cases_excluded']}。",
         "",
         result["interpretation"],
+        "",
+        _audit_summary(result),
         "",
     ]
     for condition, metrics in result["conditions"].items():
@@ -360,6 +438,12 @@ def _review_html(key: str, review: dict, anchor: str, source_dir: str) -> str:
         parts.append(f'<a href="{html.escape(review["url"])}">原文 · {version} ↗</a>')
     if review["reason"]:
         parts.append(f'<p>仲裁理由 · {html.escape(review["reason"])}</p>')
+    if "initial_context_sha256" in review:
+        parts.append(f'<p>完整流程补查 {review["followup_calls"]} 次</p>')
+        for url_found in review["followup_sources"]:
+            link = html.escape(url_found)
+            parts.append(f'<p><a href="{link}">{link} ↗</a></p>')
+        parts.append(f'<p class="muted">共同输入 SHA-256 · {review["initial_context_sha256"]}</p>')
     for name, title in [("gold", "人工仲裁"), *CONDITION_NAMES.items()]:
         vote = review["judgments"][name]
         status = _display_value("citation_context_status", vote["citation_context_status"])
@@ -387,6 +471,13 @@ def _render_html(result: dict, source_dir: str) -> str:
                for key, review in result["evidence_review"].items()]
     rows = []
     details = []
+    run_links = ""
+    if result["input_audit"]["verified_cases"]:
+        files = {"inputs": "冻结输入", **CONDITION_NAMES}
+        run_links = " · ".join(
+            f'<a href="{source_dir}/model_runs/{name}.jsonl">{title}</a>' for name, title in files.items()
+        )
+        run_links = f'<p>原始记录 · {run_links}</p>'
     for condition, metrics in result["conditions"].items():
         status = metrics["status_accuracy"]
         locator = metrics["locator_accuracy"]
@@ -460,6 +551,7 @@ blockquote,pre{{white-space:pre-wrap;padding:1rem;margin:8px 0}}blockquote{{bord
 }}
 </style><body><h1>对照评测结果</h1>
 <p>纳入 {result["case_count"]} 例 · 排除练习样例 {result["pilot_cases_excluded"]} 例 · <a href="#review">逐例回查</a></p>
+<p>{_audit_summary(result)}</p>{run_links}
 <div class="scroll"><table><thead><tr><th>实验条件</th><th>整例一致</th><th>状态正确</th>
 <th>已知用途覆盖</th><th>微平均 F1</th><th>保留未知</th><th>定位判断一致</th><th>PDF 短引匹配</th></tr></thead>
 <tbody>{"".join(rows)}</tbody></table></div>
@@ -479,8 +571,19 @@ def build(input_path: Path, output_dir: Path) -> dict:
             if key in frozen:
                 raise ValueError(f"冻结清单存在重复案例 {key}")
             frozen[key] = row
+    runs = input_path.parent / "model_runs"
+    has_contexts = any("initial_context_sha256" in row for row in frozen.values())
+    if has_contexts:
+        _load_runs(runs, frozen, records)
+    elif runs.is_dir():
+        raise ValueError("原始运行记录缺少冻结的初始上下文摘要，请用 --contexts 冻结样本")
     result = evaluate(records, frozen_ids=set(frozen) if manifest.is_file() else None)
     _audit_evidence(records, frozen, input_path.parent, result)
+    result["input_audit"] = {
+        "verified_cases": len(frozen) if has_contexts else 0,
+        "followup_calls": sum(review["followup_calls"] for review in result["evidence_review"].values())
+        if has_contexts else None,
+    }
     # Both evaluation/results and reproduced/results refer to the same archived sources.
     source = input_path.resolve().parent
     source_dir = quote((Path(os.path.relpath(source.parent, output_dir)) / source.name).as_posix())

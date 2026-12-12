@@ -2,7 +2,7 @@
 
 先用 `prepare.py freeze` 生成两份独立标注表，收齐后用 `prepare.py compare` 列出分歧并生成仲裁草稿。命令及填写示例见 [双人标注步骤](PROTOCOL.md#操作步骤)。
 
-评分输入为仲裁完成的 `adjudicated.jsonl`。每行一个冻结样本，至少包含 `case_id`、`gold`，以及 `predictions.full`、`predictions.single_pass`、`predictions.no_evidence_followup`。
+评分入口为仲裁完成的 `adjudicated.jsonl`。使用 `--contexts` 冻结后，在同目录的 `model_runs/` 中分别保存三组原始运行日志。评分时自动按案例编号读取模型回答并核对共同输入，原始仲裁文件只读。字段见 [独立运行记录](PROTOCOL.md#独立运行记录)。旧版手工填写的 `predictions` 仍可单独评分。
 
 ```powershell
 python evaluation/evaluate.py `

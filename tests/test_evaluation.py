@@ -4,7 +4,7 @@ import unittest
 from hashlib import sha256
 from pathlib import Path
 
-from evaluation.evaluate import build, evaluate
+from evaluation.evaluate import CONDITIONS, build, evaluate
 from evaluation.prepare import compare, freeze
 from handoff.module4.build_report import build as build_report
 
@@ -45,6 +45,76 @@ def case(case_id, *, gold_status="reviewed", gold_labels=None, gold_known=True,
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_independent_runs_are_joined_by_case_and_checked_against_the_frozen_context(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root / "frozen"
+            ledger = root / "ledger.jsonl"
+            contexts = root / "contexts.jsonl"
+
+            def write(path, rows):
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+            write(ledger, [{"target_work_id": "W1", "citing_work_id": citing, "fulltext": {"status": "unavailable"}}
+                           for citing in ("W2", "W3")])
+            inputs = [{"case_id": "W1-W2", "initial_context": "First\ninput"},
+                      {"case_id": "W1-W3", "initial_context": "Second input"}]
+            write(contexts, [inputs[0], inputs[0]])
+            with self.assertRaisesRegex(ValueError, "初始上下文"):
+                freeze(ledger, folder, contexts=contexts)
+            self.assertFalse(folder.exists())
+            write(contexts, inputs)
+            freeze(ledger, folder, contexts=contexts)
+            self.assertNotIn("Second input", (folder / "cases.jsonl").read_text(encoding="utf-8"))
+            unknown = {"citation_context_status": "not_checked", "usage_known": False, "locator_verified": None,
+                       "labels": [], "evidence": []}
+            for person in "AB":
+                write(folder / f"annotations_{person}.jsonl", [
+                    {"case_id": item["case_id"], **unknown} for item in inputs
+                ])
+            compare(folder)
+            draft = (folder / "adjudication_draft.jsonl").read_text(encoding="utf-8")
+            cases = [json.loads(line) for line in draft.splitlines()]
+            for row in cases:
+                row["adjudication"]["status"] = "confirmed"
+            final = folder / "adjudicated.jsonl"
+            write(final, cases)
+            original = final.read_bytes()
+            logs = folder / "model_runs"
+            runs = {
+                name: [{**item, "condition": name, "model_version": "fixture", "prompt_version": name,
+                        "tool_calls": 0, "followup_calls": 0, "raw_output": json.dumps(unknown)} for item in inputs]
+                for name in CONDITIONS
+            }
+            runs["full"][1].update(tool_calls=2, followup_calls=1, followup_sources=["https://example.org/source"],
+                                   raw_output=json.dumps({"citation_context_status": "reviewed",
+                                                          "usage_known": True, "labels": ["extension"]}))
+            for name, records in runs.items():
+                write(logs / f"{name}.jsonl", reversed(records))
+            result = build(final, folder / "results")
+            self.assertEqual(final.read_bytes(), original)
+            self.assertEqual(result["input_audit"], {"verified_cases": 2, "followup_calls": 1})
+            self.assertEqual(result["conditions"]["full"]["errors"][0]["case_id"], "W1-W3")
+            self.assertEqual(result["evidence_review"]["W1-W3"]["followup_sources"], ["https://example.org/source"])
+            self.assertIsNone(result["conditions"]["full"]["costs"]["input_tokens"]["total"])
+            log = logs / "no_evidence_followup.jsonl"
+            rows = runs["no_evidence_followup"]
+            for change, error in [
+                ({"initial_context": "First input"}, "初始上下文与冻结输入不一致"),
+                ({"condition": "full"}, "条件与文件名不一致"),
+                ({"tool_calls": 1, "followup_calls": 1}, "证据触发的补查"),
+                ({"raw_output": "unparsed"}, "原始输出"),
+            ]:
+                write(log, [{**rows[0], **change}, rows[1]])
+                with self.assertRaisesRegex(ValueError, f"W1-W2.*{error}"):
+                    build(final, folder / "invalid")
+            write(log, rows)
+            single = logs / "single_pass.jsonl"
+            write(single, [{**row, "tool_calls": 1} for row in runs["single_pass"]])
+            with self.assertRaisesRegex(ValueError, "单轮阅读含工具调用"):
+                build(final, folder / "invalid")
+            self.assertFalse((folder / "invalid").exists())
+
     def test_freeze_blinds_annotations_and_requires_human_resolution_before_scoring(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
