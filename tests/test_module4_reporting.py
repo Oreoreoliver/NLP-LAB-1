@@ -66,6 +66,7 @@ class ModuleFourReportingTests(unittest.TestCase):
             run.result.mkdir(parents=True)
             write(run.result / "input.json", {
                 "representative_limit": 3, "citation_limit": 1, "research_focus": "Dialogue systems",
+                "min_citation_candidates": 0,
                 "citation_screening": {"pool_limit": 30, "from_year": 2020, "work_types": ["article"]},
             })
             write(run.result / "01_identity.json", {"identity": {"openalex_id": "A1", "display_name": "A & B"}})
@@ -86,6 +87,8 @@ class ModuleFourReportingTests(unittest.TestCase):
             output = root / "report"
             preview = build(None, output, dsh_run=run.directory, with_dashboard=True)
             self.assertEqual(preview["dsh"]["retrieval_status"], "partial")
+            self.assertIn("未设引用候选数门槛", preview["selection"]["summary"])
+            self.assertEqual(preview["dsh"]["works"]["W10"]["model_selection_reason"], "Dialogue")
             self.assertEqual(preview["dsh"]["works"]["W10"]["handoff_count"], 1)
             self.assertEqual(preview["dsh"]["works"]["W20"]["unique_count"], 0)
             self.assertEqual(preview["dsh"]["works"]["W30"]["error"], "TimeoutError")
@@ -106,6 +109,39 @@ class ModuleFourReportingTests(unittest.TestCase):
                 write(source, {**review, **conflict})
                 with self.assertRaisesRegex(ValueError, "example-run"):
                     build(source, output, dsh_run=run.directory)
+
+    def test_representative_precheck_counts_failed_queries_separately_from_low_counts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result = root / "result"
+            result.mkdir()
+            inputs = {
+                "input.json": {"min_citation_candidates": 2, "citation_limit": 2,
+                               "citation_screening": {"pool_limit": 10}},
+                "01_identity.json": {"identity": {"display_name": "Example"}},
+                "04_selected_works.json": {
+                    "eligible_count": 4, "requested_limit": 1,
+                    "works": [{"openalex_id": "W1", "title": "Example paper", "selection_score": 0.62,
+                               "selection_reasons": ["topic_overlap=0.700", "corresponding_author=true"]}],
+                    "candidate_coverage": [{"work_id": f"W{i}", "count": count, "eligible": count == 2}
+                                           for i, count in enumerate((2, 2, 0, None), start=1)],
+                },
+                "05_citing_candidates.json": [{"target_work_id": "W1", "source": "OpenAlex", "retrieved_at": "2026",
+                                               "matched_count": 3, "pool_count": 3, "unique_count": 2}],
+            }
+            for name, data in inputs.items():
+                (result / name).write_text(json.dumps(data), encoding="utf-8")
+            (root / "status.json").write_text('{"status":"complete"}', encoding="utf-8")
+            output = root / "report"
+            coverage = build(None, output, dsh_run=root, with_dashboard=True)
+            selection = coverage["selection"]
+            self.assertEqual(selection["precheck"], {"total": 4, "passed": 2, "below": 1, "failed": 1})
+            self.assertEqual(selection["selected"], 1)
+            self.assertIn("每篇至少返回 2 篇引用候选", selection["summary"])
+            report = (output / "report.html").read_text(encoding="utf-8")
+            self.assertIn(selection["summary"], report)
+            self.assertIn("选篇参考分 0.62", report)
+            self.assertIn("主题相关性 0.700、论文标有通讯作者", report)
 
     def test_multiple_occurrences_get_stable_ids_and_pair_level_counts(self):
         first = record("W1", occurrences=[

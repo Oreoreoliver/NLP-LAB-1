@@ -386,7 +386,8 @@ def _dsh_scope(run: Path, selected: dict, groups: list[dict], evidence: list[dic
     works = {}
     for target, work in selected.items():
         group = by_target[target]
-        info = {"title": work["title"], "status": group.get("status", "retrieved")}
+        info = {"title": work["title"], "status": group.get("status", "retrieved"),
+                "model_selection_reason": work.get("model_selection_reason")}
         if info["status"] == "query_failed":
             info["error"] = group["error"]
         else:
@@ -401,10 +402,39 @@ def _dsh_scope(run: Path, selected: dict, groups: list[dict], evidence: list[dic
         "run_id": run.name, "retrieval_status": status,
         "scholar": identity["display_name"], "scholar_id": identity.get("openalex_id"),
         "research_focus": config.get("research_focus"),
+        "min_citation_candidates": config.get("min_citation_candidates"),
         "from_year": screening.get("from_year"), "to_year": screening.get("to_year"),
         "work_types": screening.get("work_types", []), "pool_limit": screening["pool_limit"],
         "citation_limit": config["citation_limit"], "works": works,
     }
+
+
+def _selection_scope(payload: dict, minimum: int | None) -> dict:
+    """Describe the pre-selection query separately from subsequent citation coverage."""
+    selected = len(payload["works"])
+    summary = [f"入选 {selected} 篇代表作"]
+    scope = {"selected": selected, "eligible": payload.get("eligible_count"),
+             "limit": payload.get("requested_limit"), "minimum": minimum}
+    if scope["eligible"] is not None:
+        summary.insert(0, f'归属核验后可选 {scope["eligible"]} 篇')
+    if scope["limit"] is not None:
+        summary.append(f'选篇上限 {scope["limit"]} 篇')
+    if minimum == 0:
+        summary.append("未设引用候选数门槛")
+    elif minimum is not None:
+        summary.append(f"每篇至少返回 {minimum} 篇引用候选")
+    checks = payload.get("candidate_coverage")
+    if checks:
+        # The staged run saves count/eligible. The CLI export saves returned_count/status.
+        failed = sum(row.get("count", row.get("returned_count")) is None for row in checks)
+        passed = sum(row.get("eligible", row.get("status") == "eligible") for row in checks)
+        below = len(checks) - passed - failed
+        scope["precheck"] = {"total": len(checks), "passed": passed, "below": below, "failed": failed}
+        summary.append(f"预查 {len(checks)} 篇，达标 {passed} 篇，未达标 {below} 篇，查询失败 {failed} 篇")
+    elif minimum:
+        summary.append("未提供逐篇预查结果")
+    scope["summary"] = " · ".join(summary)
+    return scope
 
 
 def _provenance(
@@ -612,6 +642,8 @@ def _render_html(
             sections.append(f'<p>{_text(run["research_focus"])}</p>')
         if not coverage["provenance"]["evidence_input"]:
             sections.append('<p class="note">检索预览 · 尚未接收正文核查记录。</p>')
+    if "selection" in coverage:
+        sections.append(f'<p class="meta">{_text(coverage["selection"]["summary"])}</p>')
     for index, ((pilot, target_id), rows) in enumerate(groups.items()):
         selection = {} if pilot else selected.get(target_id, {})
         title = selection.get("title") or next((r["target_title"] for r in rows if r["target_title"]), target_id)
@@ -627,7 +659,17 @@ def _render_html(
                     f'命中 {_text(preview["matched_count"])} 条 · 去重后 {_text(preview["unique_count"])} 篇</p>'
                 )
         elif selection:
-            reasons = "；".join(map(str, selection.get("selection_reasons") or []))
+            reason_names = {"topic_overlap": "主题相关性", "citation_percentile_proxy": "对数归一化被引量",
+                            "metadata_completeness": "元数据完整性"}
+            reasons = []
+            for reason in selection.get("selection_reasons") or []:
+                field, _, value = str(reason).partition("=")
+                if field in reason_names:
+                    reasons.append(f"{reason_names[field]} {value}")
+                elif reason == "corresponding_author=true":
+                    reasons.append("论文标有通讯作者")
+                else:
+                    reasons.append(str(reason))
             metadata = [_text(selection[k]) for k in ("year", "venue") if selection.get(k)]
             if _work_key(target_id):
                 metadata.append(_safe_link("https://openalex.org/" + target_id, "原作记录 ↗"))
@@ -635,7 +677,10 @@ def _render_html(
                 sections.append(f'<p class="meta">{" · ".join(metadata)}</p>')
             if selection.get("model_selection_reason"):
                 sections.append(f'<p>模型选择理由：{_text(selection["model_selection_reason"])}</p>')
-            sections.append(f'<details><summary>代表作入选依据与摘要</summary><p>代表作选篇理由：{_text(reasons or "未提供")}</p>')
+            sections.append('<details><summary>代表作入选依据与摘要</summary>')
+            if selection.get("selection_score") is not None:
+                sections.append(f'<p>选篇参考分 {_text(selection["selection_score"])}</p>')
+            sections.append(f'<p>代表作选篇理由：{_text("、".join(reasons) or "未提供")}</p>')
             if selection.get("abstract"):
                 sections.append(f'<blockquote>{_text(selection["abstract"])}</blockquote>')
             sections.append('</details>')
@@ -836,6 +881,8 @@ def build(
         }
     if scope:
         coverage["dsh"] = scope
+    if selected_input:
+        coverage["selection"] = _selection_scope(selected_payload, scope["min_citation_candidates"] if scope else None)
     coverage["provenance"] = _provenance(ledger, input_path, retrieval_input, selected_input)
     documented = [row for row in ecosystem_records if not row["exclusion_reason"]]
     coverage["ecosystem_impact"] = {

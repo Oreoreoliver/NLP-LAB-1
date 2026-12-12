@@ -1325,9 +1325,14 @@
     var dialog = document.getElementById("work-summary");
     var chart = document.getElementById("summary-chart");
     document.getElementById("summary-title").textContent = target.title;
+    var selection = document.getElementById("summary-selection");
+    selection.open = false;
+    selection.hidden = !target.retrieval?.model_selection_reason;
+    selection.querySelector("p").textContent = target.retrieval?.model_selection_reason || "";
     var source = stars.some(star => star.pilot) ? "（含练习样例）" : "";
+    var multiple = stars.some(star => star.confirmedLabels.length > 1);
     document.getElementById("summary-scope").textContent =
-      "当前 " + stars.length + " 篇" + source + " · 同一篇可以有多种引用用途";
+      "当前 " + stars.length + " 篇" + source + (multiple ? " · 同一篇可以有多种引用用途" : "");
     chart.replaceChildren();
 
     function addBar(name, facet, value, tone) {
@@ -2203,6 +2208,10 @@
 
     var coverage = state.data.coverage || {};
     var run = coverage.dsh;
+    if (coverage.selection) {
+      body.appendChild(h("h3", { className: "sub-title", text: "代表作筛选" }));
+      body.appendChild(h("p", { text: coverage.selection.summary }));
+    }
     if (coverage.pilot_retrieval) {
       const pilot = coverage.pilot_retrieval;
       body.appendChild(h("p", {

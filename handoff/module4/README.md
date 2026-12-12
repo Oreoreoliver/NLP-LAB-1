@@ -14,6 +14,8 @@ python handoff/module4/build_report.py --dsh-run runs/dsh/<run_id> --output-dir 
 
 打开 `runs/preview/<run_id>/dashboard/index.html`。页面顶部可以切换代表作，检索失败、成功但零候选、候选待核查分别显示。预览时证据账本为空。报告逐篇列出检索来源、日期、命中数、候选池大小、去重和交接数量。
 
+打开「覆盖统计」查看代表作的来源范围。选篇前若设置了 `min_citation_candidates`，报告和星图会按 `04_selected_works.json` 中的逐篇预查结果分别列出达标、未达标和查询失败数。门槛采用上游实际返回的候选数。点击星图中心可查看当前代表作的模型选择理由、引用分布，并按用途进入具体论文。
+
 ### 收到模块三核查结果后
 
 ```powershell
