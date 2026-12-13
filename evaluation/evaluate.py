@@ -105,10 +105,10 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
 
         if gold.get("usage_known") is False:
             unknown_gold_total += 1
-            if prediction.get("usage_known") is False:
-                unknown_retained += 1
-            elif prediction.get("usage_known") is True:
+            if prediction.get("usage_known") is True or prediction.get("labels"):
                 unknown_false_certain += 1
+            elif prediction.get("usage_known") is False:
+                unknown_retained += 1
 
         if gold.get("usage_known") is True and prediction.get("usage_known") is True:
             gold_labels = set(gold.get("labels", [])) & LABELS
@@ -267,6 +267,7 @@ def _load_runs(directory: Path, frozen: dict, records: list[dict]) -> None:
             raise ValueError(f"{key} 初始上下文与冻结摘要不一致")
         if any(case.get("predictions", {}).values()):
             raise ValueError(f"{key} 已有手填预测，请勿与原始运行记录混用")
+        case["initial_context"] = context
         case["predictions"] = {
             name: _run_prediction(rows[key], name, context) for name, rows in runs.items()
         }
@@ -311,11 +312,22 @@ def evaluate(records: list[dict], *, frozen_ids: set[str] | None = None) -> dict
     if len(models) > 1:
         raise ValueError("三种条件须使用同一模型版本")
     conditions = {condition: _score_condition(cases, condition) for condition in CONDITIONS}
+    full_errors = {error["case_id"] for error in conditions["full"]["errors"]}
+    comparisons = {}
+    for baseline in ("single_pass", "no_evidence_followup"):
+        baseline_errors = {error["case_id"] for error in conditions[baseline]["errors"]}
+        comparisons[baseline] = {
+            "full_only": sorted(baseline_errors - full_errors),
+            "baseline_only": sorted(full_errors - baseline_errors),
+            "both_correct": sorted(submitted - full_errors - baseline_errors),
+            "both_incorrect": sorted(full_errors & baseline_errors),
+        }
     return {
         "scope": "descriptive_results_for_frozen_adjudicated_cases",
         "case_count": len(cases),
         "pilot_cases_excluded": len(records) - len(cases),
         "conditions": conditions,
+        "paired_exact_match": comparisons,
         "interpretation": "结果仅描述本次冻结并经人工仲裁的样本。",
     }
 
@@ -380,6 +392,7 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
         }
         if "initial_context_sha256" in source and key in frozen:
             full = case["predictions"]["full"]
+            review["initial_context"] = case["initial_context"]
             review["initial_context_sha256"] = source["initial_context_sha256"]
             review["followup_calls"] = full["followup_calls"]
             review["followup_sources"] = full["followup_sources"]
@@ -454,6 +467,16 @@ def _audit_summary(result: dict) -> str:
             f' · 完整流程中由证据触发的补查共 {audit["followup_calls"]} 次')
 
 
+def _comparison_groups(result: dict, baseline: str) -> dict[str, list]:
+    groups = result["paired_exact_match"][baseline]
+    return {
+        "仅完整流程符合": groups["full_only"],
+        f"仅{CONDITION_NAMES[baseline]}符合": groups["baseline_only"],
+        "双方均符合": groups["both_correct"],
+        "双方均有偏差": groups["both_incorrect"],
+    }
+
+
 def _render_markdown(result: dict) -> str:
     lines = [
         "# 对照评测结果",
@@ -473,7 +496,13 @@ def _render_markdown(result: dict) -> str:
         if review.get("disagreements"):
             fields = "、".join(FIELD_NAMES[field] for field in review["disagreements"])
             lines.append(f'- `{key}` 分歧涉及{fields}。仲裁理由为{review["reason"]}')
-    lines.append("")
+    lines.extend(["", "## 同一案例上的整例判断与仲裁对照", ""])
+    for baseline in result["paired_exact_match"]:
+        lines.extend([f'### 完整流程与{CONDITION_NAMES[baseline]}', ""])
+        for label, keys in _comparison_groups(result, baseline).items():
+            examples = "、".join(f"`{key}`" for key in keys)
+            lines.append(f'- {label} {len(keys)} / {result["case_count"]} 例 {examples}'.rstrip())
+        lines.append("")
     for condition, metrics in result["conditions"].items():
         micro = metrics["label_micro"]
         unknown = metrics["unknown_retention"]
@@ -532,11 +561,21 @@ def _review_html(key: str, review: dict, anchor: str, source_dir: str) -> str:
         parts.append(f'<a href="{url}">冻结 PDF · {version} ↗</a>')
     elif valid_source_url(review["url"]):
         parts.append(f'<a href="{html.escape(review["url"])}">原文 · {version} ↗</a>')
+    if "initial_context" in review:
+        parts.append(
+            '<details class="context"><summary>查看三组共同输入</summary>'
+            f'<pre>{html.escape(review["initial_context"])}</pre>'
+            f'<p class="muted">SHA-256 · {review["initial_context_sha256"]}</p></details>'
+        )
 
     def judgment(name: str, title: str) -> str:
         vote = review["judgments"][name]
         status = _display_value("citation_context_status", vote["citation_context_status"])
         labels = _display_value("labels", vote["labels"]) if vote["labels"] else "用途未知"
+        if vote["usage_known"] is True and not vote["labels"]:
+            labels = "标为用途已知，未给出标签"
+        elif vote["usage_known"] is False and vote["labels"]:
+            labels = f"标为用途未知，同时给出{labels}"
         locator = {True: "定位通过", False: "定位有误", None: "定位未判定"}[vote["locator_verified"]]
         content = [f'<h3>{title} · {html.escape(status)} · {html.escape(labels)}</h3>',
                    f'<p class="muted">{locator}</p>']
@@ -567,13 +606,12 @@ def _review_html(key: str, review: dict, anchor: str, source_dir: str) -> str:
         parts.append(f'<p>仲裁理由 · {html.escape(review["reason"])}</p>')
     for name, title in CONDITION_NAMES.items():
         parts.append(judgment(name, title))
-    if "initial_context_sha256" in review:
+    if "initial_context" in review:
         parts.append(f'<p>完整流程补查 {review["followup_calls"]} 次</p>')
         for url_found in review["followup_sources"]:
             link = html.escape(url_found)
             parts.append(f'<p><a href="{link}">{link} ↗</a></p>')
-        parts.append(f'<p class="muted">共同输入 SHA-256 · {review["initial_context_sha256"]}</p>')
-    return "".join(parts) + "</article></details>"
+    return "".join(parts) + '<p><a href="#comparison">返回逐例对照 ↑</a></p></article></details>'
 
 
 def _render_html(result: dict, source_dir: str) -> str:
@@ -583,6 +621,21 @@ def _render_html(result: dict, source_dir: str) -> str:
     anchors = {key: f"review-{index}" for index, key in enumerate(result["evidence_review"])}
     reviews = [_review_html(key, review, anchors[key], source_dir)
                for key, review in result["evidence_review"].items()]
+    comparisons = []
+    for baseline in result["paired_exact_match"]:
+        groups = _comparison_groups(result, baseline)
+        counts = " · ".join(f"{label} {len(keys)} 例" for label, keys in list(groups.items())[:2])
+        comparisons.append(f'<details class="comparison"><summary>完整流程与{CONDITION_NAMES[baseline]}'
+                           f'<span>{counts}</span></summary><div class="pair">')
+        for label, keys in groups.items():
+            links = []
+            for key in keys:
+                calls = result["evidence_review"][key].get("followup_calls")
+                note = f"（补查 {calls} 次）" if calls is not None else ""
+                links.append(f'<a href="#{anchors[key]}">{html.escape(str(key))}{note}</a>')
+            comparisons.append(f'<div><b>{label} {ratio(len(keys), result["case_count"])}</b>'
+                               f'<p>{" · ".join(links)}</p></div>')
+        comparisons.append("</div></details>")
     rows = []
     details = []
     audit = result["annotation_audit"]
@@ -602,7 +655,7 @@ def _render_html(result: dict, source_dir: str) -> str:
         run_links = " · ".join(
             f'<a href="{source_dir}/model_runs/{name}.jsonl">{title}</a>' for name, title in files.items()
         )
-        run_links = f'<p>原始记录 · {run_links}</p>'
+        run_links = f'<p class="logs">原始记录 · {run_links}</p>'
     for condition, metrics in result["conditions"].items():
         status = metrics["status_accuracy"]
         locator = metrics["locator_accuracy"]
@@ -654,28 +707,38 @@ def _render_html(result: dict, source_dir: str) -> str:
 <title>对照评测结果</title>
 <style>
 body{{font:16px/1.65 Inter,"Segoe UI","Microsoft YaHei",sans-serif;max-width:1100px;margin:2rem auto;
-padding:0 1rem;color:#182c48;overflow-wrap:anywhere}}
-h1{{font-size:clamp(24px,3vw,32px);margin:0}}h2{{font-size:20px;margin:0 0 8px}}h3{{font-size:16px}}
-section{{border-top:1px solid #dce1eb;padding:20px 0}}p{{margin:6px 0}}
-.muted{{color:#536580;font-size:14px}}.scroll{{overflow-x:auto;margin:20px 0 8px;border-radius:10px}}
+padding:0 1rem;color:#181715;background:#faf9f6;overflow-wrap:anywhere}}
+h1,h2{{font-family:"Noto Serif SC","Songti SC",SimSun,serif;font-weight:900}}
+h1{{font-size:clamp(26px,3vw,36px);margin:0}}h2{{font-size:22px;margin:0 0 8px}}h3{{font-size:16px}}
+section{{border-top:1px solid #aaa69a;padding:20px 0}}p{{margin:6px 0}}
+.muted{{color:#625f56;font-size:14px}}.scroll{{overflow-x:auto;margin:20px 0 8px}}
 table{{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left;font-variant-numeric:tabular-nums}}
-thead{{background:#122951;color:white}}td,th{{padding:12px 14px;border-bottom:1px solid #dce1eb}}
-tbody tr:nth-child(even),pre,blockquote{{background:#f3f6fc}}
-summary,a{{color:#2947b0;cursor:pointer}}details{{margin-top:10px}}
-blockquote,pre{{white-space:pre-wrap;padding:1rem;margin:8px 0}}blockquote{{border-left:3px solid #3656cc}}
-.review{{padding:.7rem 0;border-bottom:1px solid #dce1eb}}article:target{{border-left:3px solid #efbd56;padding-left:16px}}
+thead{{background:#181715;color:white}}td,th{{padding:12px 14px;border-bottom:1px solid #ddd9cf}}
+tbody tr:nth-child(even),pre,blockquote{{background:#efede6}}
+summary,a{{color:#282721;cursor:pointer}}details{{margin-top:10px}}
+a{{text-underline-offset:4px}}a:hover,summary:hover{{color:#076951}}
+.logs a{{white-space:nowrap}}.context pre{{max-height:45vh;overflow:auto}}
+blockquote,pre{{white-space:pre-wrap;padding:1rem;margin:8px 0}}blockquote{{border-left:3px solid #181715}}
+.review{{padding:.7rem 0;border-bottom:1px solid #ddd9cf}}article:target{{border-left:3px solid #bd8630;padding-left:16px}}
 .pair{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
-.pair>div{{border-top:2px solid #7294bf}}article h3{{margin:14px 0 0}}
-.difference{{color:#924a0c;font-weight:600}}.sample{{padding:14px 0;border-top:1px solid #dce1eb}}
+.pair>div{{border-top:1px solid #aaa69a}}article h3{{margin:14px 0 0}}
+.difference{{color:#924a0c;font-weight:600}}.sample{{padding:14px 0;border-top:1px solid #ddd9cf}}
+#comparison{{margin-top:24px;border-top:2px solid}}
+.comparison{{background:white;border:1px solid #aaa69a;padding:12px 16px}}
+.comparison summary{{font-weight:600}}.comparison span{{float:right;font-weight:400}}
+.comparison[open] summary span{{display:none}}
+.comparison .pair{{margin-top:16px}}.comparison .pair>div{{padding-top:8px}}
+.comparison a{{display:inline-block;font-size:14px}}
 [id]{{scroll-margin-top:24px}}article[id]{{scroll-margin-top:80px}}
 @media (max-width:850px){{
   .pair{{grid-template-columns:1fr}}
+  .comparison span{{display:block;float:none;font-size:14px;margin-top:4px}}
   table{{display:grid;grid-auto-flow:column;grid-template-rows:repeat(8,auto);
     grid-template-columns:1.45fr repeat(3,1fr);font-size:14px;white-space:normal}}
   thead,tbody,tr{{display:contents}}
   th,td{{padding:8px 3px;text-align:center;align-content:center}}
-  thead th{{text-align:left;padding-left:6px;color:#203759;background:#f3f6fc}}
-  tr th:first-child{{background:#122951;color:white}}
+  thead th{{text-align:left;padding-left:6px;color:#181715;background:#efede6}}
+  tr th:first-child{{background:#181715;color:white}}
   th a{{color:white}}
 }}
 </style><body><h1>对照评测结果</h1>
@@ -686,6 +749,9 @@ blockquote,pre{{white-space:pre-wrap;padding:1rem;margin:8px 0}}blockquote{{bord
 <tbody>{"".join(rows)}</tbody></table></div>
 <p class="muted">整例一致要求状态、用途判断、标签集合和可评分的定位判断均与仲裁相符。已知用途覆盖显示仲裁已知的案例中有多少得到明确预测。F1 仅计算这些有明确预测的案例。</p>
 <p class="muted">PDF 匹配独立核对提交的原文与页码。缺少可核对材料时显示“—”。</p>
+<section id="comparison"><h2>逐例对照</h2>
+<p class="muted">按同一案例的整例判断与人工仲裁比对。{"括号内为完整流程的补查次数。" if run_links else ""}</p>
+{"".join(comparisons)}</section>
 <details class="sample"><summary>样本与仲裁 · {_annotation_summary(result)}</summary>
 <p>{sample}</p><p class="muted">同一案例可覆盖多个情形。全文不可得按冻结时有获取记录的案例计数。</p>
 {annotation_links}</details>

@@ -57,7 +57,7 @@ class EvaluationTests(unittest.TestCase):
 
             write(ledger, [{"target_work_id": "W1", "citing_work_id": citing, "fulltext": {"status": "unavailable"}}
                            for citing in ("W2", "W3")])
-            inputs = [{"case_id": "W1-W2", "initial_context": "First\ninput"},
+            inputs = [{"case_id": "W1-W2", "initial_context": "First\n<input>"},
                       {"case_id": "W1-W3", "initial_context": "Second input"}]
             write(contexts, [inputs[0], inputs[0]])
             with self.assertRaisesRegex(ValueError, "初始上下文"):
@@ -97,12 +97,17 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(final.read_bytes(), original)
             self.assertEqual(result["input_audit"], {"verified_cases": 2, "followup_calls": 1})
             self.assertEqual(result["conditions"]["full"]["errors"][0]["case_id"], "W1-W3")
+            self.assertEqual(result["paired_exact_match"]["no_evidence_followup"]["baseline_only"], ["W1-W3"])
+            page = (folder / "results/evaluation.html").read_text(encoding="utf-8")
+            self.assertIn('href="#review-1">W1-W3（补查 1 次）', page)
+            self.assertEqual(result["evidence_review"]["W1-W2"]["initial_context"], "First\n<input>")
+            self.assertIn("<pre>First\n&lt;input&gt;</pre>", page)
             self.assertEqual(result["evidence_review"]["W1-W3"]["followup_sources"], ["https://example.org/source"])
             self.assertIsNone(result["conditions"]["full"]["costs"]["input_tokens"]["total"])
             log = logs / "no_evidence_followup.jsonl"
             rows = runs["no_evidence_followup"]
             for change, error in [
-                ({"initial_context": "First input"}, "初始上下文与冻结输入不一致"),
+                ({"initial_context": "First <input>"}, "初始上下文与冻结输入不一致"),
                 ({"condition": "full"}, "条件与文件名不一致"),
                 ({"tool_calls": 1, "followup_calls": 1}, "证据触发的补查"),
                 ({"raw_output": "unparsed"}, "原始输出"),
@@ -270,6 +275,30 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(metrics["single_pass"]["exact_match"], {"correct": 1, "total": 2})
         self.assertEqual(metrics["full"]["exact_match"], {"correct": 2, "total": 2})
 
+    def test_equal_totals_can_hide_different_errors_on_the_same_sample(self):
+        rows = [case(name, gold_labels=["resource_reuse"]) for name in ("both", "full", "single", "neither")]
+        for row in rows:
+            if row["case_id"] in ("full", "neither"):
+                row["predictions"]["single_pass"]["labels"] = ["method_adoption"]
+            if row["case_id"] in ("single", "neither"):
+                row["predictions"]["full"]["labels"] = ["extension"]
+        rows.append({**case("excluded"), "source_kind": "pilot"})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "adjudicated.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            result = build(source, root / "out")
+            page = (root / "out/evaluation.html").read_text(encoding="utf-8")
+            markdown = (root / "out/evaluation.md").read_text(encoding="utf-8")
+        self.assertEqual(result["paired_exact_match"]["single_pass"], {
+            "full_only": ["full"], "baseline_only": ["single"],
+            "both_correct": ["both"], "both_incorrect": ["neither"],
+        })
+        self.assertEqual(result["paired_exact_match"]["no_evidence_followup"]["baseline_only"], ["neither", "single"])
+        self.assertIn("仅完整流程符合 1 / 4 例 `full`", markdown)
+        self.assertIn('href="#review-2">single</a>', page)
+        self.assertNotIn("excluded", page)
+
     def test_frozen_pdf_quotes_are_checked_independently_of_the_locator_flag(self):
         pilot_dir = Path(__file__).parents[1] / "handoff/pilot"
         pilot = json.loads((pilot_dir / "citation_context_pilot.json").read_text(encoding="utf-8"))
@@ -307,6 +336,7 @@ class EvaluationTests(unittest.TestCase):
             self.assertIn('href="#review-0"', report)
             self.assertIn('id="review-0"', report)
             self.assertIn("未核对两份独立标注", report)
+            self.assertNotIn("查看三组共同输入", report)
             self.assertIn("无冻结获取记录", report)
             source.write_text(json.dumps({**row, "citing_work_id": "W999"}), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "citing_work_id 与冻结清单不一致"):
@@ -360,6 +390,10 @@ class EvaluationTests(unittest.TestCase):
         self.assertIsNone(result["costs"]["input_tokens"]["total"])
         self.assertEqual(result["costs"]["output_tokens"], {"total": 7, "available_cases": 1})
         self.assertEqual(result["errors"][0]["case_id"], "grouped")
+
+        grouped["predictions"]["full"]["usage_known"] = False
+        contradictory = evaluate([grouped])["conditions"]["full"]
+        self.assertEqual(contradictory["unknown_retention"], result["unknown_retention"])
 
     def test_micro_metrics_use_only_known_usage_cases(self):
         known = case("known", gold_labels=["method_adoption"])
