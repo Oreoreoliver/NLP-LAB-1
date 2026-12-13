@@ -11,7 +11,9 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dashboard.build_dashboard_data import _read_jsonl, _work_key
-from evaluation.evaluate import CONDITIONS, LABEL_NAMES, STATUSES, annotation_differences, read_annotations
+from evaluation.evaluate import (
+    CONDITIONS, LABEL_NAMES, STATUSES, annotation_differences, frozen_pdf_pages, quote_check, read_annotations,
+)
 
 
 def _write_new(path: Path, records: list[dict]) -> None:
@@ -20,10 +22,13 @@ def _write_new(path: Path, records: list[dict]) -> None:
             output.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def _write_form(directory: Path, filename: str, cases: list[dict], person: str | None = None) -> None:
+def _write_form(directory: Path, filename: str, cases: list[dict], person: str | None = None,
+                *, checks: dict | None = None) -> None:
     template = Path(__file__).with_name("annotate.html").read_text(encoding="utf-8")
-    data = json.dumps({"person": person, "cases": cases, "labels": LABEL_NAMES, "statuses": STATUSES},
-                      ensure_ascii=False).replace("<", r"\u003c")
+    payload = {"person": person, "cases": cases, "labels": LABEL_NAMES, "statuses": STATUSES}
+    if checks:
+        payload["checks"] = checks
+    data = json.dumps(payload, ensure_ascii=False).replace("<", r"\u003c")
     key = sha256(data.encode("utf-8")).hexdigest()
     page = template.replace("<!--draft-key-->", key).replace("<!--annotation-data-->", data)
     with (directory / filename).open("x", encoding="utf-8") as output:
@@ -126,8 +131,16 @@ def annotated_cases(directory: Path) -> list[dict]:
 
 def compare(directory: Path) -> int:
     drafts = annotated_cases(directory)
+    checks = {}
+    for case in drafts:
+        pages = frozen_pdf_pages(directory, case)
+        if pages is not None:
+            checks[case["case_id"]] = {
+                person: [quote_check(pages, item) for item in answer["evidence"]]
+                for person, answer in case["annotations"].items()
+            }
     _write_new(directory / "adjudication_draft.jsonl", drafts)
-    _write_form(directory, "adjudicate.html", drafts)
+    _write_form(directory, "adjudicate.html", drafts, checks=checks)
     return sum(bool(row["disagreements"]) for row in drafts)
 
 

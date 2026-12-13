@@ -16,7 +16,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dashboard.build_dashboard_data import _read_jsonl, valid_source_url
-from handoff.module4.pdf_evidence import check_excerpt, normalized_pages, pdf_page
+from handoff.module4.pdf_evidence import check_excerpt, normalized_pages, pdf_check_html, pdf_page
 
 
 CONDITIONS = ("full", "single_pass", "no_evidence_followup")
@@ -353,6 +353,31 @@ def _sample_scope(cases: list[dict], frozen: dict) -> dict:
     return scope
 
 
+def frozen_pdf_pages(directory: Path, case: dict) -> dict[int, str] | None:
+    material = case.get("fulltext", {})
+    local = material.get("local_file")
+    if not local:
+        return None
+    digest = material["sha256"]
+    if not re.fullmatch(r"[a-f0-9]{64}", digest) or local != f"sources/{digest}.pdf":
+        raise ValueError(f'{case["case_id"]} 的冻结 PDF 文件名与摘要不一致')
+    content = (directory / local).read_bytes()
+    if sha256(content).hexdigest() != digest:
+        raise ValueError(f'{case["case_id"]} 的冻结 PDF 已变更')
+    return normalized_pages(content)
+
+
+def quote_check(pages: dict[int, str] | None, item: dict) -> dict:
+    page = pdf_page(item.get("locator"))
+    if pages is None:
+        check = {"status": "no_pdf", "message": "无冻结 PDF"}
+    elif not pages:
+        check = {"status": "unreadable", "message": "PDF 无法解析"}
+    else:
+        check = check_excerpt(pages, page, item["excerpt"])
+    return {"page": page, **check}
+
+
 def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: dict) -> None:
     """Check submitted quotes against the shared PDF, keeping human and model counts separate."""
     reviews = {}
@@ -361,9 +386,10 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
         annotations = read_annotations(directory, frozen)
     disagreements = []
     evidence_only = []
-    for metrics in result["conditions"].values():
-        metrics["pdf_quotes"] = {"cases_with_quotes": 0, "submitted": 0, "checked": 0, "matched": 0,
-                                 "mismatch_cases": []}
+    quote_counts = {
+        name: {"cases_with_quotes": 0, "submitted": 0, "checked": 0, "matched": 0, "mismatch_cases": []}
+        for name in ("gold", *CONDITIONS)
+    }
     cases = _formal_cases(records)
     for case in cases:
         key = case["case_id"]
@@ -373,15 +399,7 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
                 raise ValueError(f"{key} 的 {field} 与冻结清单不一致")
         material = source.get("fulltext", {})
         local = material.get("local_file") if key in frozen else None
-        pages = None
-        if local:
-            digest = material["sha256"]
-            if not re.fullmatch(r"[a-f0-9]{64}", digest) or local != f"sources/{digest}.pdf":
-                raise ValueError(f"{key} 的冻结 PDF 文件名与摘要不一致")
-            content = (directory / local).read_bytes()
-            if sha256(content).hexdigest() != digest:
-                raise ValueError(f"{key} 的冻结 PDF 已变更")
-            pages = normalized_pages(content)
+        pages = frozen_pdf_pages(directory, source) if local else None
         review = {
             "target": source.get("target_title") or source.get("target_work_id"),
             "citing": source.get("citing_title") or source.get("citing_work_id"),
@@ -410,20 +428,11 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
         entries.update((name, case["predictions"][name]) for name in CONDITIONS)
         for name, entry in entries.items():
             review["judgments"][name] = {field: entry.get(field) for field in PREDICTION_FIELDS}
-            checks = []
-            for item in entry.get("evidence", []):
-                page = pdf_page(item.get("locator"))
-                excerpt = item["excerpt"]
-                if pages is None:
-                    check = {"status": "no_pdf", "message": "无冻结 PDF"}
-                elif not pages:
-                    check = {"status": "unreadable", "message": "PDF 无法解析"}
-                else:
-                    check = check_excerpt(pages, page, excerpt)
-                checks.append({"locator": item.get("locator"), "excerpt": excerpt, "page": page, **check})
+            checks = [{"locator": item.get("locator"), "excerpt": item["excerpt"], **quote_check(pages, item)}
+                      for item in entry.get("evidence", [])]
             review[name] = checks
-            if name in CONDITIONS:
-                counts = result["conditions"][name]["pdf_quotes"]
+            if name in quote_counts:
+                counts = quote_counts[name]
                 counts["cases_with_quotes"] += bool(checks)
                 counts["submitted"] += len(checks)
                 if pages:
@@ -434,6 +443,9 @@ def _audit_evidence(records: list[dict], frozen: dict, directory: Path, result: 
                     if matched < len(checked):
                         counts["mismatch_cases"].append(key)
         reviews[key] = review
+    result["gold_pdf_quotes"] = quote_counts["gold"]
+    for name, metrics in result["conditions"].items():
+        metrics["pdf_quotes"] = quote_counts[name]
     result["evidence_review"] = reviews
     result["annotation_audit"] = {"verified_cases": len(annotations), "judgment_disagreements": disagreements,
                                   "evidence_only": evidence_only}
@@ -446,6 +458,12 @@ def _annotation_summary(result: dict) -> str:
         return "未核对两份独立标注。"
     return (f'已核对双人原始标注 {audit["verified_cases"]} 例 · 判断分歧 {len(audit["judgment_disagreements"])} 例'
             f' · 仅短引或位置不同 {len(audit["evidence_only"])} 例')
+
+
+def _gold_quote_summary(result: dict) -> str:
+    quotes = result["gold_pdf_quotes"]
+    return (f'仲裁短引 {quotes["submitted"]} 条，按页核对 {quotes["checked"]} 条，'
+            f'匹配 {quotes["matched"]} 条')
 
 
 def _scope_counts(result: dict) -> dict[str, str]:
@@ -489,9 +507,14 @@ def _render_markdown(result: dict) -> str:
         "",
         _annotation_summary(result),
         "",
+        _gold_quote_summary(result),
+        "",
         " · ".join(f"{name} {count}" for name, count in _scope_counts(result).items()),
         "",
     ]
+    mismatches = result["gold_pdf_quotes"]["mismatch_cases"]
+    if mismatches:
+        lines.extend(["仲裁短引指定页未匹配 · " + "、".join(mismatches), ""])
     for key, review in result["evidence_review"].items():
         if review.get("disagreements"):
             fields = "、".join(FIELD_NAMES[field] for field in review["disagreements"])
@@ -583,9 +606,7 @@ def _review_html(key: str, review: dict, anchor: str, source_dir: str) -> str:
             content.append('<p class="muted">未提供短引</p>')
         for item in review[name]:
             position = item["locator"]
-            message = html.escape(item["message"])
-            if item["status"] == "matched":
-                message = f'<a href="{url}#page={item["page"]}">{message} ↗</a>'
+            message = pdf_check_html(item, url if review["local_file"] else None)
             if isinstance(position, dict):
                 position = " · ".join(
                     f"第 {value} 页" if field == "page" else f"{field} {value}"
@@ -645,10 +666,12 @@ def _render_html(result: dict, source_dir: str) -> str:
         annotation_links = " · ".join(
             f'<a href="{source_dir}/annotations_{person}.jsonl">原始标注 {person}</a>' for person in ("A", "B")
         )
-        for field, title in (("judgment_disagreements", "判断分歧"), ("evidence_only", "仅证据不同")):
-            if audit[field]:
-                links = " · ".join(f'<a href="#{anchors[key]}">复核 {html.escape(str(key))}</a>' for key in audit[field])
-                annotation_links += f'<p>{title} · {links}</p>'
+    for keys, title in ((audit["judgment_disagreements"], "判断分歧"),
+                        (audit["evidence_only"], "仅证据不同"),
+                        (result["gold_pdf_quotes"]["mismatch_cases"], "仲裁短引指定页未匹配")):
+        if keys:
+            links = " · ".join(f'<a href="#{anchors[key]}">复核 {html.escape(str(key))}</a>' for key in keys)
+            annotation_links += f'<p>{title} · {links}</p>'
     run_links = ""
     if result["input_audit"]["verified_cases"]:
         files = {"inputs": "冻结输入", **CONDITION_NAMES}
@@ -754,6 +777,7 @@ blockquote,pre{{white-space:pre-wrap;padding:1rem;margin:8px 0}}blockquote{{bord
 {"".join(comparisons)}</section>
 <details class="sample"><summary>样本与仲裁 · {_annotation_summary(result)}</summary>
 <p>{sample}</p><p class="muted">同一案例可覆盖多个情形。全文不可得按冻结时有获取记录的案例计数。</p>
+<p>{_gold_quote_summary(result)}。回查结果供人工复核，三组评分各自使用模型提交的短引。</p>
 {annotation_links}</details>
 {"".join(details)}<section id="review"><h2>逐例回查</h2>{"".join(reviews)}</section>
 <p>{html.escape(result["interpretation"])}</p></body></html>"""

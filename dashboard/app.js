@@ -542,14 +542,24 @@
 
   function pdfCheckNode(audit, check) {
     if (!check) return null;
-    if (check.status === "matched" && audit.bundled && document.getElementById("report-link")) {
+    var bundled = audit.bundled && document.getElementById("report-link");
+    function pageLink(page, text) {
       return h("a", {
         className: "source-link",
-        text: check.message + " ↗",
-        attrs: { href: "../sources/" + audit.sha256 + ".pdf#page=" + check.page, target: "_blank", rel: "noreferrer" }
+        text: text + " ↗",
+        attrs: { href: "../sources/" + audit.sha256 + ".pdf#page=" + page, target: "_blank", rel: "noreferrer" }
       });
     }
-    return h("span", { className: check.status === "matched" ? "" : "note note-ambiguous", text: check.message });
+    if (check.status === "matched" && bundled) return pageLink(check.page, check.message);
+    var note = h("span", { className: check.status === "matched" ? "" : "note note-ambiguous", text: check.message });
+    if (check.matching_pages?.length) {
+      note.append(" · 相同文字见");
+      check.matching_pages.forEach((page, index) => {
+        var label = "第 " + page + " 页";
+        note.append(index ? "、" : "", bundled ? pageLink(page, label) : label);
+      });
+    }
+    return note;
   }
 
   function citationStrip(row, occurrence, compact = false) {

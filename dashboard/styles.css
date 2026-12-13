@@ -170,7 +170,8 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
 #overview-scope span { display: block; color: var(--ink-2); }
 .overview-actions { display: flex; flex-wrap: wrap; gap: 18px; }
 .overview-actions a { color: var(--ink); font-size: 16px; font-weight: 650; padding: 10px 17px; text-decoration: none; }
-.overview-actions a:hover, .overview-actions a:focus-visible { background: var(--ink); color: var(--surface); }
+.overview-actions a:first-child, .overview-actions a:is(:hover, :focus-visible) { background: var(--ink); color: var(--surface); }
+.overview-actions a:first-child:is(:hover, :focus-visible) { background: var(--ink-2); }
 #overview-meta { font-size: 16px; }
 #overview-meta :is(a, label) { position: relative; display: inline-block; font-weight: 650; margin-top: 24px; text-decoration: underline; text-underline-offset: 6px; }
 .result-frame, .result-sheet {
@@ -188,12 +189,14 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
 .result-sheet h2, .result-sheet a { display: flex; align-items: center; gap: 14px; color: var(--ink); }
 .result-sheet h2 { border-bottom: 2px solid var(--ink); padding: 18px 0; font: 700 18px/1.6 var(--sans); letter-spacing: .1em; }
 .result-sheet h2::before { width: .88em; height: .88em; background: #4c4a44; }
+#overview-total { margin-right: 25px; }
 .result-sheet span, .result-sheet b { margin-left: auto; color: var(--ink-3); font: 600 15px var(--mono); letter-spacing: .02em; }
 .result-sheet a { font-weight: 600; font-size: 17px; padding: 20px 0; }
 .result-sheet a::before { width: .5em; height: .5em; }
+.result-sheet a::after { content: ""; width: 8px; height: 8px; border: solid var(--rule-2); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); margin-right: 3px; }
 .result-sheet a + a { border-top: 2px dashed var(--rule); }
 .result-sheet a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 5px; }
-.result-sheet a:hover b { color: var(--ink); }
+.result-sheet a:is(:hover, :focus-visible)::after { border-color: var(--ink); }
 .result-sheet p { margin: 20px 0; }
 .data-warning { margin: 0; padding: 10px var(--gutter); background: var(--amber-soft); color: var(--amber); }
 .data-warning-error { background: var(--miss-soft); color: var(--miss); }

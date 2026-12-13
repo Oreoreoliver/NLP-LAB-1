@@ -6,58 +6,66 @@
 <style>
 * { box-sizing: border-box }
 [hidden] { display: none !important }
-body { margin: 0; background: #f4f7fb; color: #152943; font: 15px/1.6 Inter, "Segoe UI", "Microsoft YaHei", sans-serif }
-header { background: #10213b; color: white }
-nav, main { width: min(1080px, 94%); margin: auto }
+body {
+  margin: 0; color: #181715; font: 15px/1.65 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: linear-gradient(#70674e09 1px, transparent 1px), linear-gradient(90deg, #70674e09 1px, transparent 1px), #faf9f6;
+  background-size: 54px 54px;
+}
+header { background: #faf9f6; border-bottom: 2px solid }
+nav, main { width: min(1150px, 92%); margin: auto }
 nav, .row, #sources { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
 nav { padding: 15px 0 }
 nav strong { font-size: 19px }
-nav span { color: #b9d9fa; margin-right: auto }
+nav span { color: #625f56; margin-right: auto; font-variant-numeric: tabular-nums }
 main { padding: 28px 0 }
-button, select, textarea, input { font: inherit; color: inherit; background: white; border: 1px solid #c9d4e2; border-radius: 8px; padding: 8px 12px }
+button, select, textarea, input { font: inherit; color: inherit; background: white; border: 1px solid #aaa69a; border-radius: 0; padding: 8px 12px }
 button, select, label { cursor: pointer }
-button { color: #214b85; font-weight: 600 }
-button:hover, select:hover { border-color: #2964bc }
+button { font-weight: 600; border-color: #181715 }
+button:hover:not(:disabled), button.primary, #export { background: #181715; color: white }
+select:hover, textarea:hover, input:hover { border-color: #181715 }
 button:disabled { opacity: .45; cursor: default }
-button.primary { background: #214f91; border-color: transparent; color: white }
-#export { color: #082d37; background: #8de6d7; border: none }
-:focus-visible { outline: 3px solid #548eda; outline-offset: 2px }
-input[type=checkbox] { accent-color: #1859a3; width: 16px; height: 16px; vertical-align: middle; margin: 0 6px 2px 0 }
+:focus-visible { outline: 2px solid #076951; outline-offset: 3px }
+input[type=checkbox] { accent-color: #076951; width: 16px; height: 16px; vertical-align: middle; margin: 0 6px 2px 0 }
 textarea { width: 100%; resize: vertical; display: block }
 select, input { min-width: 0; max-width: 100% }
 #jump { flex: 1 }
-.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 30px; margin-top: 24px }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 36px; margin-top: 32px }
 aside, article, section { min-width: 0; overflow-wrap: anywhere }
 aside { padding: 12px 0 }
 h1, h2, h3, p { margin: 0 }
-h1 { font-size: 23px; line-height: 1.35; margin-bottom: 16px }
+h1, aside h2 { font-family: "Noto Serif SC", "Songti SC", SimSun, serif; font-weight: 900 }
+h1 { font-size: clamp(21px, 2vw, 29px); line-height: 1.35; margin-bottom: 16px }
 h2 { font-size: 17px; line-height: 1.5 }
-h3, .caption, small { font-size: 14px; color: #536986; font-weight: 500 }
+h3, .caption, small { font-size: 14px; color: #625f56; font-weight: 500 }
 aside h3 { margin: 0 0 6px }
-aside h2 { margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid #d2ddeb }
-a { color: #1956a2; text-underline-offset: 4px }
+aside h2 { margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid #aaa69a }
+a { color: inherit; text-underline-offset: 4px }
+a:hover { color: #076951 }
 #sources { margin: 8px 0 }
 #sources a:first-child { font-weight: 600 }
-article { padding: clamp(16px, 2.4vw, 30px); background: white; border: 1px solid #dce4ef; border-radius: 16px; box-shadow: 0 6px 20px #19315306 }
+article { padding: clamp(16px, 2.4vw, 30px); background: white; border: 1px solid }
 .fields, #answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
 .fields select { display: block; margin-top: 6px; width: 100% }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 8px }
-.choices label { border-radius: 7px; padding: 6px 10px; background: #f2f5fa }
-.choices label:has(:checked) { color: #164e88; background: #e3efff }
+.choices label { padding: 7px 10px; background: #f5f3ed }
+.choices label:has(:checked) { color: #075b47; background: #e0f1ea }
 section:not([hidden]) + section, #tags, #quotes, #decision { margin-top: 22px }
-#differences { color: #925114; font-weight: 600; margin-bottom: 10px }
-#answers > div, .passage { padding: 14px; border-radius: 10px; background: #f3f6fa }
+#differences { font-weight: 600; margin-bottom: 10px }
+#answers > div { min-width: 0; border-top: 2px solid; padding: 12px 0 }
+#answers .check { font-size: 14px; color: #076951 }
+#answers .check a { white-space: nowrap }
+#answers .review, #differences.review { color: #924a0c }
 #answers p { margin: 6px 0 }
-blockquote { margin: 10px 0; padding-left: 10px; border-left: 2px solid #79a5d9; white-space: pre-wrap }
-.passage { margin-top: 10px }
+blockquote { margin: 10px 0; padding: 10px 12px; border-left: 2px solid #181715; background: #f5f3ed; white-space: pre-wrap }
+.passage { margin-top: 10px; padding: 12px; background: #f5f3ed }
 .passage .row { margin-top: 8px }
 .passage input { flex: 1; width: 110px }
 .passage button { padding: 5px; background: none; border: none }
 #add { margin-left: auto; padding: 5px 10px }
 #reason { margin: 6px 0 14px }
-footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid #dce4ef }
-#notice { color: #a44414; margin-bottom: 8px }
-#save { flex: 1; font-size: 13px; color: #536986 }
+footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid #ddd9cf }
+#notice { color: #924a0c; margin-bottom: 8px }
+#save { flex: 1; font-size: 13px; color: #625f56 }
 @media(max-width: 780px) {
   main { padding: 16px 0 }
   .grid { grid-template-columns: 1fr; gap: 12px; margin-top: 12px }
@@ -132,7 +140,7 @@ footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid #dce4ef }
 <script id="data" type="application/json"><!--annotation-data--></script>
 <script>
 const el = id => document.getElementById(id);
-const {person, cases, labels, statuses} = JSON.parse(el("data").textContent);
+const {person, cases, labels, statuses, checks = {}} = JSON.parse(el("data").textContent);
 const arbitration = person === null;
 const key = "citation-review:<!--draft-key-->";
 const fieldNames = {citation_context_status:"核查状态", usage_known:"用途是否已知", labels:"引用用途", locator_verified:"定位判断", evidence:"原文证据"};
@@ -233,17 +241,47 @@ function renderPassages() {
   });
 }
 
+function pdfNote(file, check) {
+  function pageLink(page, text) {
+    const link = node("a", text + " ↗");
+    link.href = file + "#page=" + page;
+    link.target = "_blank";
+    link.rel = "noopener";
+    return link;
+  }
+  const note = node("p", "PDF 核对 · ");
+  note.className = "check";
+  if (check.status === "matched") {
+    note.append(pageLink(check.page, check.message));
+  } else {
+    note.classList.add("review");
+    note.append(check.message);
+    check.matching_pages?.forEach((page, i) => {
+      note.append(i ? "、" : " · 见", pageLink(page, "第 " + page + " 页"));
+    });
+  }
+  return note;
+}
+
 function compare(item) {
+  const audit = checks[item.case_id];
   el("differences").textContent = item.disagreements.length
     ? "分歧涉及" + item.disagreements.map(field => fieldNames[field]).join("、") : "两份判断一致";
+  const needsReview = audit && Object.values(audit).some(list => list.some(check => check.status !== "matched"));
+  el("differences").classList.toggle("review", Boolean(needsReview));
+  if (needsReview) el("differences").append(" · PDF 定位待复核");
   el("answers").replaceChildren();
   for (const [name, answer] of Object.entries(item.annotations)) {
     const box = document.createElement("div");
     box.append(node("strong", name + " · " + statuses[answer.citation_context_status]),
       node("p", answer.labels.map(key => labels[key]).join("、") || "用途未知"),
-      node("small", verification[answer.locator_verified]));
-    for (const evidence of answer.evidence) {
-      box.append(node("blockquote", evidence.excerpt), node("p", locationText(evidence.locator)));
+      node("small", "人工判断 · " + verification[answer.locator_verified]));
+    for (const [i, evidence] of answer.evidence.entries()) {
+      box.append(node("blockquote", evidence.excerpt));
+      const check = audit?.[name][i];
+      const location = locationText(evidence.locator);
+      if (location && !check?.message.includes(location)) box.append(node("p", location));
+      if (check) box.append(pdfNote(item.fulltext.local_file, check));
     }
     const use = node("button", "采用 " + name);
     use.onclick = () => {

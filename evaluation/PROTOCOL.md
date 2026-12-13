@@ -32,6 +32,8 @@
 
 4. 打开 `adjudicate.html`，对照 A、B 的标注。双方一致时页面会预填答案。有分歧时回查原文，选择「采用 A」或「采用 B」后可继续修改，也可直接填写新判断。记录分歧理由，逐篇勾选确认，导出 `adjudicated.jsonl` 放回冻结目录。
 
+   有冻结 PDF 时，`compare` 先核对文件摘要，再逐条检查两人的短引。双方填了同一个错页也会提示「PDF 定位待复核」。点击同文页码查看上下文，人工确认后再修改仲裁结果并记录理由。页面保留双方原始填写，评分按各组实际提交的页码计算。
+
    手工仲裁可将 `adjudication_draft.jsonl` 复制为 `adjudicated.jsonl`。保留两人的 `annotations` 和分歧字段 `disagreements`。双方完全一致时预填 `gold`，存在分歧时填写完整 `gold` 和 `adjudication.reason`。逐条复核后将 `adjudication.status` 改成 `confirmed`。
 
 5. 三组分别运行并保存原始输出。仲裁文件保留草稿的空 `predictions`。按 [评测命令](README.md) 评分时，程序按 `case_id` 自动关联运行记录。冻结和比较命令均保留已有文件，重做时使用新的冻结目录。

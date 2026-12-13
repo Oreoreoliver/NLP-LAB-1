@@ -127,7 +127,7 @@ class EvaluationTests(unittest.TestCase):
             root = Path(temp)
             directory = root / "frozen"
             source = root / "ledger.jsonl"
-            content = b"frozen source"
+            content = (Path(__file__).parents[1] / "handoff/pilot/agentgraph_arxiv_1905.11259v1.pdf").read_bytes()
             digest = sha256(content).hexdigest()
             pdf = Path("sources") / f"{digest}.pdf"
             (root / "sources").mkdir()
@@ -325,11 +325,14 @@ class EvaluationTests(unittest.TestCase):
             metrics = result["conditions"]
             self.assertEqual(metrics["single_pass"]["locator_accuracy"]["correct"], 1)
             self.assertEqual(metrics["single_pass"]["pdf_quotes"]["matched"], 0)
+            self.assertEqual(result["evidence_review"]["pdf-check"]["single_pass"][0]["matching_pages"], [2])
             self.assertEqual(metrics["single_pass"]["pdf_quotes"]["mismatch_cases"], ["pdf-check"])
             self.assertEqual(metrics["full"]["pdf_quotes"], {
                 "cases_with_quotes": 1, "submitted": 2, "checked": 1, "matched": 1, "mismatch_cases": [],
             })
             self.assertEqual(metrics["no_evidence_followup"]["pdf_quotes"]["checked"], 0)
+            self.assertEqual(result["gold_pdf_quotes"]["matched"], 1)
+            self.assertEqual(result["gold_pdf_quotes"]["mismatch_cases"], [])
             report = (root / "results/evaluation.html").read_text(encoding="utf-8")
             self.assertIn(f"{digest}.pdf#page=2", report)
             self.assertIn("第 13 页未匹配到短引", report)
@@ -342,10 +345,36 @@ class EvaluationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "citing_work_id 与冻结清单不一致"):
                 build(source, root / "changed")
             source.write_text(json.dumps(row), encoding="utf-8")
+            wrong_page = {**row["gold"], "case_id": "pdf-check",
+                          "evidence": [{**quote, "locator": {"page": 13}}]}
+            for person in "AB":
+                (root / f"annotations_{person}.jsonl").write_text(json.dumps(wrong_page), encoding="utf-8")
             pdf.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "冻结 PDF 已变更"):
+                compare(root)
+            self.assertFalse((root / "adjudication_draft.jsonl").exists())
             with self.assertRaisesRegex(ValueError, "冻结 PDF 已变更"):
                 build(source, root / "changed")
             self.assertFalse((root / "changed").exists())
+            pdf.write_bytes(content)
+            self.assertEqual(compare(root), 0)
+            form = (root / "adjudicate.html").read_text(encoding="utf-8")
+            data = json.loads(form.split('type="application/json">')[1].split("</script>")[0])
+            for person in "AB":
+                check, = data["checks"]["pdf-check"][person]
+                self.assertEqual((check["page"], check["status"], check["matching_pages"]), (13, "not_found", [2]))
+            draft = json.loads((root / "adjudication_draft.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual(draft["gold"]["evidence"], wrong_page["evidence"])
+            self.assertNotIn("checks", draft)
+            draft.update(adjudication={"status": "confirmed"}, predictions=row["predictions"])
+            source.write_text(json.dumps(draft), encoding="utf-8")
+            uncorrected = build(source, root / "uncorrected")
+            self.assertEqual(uncorrected["gold_pdf_quotes"], {
+                "cases_with_quotes": 1, "submitted": 1, "checked": 1, "matched": 0, "mismatch_cases": ["pdf-check"],
+            })
+            self.assertEqual(uncorrected["conditions"]["full"]["pdf_quotes"], metrics["full"]["pdf_quotes"])
+            report = (root / "uncorrected/evaluation.html").read_text(encoding="utf-8")
+            self.assertIn('仲裁短引指定页未匹配 · <a href="#review-0">复核 pdf-check</a>', report)
 
     def test_empty_sample_keeps_metrics_undefined_and_costs_unavailable(self):
         result = evaluate([])

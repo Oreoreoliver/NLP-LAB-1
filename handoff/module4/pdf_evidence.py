@@ -24,17 +24,33 @@ def check_excerpt(pages: dict[int, str], page: int | None, excerpt: str) -> dict
     quote = "".join(excerpt.split()).strip("…")
     if not quote:
         return {"status": "empty", "message": "缺少可回查短引"}
+    if page in pages and quote in pages[page]:
+        return {"status": "matched", "page": page, "message": f"短引已匹配 PDF 第 {page} 页"}
+
+    # Other occurrences help a reviewer locate the quote, but never validate the submitted page.
+    matches = [number for number, text in pages.items() if quote in text]
     if page is None:
-        if any(quote in text for text in pages.values()):
-            return {"status": "text_only", "message": "短引可在 PDF 中找到，章节或段落待人工复核"}
-        return {"status": "not_found", "message": "PDF 中未匹配到短引"}
-    if page not in pages:
-        return {"status": "invalid_page", "message": f"第 {page} 页超出 PDF 范围"}
-    if not pages[page]:
-        return {"status": "unreadable", "message": f"第 {page} 页未提取到文字"}
-    if quote not in pages[page]:
-        return {"status": "not_found", "message": f"第 {page} 页未匹配到短引"}
-    return {"status": "matched", "page": page, "message": f"短引已匹配 PDF 第 {page} 页"}
+        if not matches:
+            return {"status": "not_found", "message": "PDF 中未匹配到短引"}
+        status, message = "text_only", "短引可在 PDF 中找到，章节或段落待人工复核"
+    elif page not in pages:
+        status, message = "invalid_page", f"第 {page} 页超出 PDF 范围"
+    elif not pages[page]:
+        status, message = "unreadable", f"第 {page} 页未提取到文字"
+    else:
+        status, message = "not_found", f"第 {page} 页未匹配到短引"
+    return {"status": status, "message": message, "matching_pages": matches}
+
+
+def pdf_check_html(check: dict, url: str | None) -> str:
+    message = check["message"]
+    if url and check["status"] == "matched":
+        return f'<a href="{url}#page={check["page"]}">{message} ↗</a>'
+    if check.get("matching_pages"):
+        pages = [f'<a href="{url}#page={page}">第 {page} 页 ↗</a>' if url else f"第 {page} 页"
+                 for page in check["matching_pages"]]
+        message += " · 相同文字见" + "、".join(pages)
+    return f"<span>{message}</span>"
 
 
 def check_pdf(row: dict, input_dir: Path, copy_dir: Path | None) -> None:

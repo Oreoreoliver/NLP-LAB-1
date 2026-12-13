@@ -17,7 +17,7 @@ if not __package__:
 
 from dashboard.build_dashboard_data import _sourced_honors, _work_key, pack, valid_source_url, version_aliases
 from citation_screening import identifier
-from handoff.module4.pdf_evidence import check_pdf, pdf_page
+from handoff.module4.pdf_evidence import check_pdf, pdf_check_html, pdf_page
 
 
 REVIEWED_CONTEXT_STATUSES = {"reviewed"}
@@ -542,9 +542,8 @@ def _text(value) -> str:
 def _pdf_note(audit: dict, check: dict | None) -> str:
     if not check:
         return ""
-    if check["status"] == "matched" and audit.get("bundled"):
-        return f'<a href="sources/{audit["sha256"]}.pdf#page={check["page"]}">{check["message"]} ↗</a>'
-    return f'<span>{check["message"]}</span>'
+    url = f'sources/{audit["sha256"]}.pdf' if audit.get("bundled") else None
+    return pdf_check_html(check, url)
 
 
 def _paper_link(target: str, citing: str, pilot: bool, label: str) -> str:
