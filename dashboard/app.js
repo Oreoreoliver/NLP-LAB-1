@@ -597,6 +597,12 @@
         markedNodes(occurrence.reason, [occurrence.marker])
       )));
     }
+    if (occurrence.without_passage) {
+      body.push(h("details", { className: "passage-impact" }, [
+        h("summary", { text: "缺少这段原文，结论会怎样？" }),
+        h("p", { text: occurrence.without_passage })
+      ]));
+    }
     if (occurrence.source_url) {
       body.push(h("p", { className: "occurrence-source" }, [
         h("span", { className: "row-label", text: "原文来源：" }),
@@ -1372,8 +1378,10 @@
     selection.querySelector("p").textContent = target.retrieval?.model_selection_reason || "";
     var source = stars.some(star => star.pilot) ? "（含练习样例）" : "";
     var multiple = stars.some(star => star.confirmedLabels.length > 1);
+    var overlap = stars.filter(star => star.outcome === "positive" && star.ledgerRow.author_overlap?.length).length;
     document.getElementById("summary-scope").textContent =
-      "当前 " + stars.length + " 篇" + source + (multiple ? " · 同一篇可以有多种引用用途" : "");
+      "当前 " + stars.length + " 篇" + source + (multiple ? " · 同一篇可以有多种引用用途" : "") +
+      (overlap ? " · 正向引用中有 " + overlap + " 篇记录了作者重合" : "");
     chart.replaceChildren();
 
     function addBar(name, facet, value, tone) {
@@ -2085,6 +2093,7 @@
       h("span", { text: star.confirmedLabels.length ? citationRole(star) : STAR_STATUS_SHORT[star.status] })
     ]));
     if (star.verifiedHonors.length) meta.push(h("span", { className: "index-honor", text: star.verifiedHonors.map(honorTitle).join(" · ") }));
+    if (star.ledgerRow?.author_overlap?.length) meta.push(h("span", { className: "overlap-yes", text: "作者重合" }));
     if (star.pilot && !allStarsPilot()) meta.push(h("span", { className: "index-pilot", text: "练习样例" }));
 
     return h("button", {

@@ -8,6 +8,7 @@ import html
 import json
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -162,7 +163,7 @@ def _records_to_ledger(rows: list[dict], aliases: dict, pilot_retrieval: bool) -
                 raise ValueError(f"Conflicting formal/pilot records for {pair}")
             if any(previous[key] != record[key] for key in ("fulltext", "reference_match", "citation_context")):
                 raise ValueError(f"Conflicting reviews for {pair}. Supply one review per paper pair.")
-            for key in ("occurrences", "decision_trace", "manual_corrections", "merged_work_ids"):
+            for key in ("occurrences", "decision_trace", "manual_corrections", "merged_work_ids", "author_overlap"):
                 for item in record.get(key, []):
                     if item not in previous.setdefault(key, []):
                         previous[key].append(item)
@@ -478,11 +479,36 @@ def _safe_link(url: str | None, label: str = "来源") -> str:
     return f'<a href="{escaped}" rel="noreferrer">{html.escape(label)}</a>'
 
 
-def _outcome(row: dict) -> str:
-    labels = {label for item in row["occurrences"] for label in item["confirmed_labels"]}
+def _outcome(labels: set[str]) -> str:
     if labels & POSITIVE_LABELS:
         return "positive"
     return "filtered" if labels else "unknown"
+
+
+def _assess_passages(row: dict) -> None:
+    support = Counter()
+    for item in row["occurrences"]:
+        item["confirmed_labels"] = _confirmed_labels(row, item)
+        support.update(item["confirmed_labels"])
+    row["outcome"] = _outcome(set(support))
+
+    for item in row["occurrences"]:
+        if not (item["excerpt"] or "").strip():
+            continue
+        lost = {label for label in item["confirmed_labels"] if support[label] == 1}
+        remaining = set(support) - lost
+        result = _outcome(remaining)
+        change = "仍归为" if result == row["outcome"] else "改列为"
+        note = f"这篇引用论文{change}「{OUTCOME_NAMES[result]}」。"
+        if lost:
+            names = "、".join(LABEL_NAMES[key] for key in LABEL_NAMES if key in lost)
+            note += f"其余材料不足以确认{names}。"
+        elif not item["confirmed_labels"]:
+            note += "这段原文未用于确认引用性质。"
+        if remaining:
+            names = "、".join(LABEL_NAMES[key] for key in LABEL_NAMES if key in remaining)
+            note += f"这篇论文的其余证据仍支持{names}。"
+        item["without_passage"] = note
 
 
 def _text(value) -> str:
@@ -554,12 +580,17 @@ def _evidence_html(row: dict, anchor: str, with_dashboard: bool) -> str:
         marker = item["marker"]
         if isinstance(marker, str) and marker.strip() and item["excerpt"]:
             excerpt = f"<mark>{_text(marker)}</mark>".join(_text(part) for part in item["excerpt"].split(marker))
+        adjustment = ""
+        if "without_passage" in item:
+            adjustment = ('<details><summary>缺少这段原文，结论会怎样？</summary>'
+                          f'<p>{_text(item["without_passage"])}</p></details>')
         parts.append(
             f'<li id="{evidence_id}"><strong>{evidence_id}</strong> <span>{label_text}</span> {atlas}'
             f'<p class="meta">{_text(item["marker"] or "")} · {_text(item["locator"] or "位置未知")} '
             f'{_safe_link(item["source_url"], "原文来源")} {_pdf_note(audit, item.get("pdf_check"))}</p>'
             f'<blockquote>{excerpt}</blockquote>'
             f'<p>{_text(item["reason"] or "")}</p>'
+            f'{adjustment}'
             f'<details><summary>归因记录</summary>{_text(status or "未知")} · '
             f'<span>{", ".join(labels) or "用途未确认"}</span></details></li>'
         )
@@ -616,6 +647,9 @@ def _impact_summary(positive: list[dict]) -> str:
     with_honors = sum(bool(row.get("verified_honors")) for row in positive)
     if with_honors:
         summary += f"其中 {with_honors} 篇有已核验头衔的作者参与。评价归于论文中的具体表述。"
+    overlap = sum(bool(row["author_overlap"]) for row in positive)
+    if overlap:
+        summary += f"有 {overlap} 篇记录了作者重合，不能据此认定为独立团队的认可。"
     return summary
 
 
@@ -897,9 +931,7 @@ def build(
         input_dir = input_path.resolve().parent
         for row in ledger:
             check_pdf(row, input_dir, output_dir / "sources" if include_pdfs else None)
-            for item in row["occurrences"]:
-                item["confirmed_labels"] = _confirmed_labels(row, item)
-            row["outcome"] = _outcome(row)
+            _assess_passages(row)
     if groups is not None:
         _attach_honors(ledger, groups, dsh_run)
     coverage = _coverage(ledger, _retrieval_summary(groups))

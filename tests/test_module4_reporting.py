@@ -24,8 +24,9 @@ def record(citing_id, *, fulltext="parsed", context="reviewed", occurrences=None
 class ModuleFourReportingTests(unittest.TestCase):
     def test_upstream_version_merge_counts_once_and_keeps_distinct_passages(self):
         passage = {"evidence_key": "first", "excerpt": "We use it", "locator": "p. 2", "labels": ["method_adoption"]}
-        preprint = {**record("https://openalex.org/W12", occurrences=[passage]), "target_work_id": "W1"}
-        article = {**preprint, "citing_work_id": "W11", "occurrences": [
+        preprint = {**record("https://openalex.org/W12", occurrences=[passage]), "target_work_id": "W1",
+                    "author_overlap": ["Alex"]}
+        article = {**preprint, "citing_work_id": "W11", "author_overlap": [], "occurrences": [
             passage, {**passage, "evidence_key": "second", "locator": "p. 5"},
         ]}
         group = {
@@ -51,10 +52,13 @@ class ModuleFourReportingTests(unittest.TestCase):
             merged, other = json.loads((root / "evidence.json").read_text(encoding="utf-8"))["papers"]
             self.assertEqual(merged["citing_work_id"], "W11")
             self.assertEqual(merged["merged_work_ids"], ["W12"])
+            self.assertEqual(merged["author_overlap"], ["Alex"])
             self.assertEqual(merged["decision_trace"], [{"action": "read"}])
             self.assertEqual(len(merged["occurrences"]), 2)
             self.assertEqual(other["citing_work_id"], preprint["citing_work_id"])
-            self.assertIn("W12 → W11", (root / "report.html").read_text(encoding="utf-8"))
+            report = (root / "report.html").read_text(encoding="utf-8")
+            self.assertIn("W12 → W11", report)
+            self.assertIn("有 1 篇记录了作者重合", report)
 
     def test_dsh_run_previews_all_selected_works_then_accepts_only_matching_reviews(self):
         def write(path, data):
@@ -164,6 +168,12 @@ class ModuleFourReportingTests(unittest.TestCase):
 
             self.assertEqual(len(ledger[0]["occurrences"]), 2)
             report = (output / "report.html").read_text(encoding="utf-8")
+            first_note, second_note = [item["without_passage"] for item in ledger[0]["occurrences"]]
+            self.assertIn("其余证据仍支持方法采用、背景提及", first_note)
+            self.assertIn("仍归为「正向影响」", second_note)
+            self.assertIn("不足以确认背景提及", second_note)
+            self.assertIn("仍支持方法采用", second_note)
+            self.assertIn(second_note, report)
             self.assertIn("1 篇采用了原方法", report)
             self.assertIn("<dt>方法采用</dt><dd>1 / 1</dd>", report)
             self.assertNotIn("星图定位", report)
@@ -285,6 +295,7 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual(ledger_row["decision_trace"], pilot["decision_trace"])
             self.assertEqual(len(ledger_row["decision_trace"]), 2)
             self.assertEqual(ledger_row["occurrences"][0]["evidence_id"], "E-2F2A7F6DC590")
+            self.assertIn("仍归为「用途未知」", ledger_row["occurrences"][0]["without_passage"])
             decisions = [json.loads(line) for line in (output / "decision_trace.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual(decisions, [
                 {**step, "target_work_id": pilot["target_work_id"],
@@ -336,6 +347,7 @@ class ModuleFourReportingTests(unittest.TestCase):
         self.assertTrue(all(row["pdf_audit"]["needs_review"] for row in ledger))
         self.assertEqual(ledger[0]["occurrences"][1]["labels"], ["positive_evaluation"])
         self.assertEqual(ledger[0]["occurrences"][1]["confirmed_labels"], [])
+        self.assertNotIn("明确正面评价", ledger[0]["occurrences"][0]["without_passage"])
         self.assertEqual(ledger[1]["pdf_audit"]["reference"]["status"], "not_found")
         self.assertEqual(ledger[2]["pdf_audit"]["status"], "hash_mismatch")
         self.assertEqual(ledger[3]["pdf_audit"]["status"], "missing")
@@ -460,6 +472,7 @@ class ModuleFourReportingTests(unittest.TestCase):
         self.assertIn("1 篇给出了明确正面评价", report)
         self.assertIn("数据或资源复用（未确认方法采用或扩展）", report)
         self.assertIn("缺少全文", report)
+        self.assertIn("改列为「用途未知」。其余材料不足以确认方法采用、明确正面评价。", report)
         self.assertEqual(report.count("<h2>Target work</h2>"), 1)
         for row in ledger[:5]:
             item, = row["occurrences"]

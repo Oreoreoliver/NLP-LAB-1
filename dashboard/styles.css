@@ -49,6 +49,7 @@ html { -webkit-text-size-adjust: 100%; scroll-padding-top: var(--bar); }
 
 body {
   margin: 0;
+  height: auto;
   background-color: var(--shell);
   background-image: linear-gradient(#70674e09 1px, transparent 1px), linear-gradient(90deg, #70674e09 1px, transparent 1px);
   background-size: clamp(46px, 3.6vw, 68px) clamp(46px, 3.6vw, 68px);
@@ -1018,7 +1019,8 @@ p.occurrence-ambiguous { margin: 0; color: var(--amber); font-size: .86rem; font
 .drawer-body .reason { font-size: 15px; color: var(--ink-2); }
 .drawer-body .strip-body { gap: .8rem; }
 .drawer-body .source-link { font-size: 15px; font-weight: 600; }
-.quote-context summary { color: var(--iris-2); cursor: pointer; }
+.quote-context summary, .passage-impact summary { color: var(--iris-2); cursor: pointer; }
+.passage-impact p { margin: 6px 0 0; color: var(--ink-2); line-height: 1.7; }
 .quote-context .excerpt { margin-top: 10px; font-size: 15px; color: var(--ink-2); }
 .drawer-body .occurrence { padding: 14px; }
 .drawer-body .occurrence-head { order: 1; padding-top: 8px; border-top: 1px solid var(--rule); }
