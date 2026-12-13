@@ -26,7 +26,6 @@ REPORT_CODE = (
     "citation_screening.py", "honor_documents.py",
     "handoff/module4/build_report.py", "handoff/module4/report.css", "handoff/module4/pdf_evidence.py",
     "dashboard/build_dashboard_data.py", "dashboard/app.js", "dashboard/index.html", "dashboard/styles.css",
-    "dashboard/constellation.webp",
     "dashboard/vendor/tabler/LICENSE", "dashboard/vendor/tabler/tabler.min.css",
     "evaluation/evaluate.py", "evaluation/prepare.py", "evaluation/annotate.html",
     "evaluation/PROTOCOL.md", "evaluation/README.md",
@@ -120,17 +119,17 @@ def _index_page(title: str, coverage: dict, commands: list[str], revision: str, 
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>引文星图 · {html.escape(title)}</title>
 <link rel="stylesheet" href="report/dashboard/styles.css">
 <header class="appbar"><div class="appbar-inner">
-<a class="brand" href="index.html"><span aria-hidden="true">&gt;_</span> 引文星图</a>
+<a class="brand" href="index.html"><span aria-hidden="true"></span>引文星图</a>
 <nav class="appnav"><a class="appnav-link" href="report/dashboard/index.html#analysis">引用图谱</a>
 <a class="appnav-link" href="report/report.html">调研报告 ↗</a></nav></div></header>
 <main class="overview"><div class="overview-inner">
 <div class="overview-copy">
-<div class="eyebrow">学者调研 <span>/ CITATION IMPACT</span></div>
+<div id="overview-meta">代表作引用影响力</div>
 <h1 class="{'long-title' if len(title) > 25 else ''}">{html.escape(title)}</h1>
-<p id="overview-result">代表作引用影响力</p><p id="overview-scope">{scope}</p>
+<div class="overview-footer"><p id="overview-scope">{scope}</p>
 <div class="overview-actions"><a href="report/dashboard/index.html#analysis">交互星图　→</a>
-<a href="report/report.html">调研报告　↗</a></div></div>
-<div class="result-frame"><div class="result-sheet"><h2>调研资料</h2>{navigation}</div></div>
+<a href="report/report.html">调研报告　↗</a></div></div></div>
+<nav class="archive-links" aria-label="调研资料">{navigation}</nav>
 </div></main><footer class="shell">
 <details><summary>复现命令与代码版本</summary>
 <p>在解压目录中运行以下命令，结果写入 reproduced。原始输出保存在 report。</p>

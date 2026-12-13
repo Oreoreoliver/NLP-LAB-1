@@ -1276,21 +1276,56 @@
     renderFacet(FACET_CONTAINERS.handoff, "handoff", target ? routeOptions(target, "handoff", "handoff") : []);
   }
 
+  function drawCitationFlow(rows, total) {
+    var streams = document.getElementById("overview-streams");
+    streams.replaceChildren();
+    var offset = 0;
+    for (const [index, row] of Array.from(rows.children).entries()) {
+      var share = Number(row.dataset.count) / total;
+      var end = 300 * (index + .5) / rows.childElementCount;
+      const branch = document.createElementNS(SVG_NS, "g");
+      var ribbon = document.createElementNS(SVG_NS, "path");
+      var strokes = document.createElementNS(SVG_NS, "path");
+      var lines = [];
+      // Keep a fine outline for small groups. The band at the source spans its share of the total.
+      var steps = Math.max(2, Math.round(share * 44));
+      for (var i = 0; i <= steps; i++) {
+        var t = i / steps;
+        var start = 150 + (offset + share * t - .5) * 108;
+        var bend = (t - .5) * (150 - end);
+        lines.push(`M0 ${start} C${270 + bend} ${start} ${280 + bend} ${end} 600 ${end}`);
+        if (i === steps) {
+          ribbon.setAttribute("d", lines[0] + ` C${280 + bend} ${end} ${270 + bend} ${start} 0 ${start} Z`);
+        }
+      }
+      strokes.setAttribute("d", lines.join(" "));
+      strokes.setAttribute("stroke", "var(--" + row.dataset.outcome + ")");
+      ribbon.setAttribute("fill", "transparent");
+      branch.append(ribbon, strokes);
+      row.onmouseenter = row.onfocus = () => branch.classList.add("highlight");
+      row.onmouseleave = row.onblur = () => branch.classList.remove("highlight");
+      branch.onclick = () => row.click();
+      streams.append(branch);
+      offset += share;
+    }
+  }
+
   function renderOverview(target, scope, located, headline, mixed) {
     document.getElementById("overview-target").value = target.id;
     var title = document.getElementById("overview-title");
     title.textContent = target.title;
     title.classList.toggle("long-title", target.title.length > 25);
-    document.getElementById("overview-result").textContent = headline;
+    var result = document.getElementById("overview-result");
+    result.textContent = headline;
+    result.classList.toggle("positive", scope.some(star => star.outcome === "positive"));
     var rows = document.getElementById("overview-rows");
     rows.replaceChildren();
-    var description = document.getElementById("overview-scope");
-    var tag = document.getElementById("source-tag");
-    description.textContent = tag.textContent;
-    if (scope.length) {
-      description.append(h("span", { text: (mixed ? "正式候选 " : "引用候选 ") + scope.length + " 篇，已定位正文引用 " + located + " 篇。" }));
-    }
-    document.getElementById("overview-total").textContent = scope.length ? scope.length + " 篇" : "";
+    document.getElementById("overview-source").textContent = document.getElementById("source-tag").textContent;
+    document.getElementById("overview-located").textContent = scope.length
+      ? "已定位正文引用 " + located + " / " + scope.length + " 篇" : emptyTargetMessage(target);
+    document.getElementById("overview-flow").hidden = !scope.length;
+    document.getElementById("overview-total").textContent = scope.length;
+    document.getElementById("overview-unit").textContent = mixed ? "正式候选" : "引用候选";
     var report = document.getElementById("report-link");
     if (report) {
       var link = document.getElementById("overview-report");
@@ -1301,12 +1336,14 @@
     for (var [key, name] of Object.entries(groups)) {
       var count = scope.filter(star => star.outcomes.includes(key)).length;
       if (!count) continue;
-      var row = h("a", { attrs: { href: "#analysis", "data-outcome": key, "data-source": mixed ? "formal" : "all" } }, [
-        name, h("b", { text: count + " 篇" })
+      var row = h("a", { attrs: { href: "#analysis", "data-outcome": key, "data-count": count,
+        "data-source": mixed ? "formal" : "all" } }, [
+        h("span", { text: name }), h("b", { text: count }), "篇"
       ]);
+      row.style.setProperty("--tone", "var(--" + key + ")");
       rows.append(row);
     }
-    if (!scope.length) rows.append(h("p", { text: emptyTargetMessage(target) }));
+    drawCitationFlow(rows, scope.length);
   }
 
   function renderHeader() {

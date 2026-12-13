@@ -12,7 +12,7 @@
 
 <header class="appbar">
   <div class="appbar-inner">
-    <a class="brand" href="#overview"><span aria-hidden="true">&gt;_</span> 引文星图</a>
+    <a class="brand" href="#overview"><span aria-hidden="true"></span>引文星图</a>
     <nav class="appnav" aria-label="页面分区">
       <a class="appnav-link" href="#overview" aria-current="location">总览</a>
       <a class="appnav-link" href="#analysis">引用图谱</a>
@@ -36,26 +36,29 @@
   <section id="overview" class="overview" aria-labelledby="overview-title" hidden>
     <div class="overview-inner">
       <div class="overview-copy">
-        <div class="eyebrow">代表作影响力 <span>/ CITATION IMPACT</span></div>
-        <h1 id="overview-title"></h1>
-        <p id="overview-result"></p>
-        <p id="overview-scope"></p>
-        <div class="overview-actions">
-          <a href="#analysis" data-outcome="all" data-source="all">探索星图　→</a>
-          <a id="overview-report" hidden>阅读报告　↗</a>
-        </div>
         <div id="overview-meta">
+          <span id="overview-source"></span>
           <label class="target-picker" hidden>切换代表作　↓
             <select id="overview-target" aria-label="总览切换代表作"></select>
           </label>
           <!-- demo-switch -->
         </div>
-      </div>
-      <div class="result-frame">
-        <div class="result-sheet">
-          <h2>核查结果 <span id="overview-total"></span></h2>
-          <div id="overview-rows"></div>
+        <h1 id="overview-title"></h1>
+        <div class="overview-footer">
+          <p id="overview-scope"><strong id="overview-result"></strong><span id="overview-located"></span></p>
+          <div class="overview-actions">
+            <a href="#analysis" data-outcome="all" data-source="all">探索星图　→</a>
+            <a id="overview-report" hidden>阅读报告　↗</a>
+          </div>
         </div>
+      </div>
+      <div class="overview-flow" id="overview-flow">
+        <div id="overview-origin">
+          <b id="overview-total"></b>
+          <span id="overview-unit"></span>
+        </div>
+        <svg id="overview-streams" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div id="overview-rows"></div>
       </div>
     </div>
   </section>
@@ -302,6 +305,7 @@
   <footer class="page-foot">
     <details class="source-details">
       <summary>数据与开发说明</summary>
+      <p>总览按本次核查结果绘制引用分布。星图与论文列表的联动参考了 <a href="https://www.connectedpapers.com/">Connected Papers</a> 和 <a href="https://www.litmaps.com/">Litmaps</a>。表单等基础控件使用 <a href="vendor/tabler/LICENSE">Tabler（MIT 许可）</a>。</p>
       <p>账本、覆盖统计与生态证据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。图谱候选来自数据文件中的可选 <code>graph_candidates</code>，未提供时只显示账本中的论文对。模块三负责正文核查与原文短引，模块四负责合并编号、覆盖统计与本看板。</p>
     </details>
   </footer>

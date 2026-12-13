@@ -1052,7 +1052,7 @@ def build(
         pack(output_dir, site / "data/dashboard-data.js", retrieval_input=retrieval_input,
              pilot_retrieval_input=pilot_retrieval_input)
         shutil.copytree(assets / "vendor", site / "vendor", dirs_exist_ok=True)
-        for name in ("styles.css", "app.js", "constellation.webp"):
+        for name in ("styles.css", "app.js"):
             shutil.copyfile(assets / name, site / name)
         index = (assets / "index.html").read_text(encoding="utf-8")
         index = index.replace("<!-- report-link -->",
