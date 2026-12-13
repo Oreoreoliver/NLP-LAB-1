@@ -105,7 +105,12 @@ class ModuleFourReportingTests(unittest.TestCase):
             final = build(source, output, dsh_run=run.directory, with_dashboard=True)
             self.assertEqual(final["entered_review_queue"]["count"], 1)
             self.assertNotIn("检索预览", (output / "report.html").read_text(encoding="utf-8"))
-            for conflict in ({"target_work_id": "W99"}, {"run_id": "other"}, {"source_kind": "pilot"}):
+            trace = root / "decisions.jsonl"
+            write(trace, {"target_work_id": "W10", "citing_work_id": "W100", "run_id": "other"})
+            with self.assertRaisesRegex(ValueError, "example-run"):
+                build(source, output, dsh_run=run.directory, decision_input=trace)
+            for conflict in ({"target_work_id": "W99"}, {"run_id": "other"}, {"source_kind": "pilot"},
+                             {"decision_trace": [{"run_id": "other"}]}):
                 write(source, {**review, **conflict})
                 with self.assertRaisesRegex(ValueError, "example-run"):
                     build(source, output, dsh_run=run.directory)
@@ -522,7 +527,8 @@ class ModuleFourReportingTests(unittest.TestCase):
     def test_verified_honors_require_sources_and_actual_upstream_authors(self):
         author = {"id": "https://openalex.org/A1", "name": "Jane Author", "orcid": "https://orcid.org/0000-0001"}
         valid = {"name": "Jane Author", "honor": "Fellow", "source_url": "https://example.org/award",
-                 "author": {"id": "A1"}, "award_year": 2020, "timing": "before_publication"}
+                 "author": {"id": "A1"}, "award_year": 2020, "timing": "before_publication",
+                 "source_excerpts": ["2020 Fellows", "Jane Author <University>"], "page_number": 7}
         name_only = {"name": "Jane Author", "honor": "Academician", "source_url": "https://example.org/academy"}
         invalid = [
             {**valid, "status": "unverified"}, {**valid, "source_url": "javascript:alert(1)"},
@@ -545,6 +551,9 @@ class ModuleFourReportingTests(unittest.TestCase):
             retrieval = root / "05_citing_candidates.json"
             retrieval.write_text(json.dumps([group]), encoding="utf-8")
             build(source, root / "out", retrieval_input=retrieval)
+            report = (root / "out/report.html").read_text(encoding="utf-8")
+            self.assertEqual(report.count("2020 Fellows · Jane Author &lt;University&gt;"), 2)
+            self.assertIn("来源第 7 页", report)
             ledger = [json.loads(line) for line in (root / "out" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual(ledger[0]["verified_honors"], [valid, {**name_only, "award_year": None, "timing": None}])
         self.assertEqual(ledger[1]["verified_honors"], [valid])

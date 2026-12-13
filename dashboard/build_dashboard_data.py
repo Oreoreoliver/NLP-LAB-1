@@ -115,6 +115,8 @@ def _graph_candidates(path: Path, source_kind: str) -> list[dict]:
                         "citing_doi": candidate.get("doi"),
                         "score_contributions": screening.get("score_contributions") or {},
                     }
+                if candidate.get("authors"):
+                    rows[pair]["citing_authors"] = [author["name"] for author in candidate["authors"] if author.get("name")]
                 honors = rows[pair]["honors"]
                 for honor in _sourced_honors(candidate.get("honors") or []):
                     if honor not in honors:

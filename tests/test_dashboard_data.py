@@ -173,6 +173,7 @@ class DashboardDataTests(unittest.TestCase):
         self.assertEqual({row["source_kind"] for row in graph}, {"pilot"})
         self.assertEqual({row["target_work_id"] for row in graph}, {group["target_work_id"]})
         self.assertEqual(graph[0]["citing_work_id"], group["candidates"][0]["citing_work_id"])
+        self.assertEqual(graph[0]["citing_authors"], [a["name"] for a in group["candidates"][0]["authors"]])
         self.assertEqual(graph[0]["priority_score"], group["candidates"][0]["screening"]["priority_score"])
         self.assertEqual(graph[0]["screening_status"], "selected")
         self.assertEqual({row["important_scholar_citation"] for row in graph}, {None})

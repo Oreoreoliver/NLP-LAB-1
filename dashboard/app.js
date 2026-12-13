@@ -187,14 +187,6 @@
     evidence_url: true,
     ecosystem_evidence_id: true
   };
-  var HONOR_KNOWN_FIELDS = {
-    name: true,
-    honor: true,
-    source_url: true,
-    award_year: true,
-    timing: true,
-    status: true
-  };
 
   var state = {
     data: null,
@@ -662,7 +654,7 @@
       fieldRow("目标作品 ID", h("code", { text: describe(row.target_work_id) })),
       fieldRow("引用作品 ID", h("code", { text: describe(row.citing_work_id) })),
       fieldRow("引用论文 DOI", row.citing_doi ? linkNode(row.citing_doi, row.citing_doi) : h("span", { text: "未知" })),
-      fieldRow("引用论文作者", h("span", { text: describe(row.citing_authors) })),
+      fieldRow("核查记录中的作者", h("span", { text: describe(row.citing_authors) })),
       fieldRow("与目标学者重合", h("span", {
         className: (row.author_overlap || []).length ? "overlap overlap-yes" : "overlap",
         text: describe(row.author_overlap)
@@ -753,9 +745,6 @@
         status: status,
         source_url: sourceUrl,
         verified: isSafeUrl(sourceUrl) && status === "source_verified" && title !== "",
-        extra: Object.keys(item).filter(function (key) {
-          return !HONOR_KNOWN_FIELDS[key];
-        }),
         raw: item
       };
     });
@@ -768,6 +757,7 @@
       target_title: raw.target_title || "",
       citing_work_id: raw.citing_work_id,
       citing_title: raw.citing_title || "",
+      citing_authors: raw.citing_authors || [],
       citing_doi: raw.citing_doi || "",
       merged_work_ids: raw.merged_work_ids || [],
       publication_year: raw.publication_year === undefined ? null : raw.publication_year,
@@ -784,6 +774,7 @@
   function mergeCandidate(star, candidate) {
     if (!star.targetTitle && candidate.target_title) star.targetTitle = candidate.target_title;
     if (!star.citingTitle && candidate.citing_title) star.citingTitle = candidate.citing_title;
+    star.authors = candidate.citing_authors;
     if (!star.citingDoi && candidate.citing_doi) star.citingDoi = candidate.citing_doi;
     if (star.publicationYear === null && candidate.publication_year !== null && candidate.publication_year !== undefined) {
       star.publicationYear = candidate.publication_year;
@@ -819,7 +810,13 @@
     star.sourceLabel = star.sourceKind === "formal"
       ? "正式检索"
       : star.sourceKind === "pilot" ? "练习样例" : "来源未标注 · 按练习样例处理";
-    star.searchText = [star.citingTitle, star.citingId, star.citingDoi, ...star.mergedIds].join(" ").toLowerCase();
+    var reviewedAuthors = (row?.citing_authors || []).map(author => typeof author === "string" ? author : author.name).filter(Boolean);
+    if (!star.authors?.length) star.authors = reviewedAuthors;
+    star.searchText = [
+      star.citingTitle, star.citingId, star.citingDoi, ...star.mergedIds, ...star.authors,
+      ...reviewedAuthors, ...(row?.author_overlap || []), ...star.verifiedHonors.flatMap(item => [item.name, item.honor]),
+      ...star.occurrences.flatMap(item => [item.evidence_id, item.evidence_key])
+    ].join(" ").toLowerCase();
   }
 
   function buildStars(data) {
@@ -1184,6 +1181,9 @@
       };
     });
     fillSelect(select, options);
+    var overview = document.getElementById("overview-target");
+    overview.parentElement.hidden = select.parentElement.hidden;
+    fillSelect(overview, options);
     if (state.filters.target !== null) select.value = state.filters.target;
   }
 
@@ -1248,6 +1248,39 @@
     renderFacet(FACET_CONTAINERS.handoff, "handoff", target ? routeOptions(target, "handoff", "handoff") : []);
   }
 
+  function renderOverview(target, scope, located, headline, mixed) {
+    document.getElementById("overview-target").value = target.id;
+    var title = document.getElementById("overview-title");
+    title.textContent = target.title;
+    title.classList.toggle("long-title", target.title.length > 25);
+    document.getElementById("overview-result").textContent = headline;
+    var rows = document.getElementById("overview-rows");
+    rows.replaceChildren();
+    var description = document.getElementById("overview-scope");
+    var tag = document.getElementById("source-tag");
+    description.textContent = tag.textContent;
+    if (scope.length) {
+      description.append(h("span", { text: (mixed ? "正式候选 " : "引用候选 ") + scope.length + " 篇，已定位正文引用 " + located + " 篇。" }));
+    }
+    document.getElementById("overview-total").textContent = scope.length ? scope.length + " 篇" : "";
+    var report = document.getElementById("report-link");
+    if (report) {
+      var link = document.getElementById("overview-report");
+      link.hidden = false;
+      link.href = report.href;
+    }
+    var groups = { positive: "正向影响", filtered: "背景或局限", unknown: "用途未知", pending: "待核查" };
+    for (var [key, name] of Object.entries(groups)) {
+      var count = scope.filter(star => star.outcomes.includes(key)).length;
+      if (!count) continue;
+      var row = h("a", { attrs: { href: "#analysis", "data-outcome": key, "data-source": mixed ? "formal" : "all" } }, [
+        name, h("b", { text: count + " 篇" })
+      ]);
+      rows.append(row);
+    }
+    if (!scope.length) rows.append(h("p", { text: emptyTargetMessage(target) }));
+  }
+
   function renderHeader() {
     var titleNode = document.getElementById("target-title");
     var countsNode = document.getElementById("target-counts");
@@ -1256,6 +1289,7 @@
 
     titleNode.textContent = target ? target.title : "";
     countsNode.textContent = "";
+    document.getElementById("overview").hidden = !target;
 
     if (!target) {
       tagNode.hidden = true;
@@ -1275,19 +1309,25 @@
     var scope = mixed ? target.stars.filter(star => !star.pilot) : target.stars;
     var located = scope.filter(star => star.progress === "reviewed" || star.progress === "grouped_ambiguous").length;
     var positive = scope.filter(star => star.outcome === "positive").length;
+    var headline = "暂无引用候选";
     if (target.retrieval?.status === "query_failed") {
+      headline = "引用检索失败";
       countsNode.textContent = "引用检索失败 · " + target.retrieval.error;
     } else if (total) {
       if (positive) {
+        headline = positive + " 篇正向引用";
         countsNode.append(h("strong", { text: positive + " 篇有正向影响证据" }));
       } else if (!located) {
+        headline = "正文引用未定位";
         countsNode.append("尚未定位到正文引用");
       } else if (scope.filter(star => star.progress === "grouped_ambiguous").length === located) {
+        headline = "合引归因不明";
         countsNode.append(h("strong", { className: "ambiguous-result", text: "合引暂无法单独归因" }));
       } else {
-        countsNode.append("尚未确认正向影响");
+        headline = "尚未确认正向影响";
+        countsNode.append(headline);
       }
-      countsNode.append("　" + (mixed ? "正式候选 " : "引用候选 ") + scope.length + " 篇 · 已定位正文 " + located + " 篇");
+      countsNode.append(h("span", { text: (mixed ? "正式候选 " : "引用候选 ") + scope.length + " 篇 · 已定位正文 " + located + " 篇" }));
     }
 
     tagNode.hidden = false;
@@ -1299,9 +1339,10 @@
     } else {
       tagNode.className = "tag tag-pilot";
       tagNode.textContent = pilotCount === total
-        ? "练习样例 · 不计入正式统计"
+        ? tagNode.dataset.pilotLabel || "练习样例 · 不计入正式统计"
         : "含练习样例 " + pilotCount + " / " + total + " · 不计入正式统计";
     }
+    renderOverview(target, scope, located, headline, mixed);
   }
 
   function renderCore() {
@@ -1473,12 +1514,14 @@
     labelCandidates(visible).forEach(function (star) {
       var title = star.ledgerRow ? citationRole(star) : briefTitle(star.citingTitle);
       var honor = star.verifiedHonors[0];
+      var details = visible.length <= LABEL_COUNT && [star.authors[0], yearText(star)].filter(Boolean).join(" · ");
       container.appendChild(h("span", {
         className: "node-label label-" + star.status,
         attrs: { "data-star-key": star.key }
       }, [
         h("span", { text: title }),
-        honor ? h("small", { text: honorTitle(honor) }) : null
+        honor ? h("small", { className: "label-honor", text: honorTitle(honor) }) :
+          details ? h("small", { text: details }) : null
       ]));
     });
 
@@ -1684,7 +1727,7 @@
     syncHighlight();
 
     var star = key ? starByKey(key) : null;
-    if (star && scope === "stars") showTip(star);
+    if (star && scope === "stars" && key !== state.selectedKey) showTip(star);
     else hideTip();
   }
 
@@ -1696,35 +1739,31 @@
     return timing + "（未登记取值）";
   }
 
-  function honorNode(honor) {
-    var children = [
-      h("p", { className: "honor-title", text: honorTitle(honor) }),
-      h("p", { className: "honor-meta" }, [
-        h("span", { text: honor.name || "未注明获奖人" }),
-        h("span", { text: " · " }),
-        h("span", { text: honor.award_year === null || honor.award_year === undefined ? "年份未知" : String(honor.award_year) + " 年" })
-      ]),
-      h("p", { className: "honor-timing-row" }, [
-        h("span", { className: "honor-timing", text: timingText(honor.timing) })
-      ])
-    ];
-
-    if (honor.verified) {
-      children.push(h("p", { className: "honor-source" }, [
-        h("span", { className: "row-label", text: "来源：" }),
-        linkNode(honor.source_url, honor.source_url)
-      ]));
-    } else {
-      children.push(h("p", { className: "honor-source honor-unverified", text: "来源未提供或未通过核验，不作为已核验荣誉显示。" }));
+  function honorNode(honor, pilot) {
+    var record = honor.raw;
+    if (pilot && record.simulated) {
+      return h("li", { className: "honor" }, [
+        h("p", { className: "honor-title", text: honor.name + " · " + honorTitle(honor) }),
+        h("p", { className: "honor-meta", text: "身份来自课堂虚构示例" })
+      ]);
     }
-
-    if (honor.extra.length) {
-      children.push(h("p", { className: "honor-extra", text: "其他字段：" + honor.extra.map(function (key) {
-        return key + "：" + describe(honor.raw[key]);
-      }).join("；") }));
-    }
-
-    return h("li", { className: "honor" + (honor.verified ? "" : " honor-unverified-item") }, children);
+    var identity = { orcid: "ORCID", openalex_id: "OpenAlex ID" }[record.matched_by];
+    var date = record.award_date || (honor.award_year && honor.award_year + " 年");
+    var info = [date, timingText(honor.timing), identity && "署名匹配方式为 " + identity].filter(Boolean);
+    var excerpt = record.source_excerpt || record.source_excerpts?.join(" · ") || record.source_headline;
+    var decision = record.source_decision;
+    var source = record.page_number ? "身份来源 · 第 " + record.page_number + " 页 ↗" : "身份来源 ↗";
+    return h("li", { className: "honor" }, [
+      h("p", { className: "honor-title", text: [honor.name, honorTitle(honor)].filter(Boolean).join(" · ") }),
+      honor.verified ? h("details", {}, [
+        h("summary", { text: "查看核验依据" }),
+        h("p", { className: "honor-meta", text: info.join(" · ") }),
+        excerpt ? h("blockquote", { className: "excerpt", text: excerpt }) : null,
+        decision?.model_reason ? h("p", { text: "智能体选取理由 · " + decision.model_reason }) : null,
+        decision?.selected_block_ids ? h("p", { className: "honor-meta", text: "选中原文段落 · " + decision.selected_block_ids.join("、") }) : null,
+        linkNode(honor.source_url, source)
+      ]) : h("span", { text: "身份来源未核实" })
+    ]);
   }
 
   function fulltextReadText(status) {
@@ -1855,8 +1894,7 @@
           text: !hasOverlap ? "未记录" : overlap.length ? describe(overlap) : "未记录重合作者"
         })),
         fieldRow("参考文献标记", h("span", { className: "mono", text: describe(reference.marker || reference.citation_marker) })),
-        fieldRow("参考文献位置", h("span", { className: "mono", text: locatorText(reference.locator || reference.page) })),
-        fieldRow("引用论文作者", h("span", { text: describe(row.citing_authors) }))
+        fieldRow("参考文献位置", h("span", { className: "mono", text: locatorText(reference.locator || reference.page) }))
       ])
     ];
 
@@ -1880,9 +1918,8 @@
 
   function honorSection(star) {
     return h("section", { className: "drawer-section" }, [
-      h("h3", { className: "drawer-subtitle", text: "引用作者头衔" }),
-      h("ul", { className: "honor-list" }, star.honors.map(honorNode)),
-      h("p", { className: "note note-empty", text: "作者头衔说明谁参与了论文。评价内容请核对正文原句。" })
+      h("h3", { className: "drawer-subtitle", text: "署名作者与头衔" }),
+      h("ul", { className: "honor-list" }, star.honors.map(honor => honorNode(honor, star.pilot)))
     ]);
   }
 
@@ -1991,6 +2028,13 @@
     var year = yearText(star);
     if (year) meta.appendChild(h("span", { className: "num", text: year }));
     if (star.citingDoi) meta.appendChild(linkNode(star.citingDoi, "DOI ↗"));
+    if (star.authors.length === 1) meta.appendChild(h("span", { text: star.authors[0] }));
+    if (star.authors.length > 1) {
+      meta.appendChild(h("details", { className: "byline" }, [
+        h("summary", { text: star.authors[0] + " 等 " + star.authors.length + " 人" }),
+        h("p", { text: star.authors.join("、") })
+      ]));
+    }
     if (!star.ledgerRow && star.citingId) meta.appendChild(h("code", { text: star.citingId }));
     var overlap = star.ledgerRow?.author_overlap;
     if (overlap?.length) meta.appendChild(h("span", { className: "overlap-yes", text: "共同作者 " + describe(overlap) }));
@@ -2034,6 +2078,8 @@
     var meta = [];
     var year = yearText(star);
     if (year) meta.push(h("span", { className: "index-year", text: year }));
+    var author = star.authors.find(name => name.toLowerCase().includes(state.filters.query));
+    if (author) meta.push(h("span", { className: "index-author", text: author }));
     meta.push(h("span", { className: "index-status index-status-" + star.status }, [
       h("span", { className: "status-dot", attrs: { "aria-hidden": "true" } }),
       h("span", { text: star.confirmedLabels.length ? citationRole(star) : STAR_STATUS_SHORT[star.status] })
@@ -2496,6 +2542,7 @@
       clearFacetFilters();
       document.getElementById("control-search").value = "";
       state.selectedKey = null;
+      renderHeader();
     }
     state.filters.query = (document.getElementById("control-search").value || "").trim().toLowerCase();
     var checked = document.querySelector('input[name="atlas-source"]:checked');
@@ -2503,7 +2550,6 @@
 
     pruneSelection();
     renderFacets();
-    renderHeader();
     renderPlot();
     renderList();
     renderFilterSummary();
@@ -2625,6 +2671,9 @@
       var star = evidence && state.stars.find(item => item.occurrences.some(o => o.evidence_id === evidence));
       if (star) state.filters.target = star.targetId;
       renderAll();
+      if (star || location.hash === "#analysis" || new URLSearchParams(location.search).has("target")) {
+        document.getElementById("analysis").scrollIntoView();
+      }
       if (star) {
         selectStar(star.key, "stars");
         var index = star.occurrences.findIndex(item => item.evidence_id === evidence);
@@ -2644,6 +2693,29 @@
   }
 
   /* 事件 */
+
+  document.getElementById("overview").addEventListener("click", function (event) {
+    var row = event.target.closest("[data-outcome]");
+    if (!row) return;
+    state.selectedKey = null;
+    setPane("graph");
+    clearFacetFilters();
+    state.filters.outcome = row.dataset.outcome;
+    document.getElementById("control-search").value = "";
+    document.getElementById("source-" + row.dataset.source).checked = true;
+    applyFilters();
+  });
+
+  var navLinks = Array.from(document.querySelectorAll('.appnav-link[href^="#"]'));
+  function markSection() {
+    var current = navLinks.findLast(link => document.querySelector(link.hash).getBoundingClientRect().top <= 130);
+    if (current?.hasAttribute("aria-current")) return;
+    navLinks.forEach(link => {
+      if (link === current) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  }
+  window.addEventListener("scroll", markSection, { passive: true });
 
   drawer.addEventListener("close", function () {
     var trigger = state.lastTrigger;
@@ -2761,6 +2833,10 @@
   document.addEventListener("focusout", onPointerLeave);
 
   document.getElementById("control-target").addEventListener("change", applyFilters);
+  document.getElementById("overview-target").addEventListener("change", function () {
+    document.getElementById("control-target").value = this.value;
+    applyFilters();
+  });
   document.getElementById("control-outcome").addEventListener("change", function () {
     state.filters.outcome = this.value;
     applyFilters();

@@ -227,7 +227,12 @@ def _matches_author(honor: dict, author: dict) -> bool:
     return not orcid and honor["name"].strip().casefold() == (author.get("name") or "").strip().casefold()
 
 
-def _attach_honors(ledger: list[dict], groups: list[dict]) -> None:
+def _attach_honors(ledger: list[dict], groups: list[dict], dsh_run: Path | None) -> None:
+    checks = []
+    if dsh_run and (dsh_run / "result/06_decisions.json").is_file():
+        events = json.loads((dsh_run / "result/06_decisions.json").read_text(encoding="utf-8"))
+        checks = [event for event in events if event.get("outcome") == "verified"
+                  and event.get("action") in ("verify_citing_author", "verify_discovered_honor")]
     by_pair = {}
     for group in groups:
         target = _pair_key(group)[0]
@@ -244,6 +249,15 @@ def _attach_honors(ledger: list[dict], groups: list[dict]) -> None:
             for honor in _sourced_honors(paper.get("honors") or []):
                 if honor not in honors and any(_matches_author(honor, author) for author in authors):
                     honors.append(honor)
+        # DSH reuses a verified author across papers. Match the source record, never just the name.
+        for honor in honors:
+            source = {key: value for key, value in honor.items()
+                      if key not in ("author", "matched_by", "timing", "status")}
+            for event in checks:
+                if source in event["evidence"]:
+                    honor["source_decision"] = {key: event[key] for key in
+                                                ("model_reason", "selected_block_ids", "source_ref") if event.get(key)}
+                    break
         row["verified_honors"] = honors
 
 
@@ -512,6 +526,19 @@ def _evidence_html(row: dict, anchor: str, with_dashboard: bool) -> str:
             f'{_text(honor.get("award_year") or "年份未知")}（{timing}） '
             f'{_safe_link(honor["source_url"], "身份来源")}</p>'
         )
+        excerpt = honor.get("source_excerpt") or " · ".join(honor.get("source_excerpts", [])) or honor.get("source_headline")
+        decision = honor.get("source_decision", {})
+        if excerpt or decision:
+            parts.append("<details><summary>查看核验依据</summary>")
+            if excerpt:
+                parts.append(f'<blockquote>{_text(excerpt)}</blockquote>')
+            if honor.get("page_number"):
+                parts.append(f'<p>来源第 {_text(honor["page_number"])} 页</p>')
+            if decision.get("model_reason"):
+                parts.append(f'<p>智能体选取理由 · {_text(decision["model_reason"])}</p>')
+            if decision.get("selected_block_ids"):
+                parts.append(f'<p class="meta">选中原文段落 · {_text("、".join(decision["selected_block_ids"]))}</p>')
+            parts.append("</details>")
     source = fulltext.get("final_url") or fulltext.get("url")
     parts.append(f'<p class="meta">版本：{_text(fulltext.get("version") or "未知")} '
                  f'{_safe_link(source, "全文")} {_safe_link(row.get("citing_doi"), "出版页面")}</p><ul>')
@@ -586,8 +613,9 @@ def _impact_summary(positive: list[dict]) -> str:
     summary = f'本次计入正向影响的 {len(positive)} 篇论文中，{"，".join(findings)}。'
     if any(len(paper & POSITIVE_LABELS) > 1 for paper in labels):
         summary += "同一篇论文可涉及多种用途。"
-    if any(row.get("verified_honors") for row in positive):
-        summary += "下列头衔仅说明署名作者参与，评价归于论文中的具体表述。"
+    with_honors = sum(bool(row.get("verified_honors")) for row in positive)
+    if with_honors:
+        summary += f"其中 {with_honors} 篇有已核验头衔的作者参与。评价归于论文中的具体表述。"
     return summary
 
 
@@ -861,6 +889,10 @@ def build(
     aliases = version_aliases([pilot_group] if pilot_group else groups or [])
     ledger = _records_to_ledger(rows, aliases, pilot_retrieval_input is not None)
     _attach_decisions(ledger, decision_input, aliases)
+    if dsh_run:
+        for row in ledger:
+            if any(step.get("run_id", dsh_run.name) != dsh_run.name for step in row["decision_trace"]):
+                raise ValueError(f'核查决策与 DSH 运行 {dsh_run.name} 不一致：{_pair_key(row)}')
     if input_path:
         input_dir = input_path.resolve().parent
         for row in ledger:
@@ -869,7 +901,7 @@ def build(
                 item["confirmed_labels"] = _confirmed_labels(row, item)
             row["outcome"] = _outcome(row)
     if groups is not None:
-        _attach_honors(ledger, groups)
+        _attach_honors(ledger, groups, dsh_run)
     coverage = _coverage(ledger, _retrieval_summary(groups))
     if pilot_group and "unique_count" in pilot_group:
         coverage["pilot_retrieval"] = {
@@ -913,7 +945,7 @@ def build(
         pack(output_dir, site / "data/dashboard-data.js", retrieval_input=retrieval_input,
              pilot_retrieval_input=pilot_retrieval_input)
         shutil.copytree(assets / "vendor", site / "vendor", dirs_exist_ok=True)
-        for name in ("styles.css", "app.js", "sky.webp", "nucleus.webp"):
+        for name in ("styles.css", "app.js", "constellation.webp"):
             shutil.copyfile(assets / name, site / name)
         index = (assets / "index.html").read_text(encoding="utf-8")
         index = index.replace("<!-- report-link -->",

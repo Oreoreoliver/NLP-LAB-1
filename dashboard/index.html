@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-bs-theme="dark">
+<html lang="zh-CN" data-bs-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,16 +12,10 @@
 
 <header class="appbar">
   <div class="appbar-inner">
-    <a class="brand" href="#workspace">
-      <svg class="brand-mark" viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
-        <path d="M18 4Q19 17 31 18Q19 19 18 32Q17 19 5 18Q17 17 18 4" fill="currentColor"/>
-        <ellipse cx="18" cy="18" rx="18" ry="8" transform="rotate(-38 18 18)" fill="none" stroke="currentColor" stroke-width="1.5"/>
-        <circle cx="28" cy="6" r="3" fill="#77ecdf"/>
-      </svg>
-      <span class="brand-name">引文星图</span>
-    </a>
+    <a class="brand" href="#overview"><span aria-hidden="true">&gt;_</span> 引文星图</a>
     <nav class="appnav" aria-label="页面分区">
-      <a class="appnav-link" href="#workspace">影响力图谱</a>
+      <a class="appnav-link" href="#overview" aria-current="location">总览</a>
+      <a class="appnav-link" href="#analysis">引用图谱</a>
       <a class="appnav-link" href="#evidence" data-open="evidence">证据账本</a>
       <a class="appnav-link" href="#coverage" data-open="coverage">覆盖统计</a>
       <a class="appnav-link" href="#ecosystem" data-open="ecosystem">生态影响</a>
@@ -38,7 +32,35 @@
 
 <p id="data-warning" class="data-warning" hidden></p>
 
-<main class="shell">
+<main>
+  <section id="overview" class="overview" aria-labelledby="overview-title" hidden>
+    <div class="overview-inner">
+      <div class="overview-copy">
+        <div class="eyebrow">代表作影响力 <span>/ CITATION IMPACT</span></div>
+        <h1 id="overview-title"></h1>
+        <p id="overview-result"></p>
+        <p id="overview-scope"></p>
+        <div class="overview-actions">
+          <a href="#analysis" data-outcome="all" data-source="all">探索星图　→</a>
+          <a id="overview-report" hidden>阅读报告　↗</a>
+        </div>
+        <div id="overview-meta">
+          <label class="target-picker" hidden>切换代表作　↓
+            <select id="overview-target" aria-label="总览切换代表作"></select>
+          </label>
+          <!-- demo-switch -->
+        </div>
+      </div>
+      <div class="result-frame">
+        <div class="result-sheet">
+          <h2>核查结果 <span id="overview-total"></span></h2>
+          <div id="overview-rows"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="shell" id="analysis">
 
   <section class="pagehead" aria-labelledby="target-title">
     <div class="pagehead-meta">
@@ -48,7 +70,7 @@
       </label>
       <span id="source-tag" class="tag" hidden></span>
     </div>
-    <h1 id="target-title" class="pagehead-title"></h1>
+    <h2 id="target-title" class="pagehead-title"></h2>
     <div id="target-counts" class="pagehead-counts"></div>
   </section>
 
@@ -68,6 +90,8 @@
         <button type="button" data-facet="outcome" data-value="filtered" title="仅有局限讨论或背景提及，已从正向影响中过滤">背景或局限 <b></b></button>
         <button type="button" data-facet="outcome" data-value="unknown">用途未知 <b></b></button>
         <button type="button" data-facet="outcome" data-value="pending">待核查 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="honor_positive"
+                title="只看有已核验头衔的作者参与，且正文有正向影响证据的论文">知名学者参与的正向引用 <b></b></button>
       </div>
 
       <div id="legend-panel" class="legend-panel" hidden>
@@ -126,7 +150,7 @@
         </div>
 
         <div class="index-search-row">
-          <label class="visually-hidden" for="control-search">题名、DOI 或作品 ID</label>
+          <label class="visually-hidden" for="control-search">搜索题名、作者、头衔、DOI、作品 ID 或证据编号</label>
           <div class="input-icon index-search">
             <span class="input-icon-addon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -136,7 +160,7 @@
               </svg>
             </span>
             <input type="search" id="control-search" class="form-control form-control-sm"
-                   placeholder="题名、DOI 或作品 ID" autocomplete="off">
+                   placeholder="题名、作者、头衔或编号" autocomplete="off">
           </div>
           <button type="button" class="btn btn-sm btn-outline-secondary index-filter-btn" id="filter-toggle"
                   aria-expanded="false" aria-controls="filter-panel" aria-label="更多筛选" title="更多筛选">
@@ -225,7 +249,7 @@
             <p class="drawer-kicker" id="drawer-position"></p>
             <p id="drawer-verdict" aria-live="polite"></p>
             <h2 id="drawer-title" class="drawer-title" aria-live="polite"></h2>
-            <p id="drawer-meta" class="drawer-meta"></p>
+            <div id="drawer-meta" class="drawer-meta"></div>
           </div>
           <button type="button" id="drawer-close" aria-label="关闭论文详情" title="关闭 (Esc)">×</button>
         </header>
@@ -281,6 +305,7 @@
       <p>账本、覆盖统计与生态证据由 <code>dashboard/build_dashboard_data.py</code> 从后端输出目录打包生成；重新构建账本后需重新打包。图谱候选来自数据文件中的可选 <code>graph_candidates</code>，未提供时只显示账本中的论文对。模块三负责正文核查与原文短引，模块四负责合并编号、覆盖统计与本看板。</p>
     </details>
   </footer>
+  </div>
 </main>
 
 <script src="app.js"></script>

@@ -26,7 +26,7 @@ REPORT_CODE = (
     "citation_screening.py", "honor_documents.py",
     "handoff/module4/build_report.py", "handoff/module4/report.css", "handoff/module4/pdf_evidence.py",
     "dashboard/build_dashboard_data.py", "dashboard/app.js", "dashboard/index.html", "dashboard/styles.css",
-    "dashboard/sky.webp", "dashboard/nucleus.webp",
+    "dashboard/constellation.webp",
     "dashboard/vendor/tabler/LICENSE", "dashboard/vendor/tabler/tabler.min.css",
     "evaluation/evaluate.py", "evaluation/prepare.py", "evaluation/annotate.html",
     "evaluation/PROTOCOL.md", "evaluation/README.md",
@@ -102,28 +102,39 @@ def _include_evaluation(source: Path, folder: Path, ledger: Path, run_id: str) -
     evaluate(folder / "adjudicated.jsonl", folder / "results")
 
 
-def _index_page(title: str, scope: str, commands: list[str], revision: str, has_evaluation: bool) -> str:
-    links = [("调研报告", "report/report.html"), ("交互星图", "report/dashboard/index.html"),
-             ("证据与过程记录", "report/evidence.json"), ("覆盖统计", "report/coverage.json")]
+def _index_page(title: str, coverage: dict, commands: list[str], revision: str, has_evaluation: bool) -> str:
+    links = [("证据与过程记录", "report/evidence.json"), ("覆盖统计", "report/coverage.json")]
     if has_evaluation:
         links.append(("对照评测", "evaluation/results/evaluation.html"))
     links.append(("文件校验清单", "manifest.json"))
-    navigation = "".join(f'<a href="{url}">{label}</a>' for label, url in links)
+    navigation = "".join(f'<a href="{url}">{label}<b>↗</b></a>' for label, url in links)
+    if "dsh" in coverage:
+        scope = (f'代表作 {len(coverage["dsh"]["works"])} 篇 · '
+                 f'核查记录 {coverage["provenance"]["formal_pair_count"]} 对 · '
+                 f'正文已定位 {coverage["body_context_located"]["count"]} 对 · '
+                 f'有正向影响证据 {coverage["outcomes"]["positive"]} 对')
+    else:
+        scope = "开发包试跑 · 不计入课程结论"
     replay = html.escape("\n".join(commands))
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>引用调研归档</title>
-<style>body{{max-width:49rem;margin:10vh auto;padding:0 1.25rem;font:16px/1.6 system-ui;color:#18243b;overflow-wrap:anywhere}}
-header{{border-top:4px solid #4338ca;padding-top:1rem;color:#4e5e77}}
-h1{{font:600 clamp(1.8rem,5vw,3rem)/1.15 Georgia,serif;margin:1.2rem 0}}
-nav{{display:flex;flex-wrap:wrap;gap:.7rem 1.2rem;align-items:center;margin:2rem 0}}
-a,summary{{color:#4338ca;text-underline-offset:.2em;cursor:pointer}}
-a:first-child{{background:#4338ca;color:white;border-radius:.4rem;padding:.55rem 1.2rem;text-decoration:none}}
-details{{border-top:1px solid #dce1eb;padding-top:1rem}}pre{{background:#f4f5fb;padding:1rem;white-space:pre-wrap}}</style>
-<header>学者引用调研 · {scope}</header>
-<h1>{html.escape(title)}</h1><nav>{navigation}</nav>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>引文星图 · {html.escape(title)}</title>
+<link rel="stylesheet" href="report/dashboard/styles.css">
+<header class="appbar"><div class="appbar-inner">
+<a class="brand" href="index.html"><span aria-hidden="true">&gt;_</span> 引文星图</a>
+<nav class="appnav"><a class="appnav-link" href="report/dashboard/index.html#analysis">引用图谱</a>
+<a class="appnav-link" href="report/report.html">调研报告 ↗</a></nav></div></header>
+<main class="overview"><div class="overview-inner">
+<div class="overview-copy">
+<div class="eyebrow">学者调研 <span>/ CITATION IMPACT</span></div>
+<h1 class="{'long-title' if len(title) > 25 else ''}">{html.escape(title)}</h1>
+<p id="overview-result">代表作引用影响力</p><p id="overview-scope">{scope}</p>
+<div class="overview-actions"><a href="report/dashboard/index.html#analysis">交互星图　→</a>
+<a href="report/report.html">调研报告　↗</a></div></div>
+<div class="result-frame"><div class="result-sheet"><h2>调研资料</h2>{navigation}</div></div>
+</div></main><footer class="shell">
 <details><summary>复现命令与代码版本</summary>
 <p>在解压目录中运行以下命令，结果写入 reproduced。原始输出保存在 report。</p>
-<pre>{replay}</pre><p>归档时的代码提交 {revision}</p></details></html>"""
+<pre>{replay}</pre><p>归档时的代码提交 {revision}</p></details></footer></html>"""
 
 
 def package(output: Path, *, run: Path | None, module3: Path, evaluation_dir: Path | None = None) -> None:
@@ -173,8 +184,7 @@ def package(output: Path, *, run: Path | None, module3: Path, evaluation_dir: Pa
         if evaluation_dir:
             commands.append("python code/evaluation/evaluate.py --input evaluation/adjudicated.jsonl --output-dir reproduced/results")
         title = coverage["dsh"]["scholar"] if run else _read_input(reviews)[0]["target_title"]
-        scope = f'正文核查记录 {coverage["provenance"]["formal_pair_count"]} 对' if run else "开发包试跑 · 不计入课程结论"
-        page = _index_page(title, scope, commands, revision, evaluation_dir is not None)
+        page = _index_page(title, coverage, commands, revision, evaluation_dir is not None)
         (root / "index.html").write_text(page, encoding="utf-8")
         manifest = {
             "run_id": run.name if run else None, "pilot": run is None, "git_head": revision,

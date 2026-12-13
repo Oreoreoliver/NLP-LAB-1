@@ -137,9 +137,13 @@ python -B -m unittest discover -s tests
 
 ### 离线浏览
 
+首页展示当前代表作的核查结论。点击“核查结果”中的一行，直接查看该类论文；点击“探索星图”查看全部候选。多篇代表作可在总览或图谱中切换，点击“阅读报告”跳到对应章节。
+
 点击右上角“全屏演示”进入课堂展示。中心是目标代表作，外围每个节点对应一篇引用候选。越靠近中心，正文核查优先级越高。没有分值时等距排列。点选节点、标签或列表中的论文查看原文证据。桌面端可以直接点另一颗星切换论文，也可以用左右方向键按筛选后的列表顺序讲解，按 Esc 返回列表。
 
-论文索引可按题名、DOI 或 OpenAlex 作品 ID 检索。生成报告时，模块四按同一代表作下的 `version_merges` 合并预印本与出版版，保留各处引文，一篇只计一次。两个版本的 ID 都能查到该论文。如果两份记录的全文、参考文献匹配或引用语境核查结果冲突，需由模块三指定实际核查的版本后再构建。
+论文索引可按题名、作者、头衔、证据编号、DOI 或 OpenAlex 作品 ID 检索。点“知名学者参与的正向引用”可查看正向影响中的相关论文。打开论文详情，展开“查看核验依据”可阅读来源短引。若 DSH 的 `06_decisions.json` 中有与该身份来源匹配的成功核验记录，还会显示智能体选取理由和原文段落编号。
+
+生成报告时，模块四按同一代表作下的 `version_merges` 合并预印本与出版版，保留各处引文，一篇只计一次。两个版本的 ID 都能查到该论文。如果两份记录的全文、参考文献匹配或引用语境核查结果冲突，需由模块三指定实际核查的版本后再构建。
 
 页面控件使用本地的 Tabler 1.8.2。复制看板时请连同 `dashboard/vendor/` 一起复制。论文索引与关系图的联动参考了 [Connected Papers 的 DeepFruits 示例](https://www.connectedpapers.com/main/9397e7acd062245d37350f5c05faf56e9cfae0d6/DeepFruits:-A-Fruit-Detection-System-Using-Deep-Neural-Networks/graph) 和 [Litmaps 示例工作区](https://app.litmaps.com/seed/1987150718)。[Tabler 地图布局](https://preview.tabler.io/map-fullsize.html) · [本地许可证](../../dashboard/vendor/tabler/LICENSE)
 
