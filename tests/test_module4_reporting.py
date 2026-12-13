@@ -585,6 +585,7 @@ class ModuleFourReportingTests(unittest.TestCase):
             documented, {**documented, "target_work_id": "https://openalex.org/W12", "external_user_or_project": "B"},
             {**documented, "is_pilot": True, "allowed_conclusion": "Practice only"},
             {**documented, "resource_url": "javascript:alert(1)", "allowed_conclusion": "Bad link"},
+            {**documented, "source_url": "invalid", "allowed_conclusion": "No evidence link"},
             {**documented, "evidence_excerpt": " ", "stars": 1200, "allowed_conclusion": "Unsupported adoption"},
         ]
         with tempfile.TemporaryDirectory() as temp:
@@ -597,9 +598,11 @@ class ModuleFourReportingTests(unittest.TestCase):
             output = (root / "out/ecosystem_evidence.jsonl").read_text(encoding="utf-8").splitlines()
             report = (root / "out/report.html").read_text(encoding="utf-8")
         self.assertEqual(coverage["ecosystem_impact"], {
-            "input_provided": True, "record_count": 2, "representative_work_count": 1, "excluded_count": 3,
+            "input_provided": True, "record_count": 2, "representative_work_count": 1, "excluded_count": 4,
         })
-        self.assertEqual(len(output), 5)
+        self.assertEqual(len(output), 6)
+        self.assertEqual(report.count('href="https://openalex.org/W12" rel="noreferrer">代表作记录'), 2)
+        self.assertIn('href="https://example.org/data" rel="noreferrer">证据来源', report)
         self.assertEqual(report.count("<h3>W12</h3>"), 1)
         self.assertIn("Reused the dataset", report)
         for row in map(json.loads, output):

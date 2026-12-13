@@ -168,6 +168,8 @@ def package(output: Path, *, run: Path | None, module3: Path, evaluation_dir: Pa
             reviews = _copy_reviews(pilot / "citation_context_pilot.json", inputs)
             options["pilot_retrieval_input"] = inputs / "openalex_retrieval.json"
             _copy(pilot / "openalex_retrieval.json", options["pilot_retrieval_input"])
+            options["ecosystem_input"] = inputs / "ecosystem_pilot.jsonl"
+            _copy(ROOT / "handoff/module4/ecosystem_pilot.jsonl", options["ecosystem_input"])
 
         coverage = build(reviews, report, with_dashboard=True, include_pdfs=True, **options)
         if evaluation_dir:

@@ -456,7 +456,7 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
 #summary-chart progress::-webkit-progress-bar { background: var(--rule-2); }
 #summary-chart progress::-webkit-progress-value { background: var(--tone); border-radius: 0; }
 #summary-chart progress::-moz-progress-bar { background: var(--tone); }
-#summary-report { display: inline-block; margin-top: 16px; }
+#work-summary > a { display: inline-block; margin: 16px 16px 0 0; }
 #plot-reset { display: none; }
 .core-glyph { width: 34%; }
 .core-text { font-size: clamp(11px, 3cqmin, 20px); font-weight: 650; letter-spacing: .05em; }
@@ -771,7 +771,8 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
 .pair:focus-visible { outline: 2px solid var(--iris); outline-offset: 3px; }
 .pair-pilot { border-left-color: var(--slate); }
 .pair-ambiguous { border-left-color: var(--amber-fill); }
-.eco { border-left-color: var(--gold); }
+.eco { border-left-color: var(--gold); min-width: 0; overflow-wrap: anywhere; }
+.eco:is(:target, :focus) { outline: 2px solid var(--amber-fill); outline-offset: 2px; }
 
 .pair-head { display: grid; gap: .7rem; margin-bottom: .9rem; }
 
@@ -954,11 +955,12 @@ p.occurrence-ambiguous { margin: 0; color: var(--amber); font-size: .86rem; font
 
 /* 生态影响 */
 
-.eco-title { margin-bottom: .2rem; font-size: .98rem; overflow-wrap: anywhere; }
-.eco .excerpt { margin-top: .8rem; }
-.allowed-conclusion { font-weight: 600; }
-.propagation { margin-top: .7rem; padding-top: .6rem; border-top: 1px dashed var(--rule-2); }
-.propagation-note { margin: 0 0 .4rem; font-size: .84rem; color: var(--ink-3); }
+.eco-title { margin-bottom: .2rem; font-size: 17px; }
+.eco .excerpt { margin: .8rem 0; }
+.eco-meta, .propagation-note { margin: 0 0 .7rem; font-size: 14px; color: var(--ink-3); }
+.allowed-conclusion { font-size: 16px; margin: 0; }
+.eco .source-details { margin: 10px 0; }
+.eco-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 
 .empty {
   padding: 1rem 1.1rem;

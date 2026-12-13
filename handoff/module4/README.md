@@ -57,8 +57,10 @@ python handoff/module4/package.py `
 ### 试跑开发包
 
 ```powershell
-python handoff/module4/build_report.py --input handoff/pilot/citation_context_pilot.json --pilot-retrieval-input handoff/pilot/openalex_retrieval.json --dashboard --include-pdfs --output-dir runs/module4-pilot
+python handoff/module4/build_report.py --input handoff/pilot/citation_context_pilot.json --pilot-retrieval-input handoff/pilot/openalex_retrieval.json --ecosystem-input handoff/module4/ecosystem_pilot.jsonl --dashboard --include-pdfs --output-dir runs/module4-pilot
 ```
+
+在星图中心点击“代表作”，进入“论文之外的影响”。试跑用两份 GitHub 文献清单演示社区收录，证据链接固定到 README 的具体提交和行号。Graph4NLP 在两个分类中列出同一论文，样例按一个项目记录一次。两份清单均只证明收录，论文题名和发表年份可核对 [ACL Anthology](https://aclanthology.org/C18-1107/)。
 
 ### PDF 原文回查
 
@@ -76,7 +78,9 @@ python handoff/module4/build_report.py --input handoff/pilot/citation_context_pi
 
 `--ecosystem-input` 可选，接收模块三的生态影响 JSONL。每行支持 `target_work_id`、`resource_type`、`resource_url`、`external_user_or_project`、`connection_basis`、`evidence_excerpt`、`checked_at`、`allowed_conclusion`，并保留其他来源字段。可额外提供 `source_url` 或 `evidence_url` 作为证据来源链接。生态证据独立输出到 `ecosystem_evidence.jsonl`，自动生成的 `ecosystem_evidence_id` 基于完整记录稳定生成。`coverage.json` 中分别报告生态记录数和关联代表作数。没有生态输入时输出空 JSONL，不显示生态案例。
 
-只有上述八项完整且资源地址为有效 HTTP(S) 链接的正式记录进入 `record_count`。练习样例和材料不全的记录保留在输出中，`exclusion_reason` 说明原因，`excluded_count` 汇总排除数量。报告和看板按规范化代表作 ID 归组，只呈现纳入记录的 `allowed_conclusion`。实际采用与传播指标的解读仍由原文依据决定。字段完整性检查只核对提交内容，链接可访问性和语义归因由模块三核查。
+只有上述八项完整且资源地址、已填写的证据来源均为有效 HTTP(S) 链接的正式记录进入 `record_count`。原文就在资源页时可省略证据来源。可选的 `target_url` 指向代表作原文，省略时根据有效的 OpenAlex 作品 ID 链接到论文记录。报告和看板按规范化代表作 ID 归组，通过同一条 `X-` 编号双向定位。星标、派生仓库和下载量作为传播指标单列。链接可访问性和语义归因由模块三核查。
+
+练习样例和材料不全的记录保留在输出中，`exclusion_reason` 说明原因，`excluded_count` 汇总排除数量。只有同时指定 `--pilot-retrieval-input` 时，材料完整且与该试跑代表作匹配的练习记录才以 `pilot_preview` 展示。正式统计始终排除练习记录。
 
 按 [对照评测协议](../../evaluation/PROTOCOL.md) 评估冻结后的仲裁 JSONL：
 

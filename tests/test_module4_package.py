@@ -21,6 +21,15 @@ class ModuleFourPackageTests(unittest.TestCase):
                 archive.extractall(root)
             manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
             self.assertTrue(manifest["pilot"])
+            impact = json.loads((root / "report/coverage.json").read_text(encoding="utf-8"))["ecosystem_impact"]
+            self.assertEqual((impact["record_count"], impact["excluded_count"]), (0, 2))
+            report = (root / "report/report.html").read_text(encoding="utf-8")
+            ecosystem = json.loads((root / "report/evidence.json").read_text(encoding="utf-8"))["ecosystem"]
+            self.assertEqual(len(ecosystem), 2)
+            for entry in ecosystem:
+                self.assertTrue(entry["pilot_preview"])
+                self.assertIn(entry["allowed_conclusion"], report)
+                self.assertIn(f'dashboard/index.html?evidence={entry["ecosystem_evidence_id"]}&amp;target=W2882101086', report)
             for name, digest in manifest["sha256"].items():
                 self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), digest, name)
             command = shlex.split(manifest["commands"][1])

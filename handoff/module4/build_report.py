@@ -287,7 +287,7 @@ def _attach_decisions(ledger: list[dict], path: Path | None, aliases: dict) -> N
             row["decision_trace"].append(step)
 
 
-def _ecosystem_records(path: Path | None) -> list[dict]:
+def _ecosystem_records(path: Path | None, pilot_target: str | None) -> list[dict]:
     if path is None:
         return []
     rows = [
@@ -309,11 +309,19 @@ def _ecosystem_records(path: Path | None) -> list[dict]:
         missing = [name for key, name in fields.items() if not (row.get(key) or "").strip()]
         if not valid_source_url(row.get("resource_url")):
             missing.append("有效资源链接")
+        source = row.get("source_url") or row.get("evidence_url")
+        if source and not valid_source_url(source):
+            missing.append("有效证据来源链接")
         reason = "缺少" + "、".join(missing) if missing else None
-        if _is_pilot(row):
+        preview = False
+        if _is_pilot(row) and not missing:
             reason = "练习样例"
+            preview = _pair_key(row)[0] == pilot_target
+        work_id = _work_key(row.get("target_work_id") or "")
+        if work_id and not row.get("target_url"):
+            row["target_url"] = f"https://openalex.org/{work_id}"
         identified.append({**row, "ecosystem_evidence_id": f"X-{digest}-{counts[digest]:03d}",
-                           "exclusion_reason": reason})
+                           "exclusion_reason": reason, "pilot_preview": preview})
     return identified
 
 
@@ -695,6 +703,13 @@ def _render_html(
     groups = {(False, key): [] for key in selected}
     for row in ledger:
         groups.setdefault((_is_pilot(row), _pair_key(row)[0]), []).append(row)
+    grouped_ecosystem = {}
+    exclusions = []
+    for row in ecosystem_records:
+        if row["exclusion_reason"] and not row["pilot_preview"]:
+            exclusions.append(f'<p>{row["ecosystem_evidence_id"]} · {_text(row["exclusion_reason"])}</p>')
+            continue
+        grouped_ecosystem.setdefault((row["pilot_preview"], _pair_key(row)[0]), []).append(row)
     navigation = []
     sections = []
     run = coverage.get("dsh")
@@ -712,6 +727,9 @@ def _render_html(
         work_id = ("pilot-" if pilot else "work-") + _text(target_id)
         navigation.append(f'<a href="#{work_id}">{_text(title)}</a>')
         sections.append(f'<section id="{work_id}"><h2>{_text(title)}</h2>')
+        related = grouped_ecosystem.get((pilot, target_id))
+        if related:
+            sections.append(f'<a href="#{related[0]["ecosystem_evidence_id"]}">论文之外的影响 · {len(related)} 条 ↓</a>')
         if pilot:
             sections.append('<p class="note">试跑练习记录，不计入正式覆盖统计。</p>')
             preview = coverage.get("pilot_retrieval")
@@ -785,39 +803,40 @@ def _render_html(
         navigation.append(f'<a class="sub" href="#proof-{index}">逐篇证据 · {len(rows)} 篇</a>')
         sections.append(f'<h3 class="heading" id="proof-{index}">逐篇证据</h3>' + "".join(papers) + "</section>")
     ecosystem_sections = []
-    grouped_ecosystem = {}
-    exclusions = []
-    for row in ecosystem_records:
-        if row["exclusion_reason"]:
-            exclusions.append(f'<p>{row["ecosystem_evidence_id"]} · {_text(row["exclusion_reason"])}</p>')
-            continue
-        grouped_ecosystem.setdefault(_pair_key(row)[0], []).append(row)
-    for target_id, records in sorted(grouped_ecosystem.items()):
+    for (pilot, target_id), records in sorted(grouped_ecosystem.items()):
         target_title = selected.get(target_id, {}).get("title") or next(
             (row["target_title"] for row in records if row.get("target_title")), target_id
         )
         entries = []
         for row in records:
-            source_url = row.get("source_url") or row.get("evidence_url")
             resource_url = row["resource_url"]
+            source_url = row.get("source_url") or row.get("evidence_url") or resource_url
+            evidence_id = row["ecosystem_evidence_id"]
+            query = urlencode({"evidence": evidence_id, "target": target_id})
+            locator = (f'<a class="atlas" href="dashboard/index.html?{_text(query)}">看板定位 ↗</a>'
+                       if with_dashboard else "")
+            links = [
+                _safe_link(row.get("target_url"), "代表作记录"),
+                _safe_link(resource_url, "项目主页") if source_url != resource_url else "",
+                _safe_link(source_url, "证据来源 ↗"),
+            ]
             metrics = " · ".join(
                 f"{name} {_text(row[key])}" for key, name in (("stars", "星标"), ("forks", "派生仓库"), ("downloads", "下载量"))
                 if row.get(key) is not None
             )
             reach = f'<p class="meta">传播指标（仅供参考） · {metrics}</p>' if metrics else ""
             entries.append(
-                f'<article id="{row["ecosystem_evidence_id"]}">'
+                f'<article id="{evidence_id}">'
                 f"<h4>{_text(row['resource_type'])} · {_text(row['external_user_or_project'])}</h4>"
-                f"<p>资源：{_safe_link(resource_url, resource_url)}</p>"
-                f"<p>关联依据：{_text(row['connection_basis'])}</p>"
+                f'<p>{_text(row["allowed_conclusion"])}</p>'
                 f"<blockquote>{_text(row['evidence_excerpt'])}</blockquote>"
-                f"<p>检查日期：{_text(row['checked_at'])} · "
-                f"允许表述：{_text(row['allowed_conclusion'])} · "
-                f"{_safe_link(source_url, '证据来源')}</p>"
-                f"{reach}<small>{html.escape(row['ecosystem_evidence_id'])}</small></article>"
+                f'<p>{_text(row["connection_basis"])}</p>'
+                f'<p class="meta">{_text(row["checked_at"])}　{"　".join(filter(None, links))}</p>'
+                f'{reach}<small>{evidence_id}</small>　{locator}</article>'
             )
+        notice = '<p class="note">试跑资料 · 不计入正式统计</p>' if pilot else ""
         ecosystem_sections.append(
-            f"<section><h3>{html.escape(str(target_title))}</h3>{''.join(entries)}</section>"
+            f"<section><h3>{html.escape(str(target_title))}</h3>{notice}{''.join(entries)}</section>"
         )
     if exclusions:
         ecosystem_sections.append(f'<details><summary>未纳入外部影响统计 · {len(exclusions)} 条</summary>'
@@ -917,9 +936,9 @@ def build(
         for work in selected_payload["works"]:
             key = work["openalex_id"]
             selected_works[_work_key(key) or key] = work
-    ecosystem_records = _ecosystem_records(ecosystem_input)
-    scope = _dsh_scope(dsh_run, selected_works, groups, rows + ecosystem_records) if dsh_run else None
     pilot_group = json.loads(pilot_retrieval_input.read_text(encoding="utf-8")) if pilot_retrieval_input else None
+    ecosystem_records = _ecosystem_records(ecosystem_input, _pair_key(pilot_group)[0] if pilot_group else None)
+    scope = _dsh_scope(dsh_run, selected_works, groups, rows + ecosystem_records) if dsh_run else None
     aliases = version_aliases([pilot_group] if pilot_group else groups or [])
     ledger = _records_to_ledger(rows, aliases, pilot_retrieval_input is not None)
     _attach_decisions(ledger, decision_input, aliases)

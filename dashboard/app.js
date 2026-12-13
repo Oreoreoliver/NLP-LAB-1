@@ -173,9 +173,13 @@
 
   var ECOSYSTEM_KNOWN_FIELDS = {
     exclusion_reason: true,
+    pilot_preview: true,
     source_kind: true,
+    is_pilot: true,
+    run_id: true,
     target_work_id: true,
     target_title: true,
+    target_url: true,
     resource_type: true,
     resource_url: true,
     external_user_or_project: true,
@@ -185,7 +189,10 @@
     allowed_conclusion: true,
     source_url: true,
     evidence_url: true,
-    ecosystem_evidence_id: true
+    ecosystem_evidence_id: true,
+    stars: true,
+    forks: true,
+    downloads: true
   };
 
   var state = {
@@ -1409,6 +1416,14 @@
     var link = document.getElementById("summary-report");
     link.hidden = !target.retrieval || !document.getElementById("report-link");
     link.href = "../report.html#work-" + encodeURIComponent(target.id);
+    var related = document.querySelectorAll(".eco[data-work='" + CSS.escape(target.id) + "']");
+    var ecoLink = document.getElementById("summary-ecosystem");
+    ecoLink.hidden = !related.length;
+    if (related.length) {
+      ecoLink.dataset.jump = related[0].id;
+      ecoLink.href = "#" + ecoLink.dataset.jump;
+      ecoLink.textContent = "论文之外的影响 · " + related.length + " 条 ↓";
+    }
     dialog.showModal();
   });
 
@@ -2383,38 +2398,48 @@
   }
 
   function ecosystemNode(record) {
-    var sourceUrl = record.source_url || record.evidence_url;
+    var sourceUrl = record.source_url || record.evidence_url || record.resource_url;
+    var id = record.ecosystem_evidence_id;
+    var metrics = { stars: "星标", forks: "派生仓库", downloads: "下载量" };
+    var reach = Object.keys(metrics).filter(key => record[key] != null)
+      .map(key => metrics[key] + " " + record[key]);
     var extraKeys = Object.keys(record).filter(function (key) {
       return !ECOSYSTEM_KNOWN_FIELDS[key];
     });
 
     var children = [
-      h("h4", {
-        className: "eco-title",
-        text: describe(record.resource_type) + " · " + describe(record.external_user_or_project)
-      }),
-      h("dl", { className: "field-list" }, [
-        fieldRow("生态证据编号", h("code", { text: describe(record.ecosystem_evidence_id) })),
-        fieldRow("目标作品 ID", h("code", { text: describe(record.target_work_id) })),
-        fieldRow("资源地址", record.resource_url ? linkNode(record.resource_url, record.resource_url) : h("span", { text: "未提供" })),
-        fieldRow("关联依据", h("span", { text: describe(record.connection_basis) })),
-        fieldRow("检查日期", h("span", { text: describe(record.checked_at) })),
-        fieldRow("允许表述", h("span", { className: "allowed-conclusion", text: describe(record.allowed_conclusion) })),
-        fieldRow("证据来源", sourceUrl ? linkNode(sourceUrl, sourceUrl) : h("span", { text: "未提供" }))
+      h("h4", { className: "eco-title", text: record.external_user_or_project }),
+      h("p", { className: "eco-meta", text: (record.pilot_preview ? "试跑资料 · 不计入正式统计 · " : "") +
+        record.resource_type + " · " + record.checked_at }),
+      h("p", { className: "allowed-conclusion", text: record.allowed_conclusion }),
+      h("details", { className: "source-details" }, [
+        h("summary", { text: "查看原文与关联依据" }),
+        h("blockquote", { className: "excerpt", text: record.evidence_excerpt }),
+        h("p", { text: record.connection_basis }),
+        h("div", { className: "eco-links" }, [
+          record.target_url ? linkNode(record.target_url, "代表作记录 ↗") : null,
+          sourceUrl !== record.resource_url ? linkNode(record.resource_url, "项目主页 ↗") : null,
+          linkNode(sourceUrl, "证据来源 ↗")
+        ])
       ]),
-      h("blockquote", { className: "excerpt", text: describe(record.evidence_excerpt) })
+      reach.length ? h("p", { className: "propagation-note", text: "传播指标（仅供参考） · " + reach.join(" · ") }) : null,
+      document.getElementById("report-link")
+        ? h("a", { className: "evidence-id", text: id + " ↗", attrs: { href: "../report.html#" + id } })
+        : h("code", { className: "evidence-id", text: id })
     ];
 
     if (extraKeys.length) {
-      children.push(h("div", { className: "propagation" }, [
-        h("p", { className: "propagation-note", text: "传播指标与其他来源字段（单独列示，不作为实际采用证据）：" }),
+      children.push(h("details", { className: "source-details" }, [
+        h("summary", { text: "其他来源字段" }),
         h("dl", { className: "field-list field-list-plain" }, extraKeys.map(function (key) {
           return fieldRow(key, h("span", { text: describe(record[key]) }));
         }))
       ]));
     }
 
-    return h("article", { className: "eco" }, children);
+    return h("article", { className: "eco", attrs: {
+      id: id, tabindex: "-1", "data-work": normalizeWorkId(record.target_work_id)
+    } }, children);
   }
 
   function renderEcosystem() {
@@ -2429,10 +2454,12 @@
     }
 
     var allRecords = state.data.ecosystem || [];
-    var records = allRecords.filter(record => !record.exclusion_reason);
-    var excluded = allRecords.filter(record => record.exclusion_reason);
+    var records = allRecords.filter(record => !record.exclusion_reason || record.pilot_preview);
+    var excluded = allRecords.filter(record => record.exclusion_reason && !record.pilot_preview);
+    var previews = records.filter(record => record.pilot_preview).length;
     var impact = (state.data.coverage && state.data.coverage.ecosystem_impact) || {};
-    count.textContent = records.length + " 条" + (excluded.length ? " · 未纳入 " + excluded.length + " 条" : "");
+    count.textContent = "正式 " + (records.length - previews) + " 条" + (previews ? " · 试跑 " + previews + " 条" : "") +
+      (excluded.length ? " · 未纳入 " + excluded.length + " 条" : "");
     if (excluded.length) {
       body.appendChild(h("details", { className: "source-details" }, [
         h("summary", { text: "查看未纳入原因" }),
@@ -2457,7 +2484,7 @@
 
     Object.keys(groups).sort().forEach(function (key) {
       var rows = groups[key];
-      var title = state.data.coverage?.dsh?.works[key]?.title || rows.find(row => row.target_title)?.target_title;
+      var title = state.targets.find(target => target.id === key)?.title || rows.find(row => row.target_title)?.target_title;
       body.appendChild(h("h3", { className: "sub-title", text: title ? title + "（" + key + "）" : key }));
       var list = h("div", { className: "eco-list" });
       rows.forEach(function (record) {
@@ -2680,6 +2707,13 @@
       var star = evidence && state.stars.find(item => item.occurrences.some(o => o.evidence_id === evidence));
       if (star) state.filters.target = star.targetId;
       renderAll();
+      var eco = evidence && document.getElementById(evidence);
+      if (eco && eco.classList.contains("eco")) {
+        openSection("ecosystem");
+        eco.querySelector("details").open = true;
+        jumpTo(evidence);
+        return;
+      }
       if (star || location.hash === "#analysis" || new URLSearchParams(location.search).has("target")) {
         document.getElementById("analysis").scrollIntoView();
       }
@@ -2718,6 +2752,11 @@
   var navLinks = Array.from(document.querySelectorAll('.appnav-link[href^="#"]'));
   function markSection() {
     var current = navLinks.findLast(link => document.querySelector(link.hash).getBoundingClientRect().top <= 130);
+    // 在大屏上，最后一个展开的分区可能无法滚到导航条下方。
+    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1) {
+      var panel = document.getElementById(location.hash.slice(1))?.closest(".panel[open]");
+      if (panel) current = navLinks.find(link => link.hash === "#" + panel.id);
+    }
     if (current?.hasAttribute("aria-current")) return;
     navLinks.forEach(link => {
       if (link === current) link.setAttribute("aria-current", "location");
@@ -2781,6 +2820,7 @@
 
     var openTrigger = target.closest("[data-open]");
     if (openTrigger) {
+      if (openTrigger.id === "summary-ecosystem") document.getElementById("work-summary").close();
       var sectionId = openTrigger.getAttribute("data-open");
       var jumpId = openTrigger.getAttribute("data-jump");
       var insideDrawer = !!openTrigger.closest("#paper-drawer");
@@ -2795,6 +2835,7 @@
       } else if (section) {
         jumpTo(sectionId);
       }
+      markSection();
       return;
     }
 

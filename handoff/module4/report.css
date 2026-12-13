@@ -102,7 +102,7 @@ dt { font-weight: 600; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 [id] { scroll-margin-top: 24px; }
 li[id] { scroll-margin-top: 16vh; }
-li:target, [id^="paper-"]:target { outline: 3px solid #efc361; outline-offset: 6px; border-radius: 0; }
+li:target, article:target, [id^="paper-"]:target { outline: 3px solid #efc361; outline-offset: 6px; border-radius: 0; }
 @media (max-width: 800px) {
   header { padding: 16px 0; }
   header .atlas { padding: 7px 9px; font-size: 13px; }
