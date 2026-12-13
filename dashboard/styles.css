@@ -714,6 +714,9 @@ code, pre, .num, .mono, .evidence-id { font-family: var(--mono); font-size: .9em
 
 .source-details { margin-top: 1rem; }
 .source-details > summary { width: fit-content; cursor: pointer; font-size: .88rem; color: var(--iris-2); }
+.handoff { overflow-wrap: anywhere; }
+.handoff p { margin: .6rem 0; font-size: .9rem; }
+.handoff a { text-decoration: underline; text-underline-offset: 3px; }
 .source-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));

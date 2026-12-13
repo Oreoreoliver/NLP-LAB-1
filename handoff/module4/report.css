@@ -26,6 +26,7 @@ p { margin: .4rem 0; }
 a, summary { cursor: pointer; color: #282721; text-decoration: none; }
 a:hover, summary:hover { text-decoration: underline; text-underline-offset: 4px; }
 .atlas, .back { font-size: 14px; white-space: nowrap; }
+.handoff .atlas { white-space: normal; text-decoration: underline; text-underline-offset: 3px; }
 header .atlas {
   display: block;
   background: #181715;

@@ -96,6 +96,11 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual(preview["dsh"]["works"]["W10"]["handoff_count"], 1)
             self.assertEqual(preview["dsh"]["works"]["W20"]["unique_count"], 0)
             self.assertEqual(preview["dsh"]["works"]["W30"]["error"], "TimeoutError")
+            self.assertEqual(preview["entered_review_queue"]["denominator"], 1)
+            self.assertEqual(preview["handoff_by_work"], {
+                "W10": {"size": 1, "returned": 0, "pending": ["W100"], "outside": []},
+                "W20": {"size": 0, "returned": 0, "pending": [], "outside": []},
+            })
             self.assertEqual(preview["provenance"]["formal_pair_count"], 0)
             self.assertEqual((output / "ledger.jsonl").read_text(), "")
             report = (output / "report.html").read_text(encoding="utf-8")
@@ -108,6 +113,7 @@ class ModuleFourReportingTests(unittest.TestCase):
             write(source, review)
             final = build(source, output, dsh_run=run.directory, with_dashboard=True)
             self.assertEqual(final["entered_review_queue"]["count"], 1)
+            self.assertEqual(final["handoff_by_work"]["W10"]["pending"], [])
             self.assertNotIn("检索预览", (output / "report.html").read_text(encoding="utf-8"))
             trace = root / "decisions.jsonl"
             write(trace, {"target_work_id": "W10", "citing_work_id": "W100", "run_id": "other"})
@@ -303,6 +309,9 @@ class ModuleFourReportingTests(unittest.TestCase):
                 for step in pilot["decision_trace"]
             ])
             self.assertEqual(ledger_row["author_overlap"], ["Lu Chen"])
+            self.assertEqual(ledger_row["citing_authors"], [])
+            self.assertEqual(ledger_row["retrieval_authors"][:2], ["Lu Chen", "Zhi Chen"])
+            self.assertIn("引用作者（检索记录）：Lu Chen、Zhi Chen", report)
             self.assertEqual(ledger_row["reference_match"]["citation_marker"], "[20]")
             self.assertEqual(ledger_row["reference_match"]["page"], 13)
             self.assertIn("不计入正式覆盖统计", report)
@@ -503,8 +512,16 @@ class ModuleFourReportingTests(unittest.TestCase):
             source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             retrieval = root / "05_citing_candidates.json"
             retrieval.write_text(json.dumps([group]), encoding="utf-8")
-            coverage = build(source, root / "out", retrieval_input=retrieval)
+            coverage = build(source, root / "out", retrieval_input=retrieval, with_dashboard=True)
+            report = (root / "out/report.html").read_text(encoding="utf-8")
         self.assertEqual(coverage["retrieval_candidates"]["count"], 3)
+        self.assertEqual(coverage["handoff_by_work"]["W100"], {
+            "size": 2, "returned": 1, "pending": ["W203"], "outside": ["W202"],
+        })
+        self.assertIn("已回传 1 / 2 篇 · 待回传 1 篇 · 队列外记录 1 篇", report)
+        self.assertIn("target=W100&amp;citing=W203&amp;source=formal", report)
+        self.assertIn("target=W100&amp;citing=W203&amp;source=pilot", report)
+        self.assertIn("target=W100&amp;citing=W202&amp;source=formal", report)
         self.assertEqual(coverage["entered_review_queue"], {"count": 1, "denominator": 2, "source": "05_citing_candidates.json"})
         self.assertEqual(coverage["explicit_queue_size"], 2)
         self.assertEqual(coverage["outside_queue_count"], 1)
@@ -532,6 +549,9 @@ class ModuleFourReportingTests(unittest.TestCase):
                     self.assertEqual(coverage["entered_review_queue"]["count"], 0 if explicit else 1)
                     self.assertEqual(coverage["explicit_queue_size"], 0 if explicit else None)
                     self.assertEqual(coverage["outside_queue_count"], 1 if explicit else None)
+                    self.assertEqual(coverage["handoff_by_work"], {
+                        "W-target": {"size": 0, "returned": 0, "pending": [], "outside": ["W1"]},
+                    } if explicit else {})
                     self.assertEqual(coverage["retrieval_totals"], {
                         "matched_count": None, "pool_count": None, "selected_count": 1,
                         "important_scholar_count": 0 if explicit else None})

@@ -161,7 +161,7 @@
   };
 
   var COVERAGE_STAGES = [
-    { key: "retrieval_candidates", name: "检索候选", denominator: "候选池论文对总数" },
+    { key: "retrieval_candidates", name: "已返回的去重候选", denominator: "成功检索的候选论文对总数" },
     { key: "entered_review_queue", name: "交接队列已回传记录", denominator: "全文交接队列中的论文对" },
     { key: "fulltext_attempted", name: "尝试获取全文", denominator: "有核查记录的论文对" },
     { key: "fulltext_readable", name: "全文可读", denominator: "尝试获取全文的论文对" },
@@ -667,7 +667,8 @@
       fieldRow("目标作品 ID", h("code", { text: describe(row.target_work_id) })),
       fieldRow("引用作品 ID", h("code", { text: describe(row.citing_work_id) })),
       fieldRow("引用论文 DOI", row.citing_doi ? linkNode(row.citing_doi, row.citing_doi) : h("span", { text: "未知" })),
-      fieldRow("核查记录中的作者", h("span", { text: describe(row.citing_authors) })),
+      fieldRow(row.retrieval_authors ? "检索记录中的作者" : "核查记录中的作者",
+        h("span", { text: describe(row.retrieval_authors || row.citing_authors) })),
       fieldRow("与目标学者重合", h("span", {
         className: (row.author_overlap || []).length ? "overlap overlap-yes" : "overlap",
         text: describe(row.author_overlap)
@@ -824,7 +825,7 @@
       ? "正式检索"
       : star.sourceKind === "pilot" ? "练习样例" : "来源未标注 · 按练习样例处理";
     var reviewedAuthors = (row?.citing_authors || []).map(author => typeof author === "string" ? author : author.name).filter(Boolean);
-    if (!star.authors?.length) star.authors = reviewedAuthors;
+    if (!star.authors?.length) star.authors = row?.retrieval_authors || reviewedAuthors;
     star.searchText = [
       star.citingTitle, star.citingId, star.citingDoi, ...star.mergedIds, ...star.authors,
       ...reviewedAuthors, ...(row?.author_overlap || []), ...star.verifiedHonors.flatMap(item => [item.name, item.honor]),
@@ -894,6 +895,10 @@
 
     var usedKeys = {};
     stars.forEach(function (star) {
+      var queue = data.coverage?.handoff_by_work?.[star.targetId];
+      if (queue && star.ledgerRow && star.sourceKind === "formal") {
+        star.handoff = !queue.outside.includes(star.citingId);
+      }
       var base = slug(star.targetId) + "-" + slug(star.citingId);
       var key = base;
       var counter = 2;
@@ -2267,6 +2272,25 @@
     return h("li", { className: "stage" }, children);
   }
 
+  function handoffRow(target, queue) {
+    var summary = target.title + " · " + (queue.size ? "已回传 " + queue.returned + " / " + queue.size + " 篇" : "交接清单为空");
+    var lines = [];
+    var dataFile = requestedDataFile();
+    for (var [key, label] of [["pending", "待回传"], ["outside", "队列外记录"]]) {
+      if (!queue[key].length) continue;
+      summary += " · " + label + " " + queue[key].length + " 篇";
+      for (var id of queue[key]) {
+        var star = target.stars.find(item => !item.pilot && item.citingId === id);
+        var query = new URLSearchParams({ target: target.id, citing: id, source: "formal" });
+        if (dataFile) query.set("data", dataFile);
+        var link = star ? h("a", { text: (star.citingTitle || id) + " ↗", attrs: { href: "?" + query } }) : id;
+        lines.push(h("p", {}, [label + " · ", link]));
+      }
+    }
+    if (!lines.length) return h("p", { className: "panel-note", text: summary });
+    return h("details", { className: "source-details handoff" }, [h("summary", { text: summary }), ...lines]);
+  }
+
   function renderCoverage() {
     var body = document.getElementById("coverage-body");
     body.textContent = "";
@@ -2278,6 +2302,19 @@
 
     var coverage = state.data.coverage || {};
     var run = coverage.dsh;
+    var handoffs = coverage.handoff_by_work;
+    if (run || Object.keys(handoffs || {}).length) {
+      body.appendChild(h("h3", { className: "sub-title", text: "全文交接" }));
+      state.targets.forEach(target => {
+        var queue = handoffs?.[target.id];
+        if (queue) {
+          body.appendChild(handoffRow(target, queue));
+        } else if (target.retrieval) {
+          var status = target.retrieval.status === "query_failed" ? "引用检索失败" : "未提供交接清单";
+          body.appendChild(h("p", { className: "panel-note", text: target.title + " · " + status }));
+        }
+      });
+    }
     if (coverage.selection) {
       body.appendChild(h("h3", { className: "sub-title", text: "代表作筛选" }));
       body.appendChild(h("p", { text: coverage.selection.summary }));
@@ -2302,28 +2339,27 @@
         fieldRow("常规优先上限", h("span", { text: String(run.citation_limit) }))
       ]));
     }
-    body.appendChild(h("dl", { className: "meta-list" }, [
-      fieldRow("统计范围", h("code", { text: describe(coverage.scope) })),
-      fieldRow("计数单位", h("span", { text: describe(coverage.counting_unit) })),
-      fieldRow("排除的练习样例记录", h("span", { text: describe(coverage.pilot_records_excluded) }))
-    ]));
-
     var provenance = coverage.provenance;
     if (provenance) {
-      body.appendChild(h("h3", { className: "sub-title", text: "输入来源" }));
-      body.appendChild(h("dl", { className: "meta-list" }, [
+      var sources = h("details", { className: "source-details" }, [h("summary", { text: "输入来源与统计范围" })]);
+      sources.appendChild(h("dl", { className: "meta-list" }, [
         fieldRow("证据输入", h("code", { text: describeOr(provenance.evidence_input, "未提供") })),
         fieldRow("检索输入", h("code", { text: describeOr(provenance.retrieval_input, "未提供") })),
         fieldRow("代表作输入", h("code", { text: describeOr(provenance.selected_works_input, "未提供") })),
         fieldRow("正式过滤规则", h("code", { text: describeOr(provenance.formal_filter, "未提供") })),
         fieldRow("正式论文对", h("span", { text: describe(provenance.formal_pair_count) })),
+        fieldRow("排除的练习样例记录", h("span", { text: describe(coverage.pilot_records_excluded) })),
         fieldRow("代表作 ID", h("span", { text: describe(provenance.representative_work_ids) })),
         fieldRow("全文检查日期", h("span", { text: describe(provenance.fulltext_checked_at) }))
       ]));
+      body.appendChild(sources);
     }
 
     var stages = h("ol", { className: "stage-list" });
     COVERAGE_STAGES.forEach(function (def) {
+      if (def.key === "entered_review_queue" && coverage.explicit_queue_size === null) {
+        def = { key: def.key, name: "已收到的正式记录", denominator: "未提供全文交接清单" };
+      }
       stages.appendChild(coverageRow(def, coverage[def.key]));
     });
     body.appendChild(h("h3", { className: "sub-title", text: "分阶段论文对计数" }));
@@ -2703,8 +2739,13 @@
         showLoadFailure(path);
         return;
       }
-      var evidence = new URLSearchParams(window.location.search).get("evidence");
+      var query = new URLSearchParams(window.location.search);
+      var evidence = query.get("evidence");
       var star = evidence && state.stars.find(item => item.occurrences.some(o => o.evidence_id === evidence));
+      if (!evidence && query.has("citing")) {
+        star = state.stars.find(item => item.targetId === query.get("target") &&
+          item.citingId === query.get("citing") && item.sourceKind === query.get("source"));
+      }
       if (star) state.filters.target = star.targetId;
       renderAll();
       var eco = evidence && document.getElementById(evidence);
@@ -2714,17 +2755,18 @@
         jumpTo(evidence);
         return;
       }
-      if (star || location.hash === "#analysis" || new URLSearchParams(location.search).has("target")) {
+      if (star || location.hash === "#analysis" || query.has("target")) {
         document.getElementById("analysis").scrollIntoView();
       }
       if (star) {
         selectStar(star.key, "stars");
+        if (!evidence) return;
         var index = star.occurrences.findIndex(item => item.evidence_id === evidence);
         var passage = drawer.querySelectorAll(".occurrence")[index];
         passage.classList.add("linked-passage");
         passage.scrollIntoView({ block: "nearest" });
-      } else if (evidence) {
-        setWarning("当前数据中找不到证据 " + evidence + "，请检查报告版本。", "error");
+      } else if (evidence || query.has("citing")) {
+        setWarning("当前数据中找不到" + (evidence ? "证据 " + evidence : "论文 " + query.get("citing")) + "，请检查报告版本。", "error");
       }
     };
     script.onerror = function () {

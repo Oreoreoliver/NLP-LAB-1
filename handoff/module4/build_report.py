@@ -177,16 +177,18 @@ def _records_to_ledger(rows: list[dict], aliases: dict, pilot_retrieval: bool) -
 
 
 def _retrieval_summary(groups: list[dict] | None) -> dict:
+    candidate_titles = {}
     memberships = {field: set() for field in (
         "candidates", "outside_budget", "important_scholar_citations", "fulltext_handoff"
     )}
     queue_targets = set()
     totals = {field: None for field in ("matched_count", "pool_count")}
     if groups is None:
-        return {"memberships": memberships, "queue_targets": queue_targets,
+        return {"memberships": memberships, "queue_targets": queue_targets, "titles": candidate_titles,
                 "candidate_count": None, "queue_size": None, "totals": {
                     **totals, "selected_count": None, "important_scholar_count": None}}
-    for group in groups:
+    retrieved = [group for group in groups if group.get("status") != "query_failed"]
+    for group in retrieved:
         target_id = _pair_key(group)[0]
         if "fulltext_handoff" in group:
             queue_targets.add(target_id)
@@ -195,6 +197,8 @@ def _retrieval_summary(groups: list[dict] | None) -> dict:
                 citing_id = _pair_key(paper)[1]
                 if target_id and citing_id:
                     pairs.add((target_id, citing_id))
+                    if field != "fulltext_handoff":
+                        candidate_titles.setdefault((target_id, citing_id), paper.get("title"))
     for field in totals:
         if groups and all(field in group for group in groups):
             totals[field] = sum(group[field] for group in groups)
@@ -207,12 +211,11 @@ def _retrieval_summary(groups: list[dict] | None) -> dict:
     )
     return {
         "memberships": memberships,
+        "titles": candidate_titles,
         "queue_targets": queue_targets,
-        "candidate_count": len(set().union(*(memberships[field] for field in (
-            "candidates", "outside_budget", "important_scholar_citations"
-        )))),
+        "candidate_count": len(candidate_titles) if retrieved or not groups else None,
         "queue_size": len(memberships["fulltext_handoff"])
-        if groups and all("fulltext_handoff" in group for group in groups) else None,
+        if retrieved and all("fulltext_handoff" in group for group in retrieved) else None,
         "totals": totals,
     }
 
@@ -228,7 +231,7 @@ def _matches_author(honor: dict, author: dict) -> bool:
     return not orcid and honor["name"].strip().casefold() == (author.get("name") or "").strip().casefold()
 
 
-def _attach_honors(ledger: list[dict], groups: list[dict], dsh_run: Path | None) -> None:
+def _attach_retrieval_metadata(ledger: list[dict], groups: list[dict], dsh_run: Path | None, pilot: bool) -> None:
     checks = []
     if dsh_run and (dsh_run / "result/06_decisions.json").is_file():
         events = json.loads((dsh_run / "result/06_decisions.json").read_text(encoding="utf-8"))
@@ -241,9 +244,15 @@ def _attach_honors(ledger: list[dict], groups: list[dict], dsh_run: Path | None)
             for paper in group.get(field, []):
                 by_pair.setdefault((target, _pair_key(paper)[1]), []).append(paper)
     for row in ledger:
-        if _is_pilot(row):
+        if _is_pilot(row) != pilot:
             continue
         papers = by_pair.get(_pair_key(row), [])
+        if not row["citing_authors"]:
+            byline = next((paper["authors"] for paper in papers if paper.get("authors")), [])
+            if byline:
+                row["retrieval_authors"] = [author["name"] for author in byline if author.get("name")]
+        if pilot:
+            continue
         authors = [author for paper in papers for author in paper.get("authors", [])]
         honors = []
         for paper in papers:
@@ -368,9 +377,15 @@ def _coverage(ledger: list[dict], retrieval: dict) -> dict:
     queued_count = retrieval["queue_size"]
     queue_targets = retrieval["queue_targets"]
     queued = retrieval["memberships"]["fulltext_handoff"]
-    observed_in_queue = len(formal_pairs & queued)
-    outside_queue = len({pair for pair in formal_pairs if pair[0] in queue_targets} - queued)
-    queue_observed_count = observed_in_queue if queue_targets else pair_count
+    handoffs = {}
+    for target in sorted(queue_targets):
+        expected = {citing for work, citing in queued if work == target}
+        received = {citing for work, citing in formal_pairs if work == target}
+        handoffs[target] = {
+            "size": len(expected), "returned": len(expected & received),
+            "pending": sorted(expected - received), "outside": sorted(received - expected),
+        }
+    queue_observed_count = sum(item["returned"] for item in handoffs.values()) if handoffs else pair_count
     return {
         "scope": "formal_records_only",
         "pilot_records_excluded": sum(row["source_kind"] == "pilot" for row in ledger),
@@ -378,7 +393,8 @@ def _coverage(ledger: list[dict], retrieval: dict) -> dict:
         "retrieval_candidates": {"count": candidate_count, "denominator": candidate_count, "source": "05_citing_candidates.json" if candidate_count is not None else None},
         "entered_review_queue": {"count": queue_observed_count, "denominator": queued_count, "source": "05_citing_candidates.json" if queue_targets else "citation_evidence.jsonl observed records"},
         "explicit_queue_size": len(queued) if queue_targets else None,
-        "outside_queue_count": outside_queue if queue_targets else None,
+        "outside_queue_count": sum(len(item["outside"]) for item in handoffs.values()) if handoffs else None,
+        "handoff_by_work": handoffs,
         "retrieval_totals": retrieval["totals"],
         "fulltext_attempted": {"count": len(fulltext_attempted), "denominator": pair_count},
         "fulltext_readable": {"count": len(readable), "denominator": len(fulltext_attempted)},
@@ -416,8 +432,6 @@ def _dsh_scope(run: Path, selected: dict, groups: list[dict], evidence: list[dic
         else:
             for field in ("source", "retrieved_at", "matched_count", "pool_count", "unique_count"):
                 info[field] = group[field]
-            if "fulltext_handoff" in group:
-                info["handoff_count"] = len(group["fulltext_handoff"])
         works[target] = info
 
     screening = config["citation_screening"]
@@ -533,12 +547,36 @@ def _pdf_note(audit: dict, check: dict | None) -> str:
     return f'<span>{check["message"]}</span>'
 
 
+def _paper_link(target: str, citing: str, pilot: bool, label: str) -> str:
+    query = urlencode({"target": target, "citing": citing, "source": "pilot" if pilot else "formal"})
+    return f'<a class="atlas" href="dashboard/index.html?{_text(query)}">{_text(label)} ↗</a>'
+
+
+def _handoff_html(target: str, queue: dict, titles: dict, with_dashboard: bool) -> str:
+    summary = f'全文交接 · 已回传 {queue["returned"]} / {queue["size"]} 篇' if queue["size"] else "交接清单为空"
+    lines = []
+    for key, label in (("pending", "待回传"), ("outside", "队列外记录")):
+        ids = queue[key]
+        if not ids:
+            continue
+        summary += f" · {label} {len(ids)} 篇"
+        for citing in ids:
+            title = titles.get((target, citing)) or citing
+            paper = _paper_link(target, citing, False, title) if with_dashboard and (target, citing) in titles else _text(title)
+            lines.append(f'<p>{label} · {paper}</p>')
+    if not lines:
+        return f'<p class="meta">{summary}</p>'
+    return f'<details class="handoff"><summary>{summary}</summary>{"".join(lines)}</details>'
+
+
 def _evidence_html(row: dict, anchor: str, with_dashboard: bool) -> str:
     fulltext = row["fulltext"]
     reference = row["reference_match"]
     context = row["citation_context"]
     title = row.get("citing_title") or row["citing_work_id"]
     parts = [f'<article><h3>{_text(title)}</h3>']
+    if with_dashboard and not row["occurrences"]:
+        parts.append(_paper_link(*_pair_key(row), _is_pilot(row), "星图定位"))
     if row.get("merged_work_ids"):
         merged = "、".join(_text(value) for value in row["merged_work_ids"])
         parts.append(f'<p class="meta">版本归并：{merged} → {_text(row["citing_work_id"])}，按一篇计。</p>')
@@ -609,9 +647,12 @@ def _evidence_html(row: dict, anchor: str, with_dashboard: bool) -> str:
             parts.append(f'<p>{_text(reason)}</p>')
     marker = reference.get("marker") or reference.get("citation_marker") or "未知"
     position = _locator(reference.get("locator") or reference.get("page")) or "未知"
+    byline = row["citing_authors"] or row.get("retrieval_authors", [])
+    names = [author.get("name") if isinstance(author, dict) else author for author in byline]
+    author_label = "引用作者（检索记录）" if row.get("retrieval_authors") else "引用作者"
     parts.append(
         '<details><summary>作者与文献核查</summary>'
-        f'<p>引用作者：{_text(row["citing_authors"] or "未提供")}</p>'
+        f'<p>{author_label}：{_text("、".join(filter(None, names)) or "未提供")}</p>'
         f'<p>全文：{_text(fulltext.get("status") or "未知")} · '
         f'正文核查：{_text(context.get("status") or "未知")} · '
         f'参考文献匹配：{_text(reference.get("status") or "未知")} · '
@@ -698,11 +739,17 @@ def _summary_line(row: dict, anchor: str) -> str:
 
 def _render_html(
     ledger: list[dict], coverage: dict, ecosystem_records: list[dict], selected: dict,
-    with_dashboard: bool = False,
+    candidate_titles: dict, with_dashboard: bool,
 ) -> str:
+    titles = candidate_titles.copy()
     groups = {(False, key): [] for key in selected}
+    for key in coverage["handoff_by_work"]:
+        groups.setdefault((False, key), [])
     for row in ledger:
-        groups.setdefault((_is_pilot(row), _pair_key(row)[0]), []).append(row)
+        pair = _pair_key(row)
+        groups.setdefault((_is_pilot(row), pair[0]), []).append(row)
+        if not _is_pilot(row):
+            titles[pair] = row["citing_title"] or titles.get(pair)
     grouped_ecosystem = {}
     exclusions = []
     for row in ecosystem_records:
@@ -775,8 +822,12 @@ def _render_html(
                 sections.append(
                     f'<p class="meta">{_text(info["source"])} · {_text(info["retrieved_at"])}<br>'
                     f'命中 {_text(info["matched_count"])} 条 · 取样 {_text(info["pool_count"])} 条 · '
-                    f'去重后 {_text(info["unique_count"])} 篇 · 交接 {_text(info.get("handoff_count", "未知"))} 篇</p>'
+                    f'去重后 {_text(info["unique_count"])} 篇</p>'
                 )
+        if not pilot and target_id in coverage["handoff_by_work"]:
+            sections.append(_handoff_html(target_id, coverage["handoff_by_work"][target_id], titles, with_dashboard))
+        elif run and run["works"][target_id]["status"] != "query_failed":
+            sections.append('<p class="meta">未提供全文交接清单。</p>')
         if not rows:
             sections.append('<p>尚无正文核查记录。</p></section>')
             continue
@@ -867,12 +918,14 @@ def _render_html(
             f'常规优先上限 {_text(run["citation_limit"])}</p>'
         )
     stages = {
-        "retrieval_candidates": "去重候选", "entered_review_queue": "已交回记录 / 全文交接队列",
+        "retrieval_candidates": "已返回的去重候选", "entered_review_queue": "已回传记录 / 全文交接队列",
         "fulltext_attempted": "尝试获取 / 有核查记录", "fulltext_readable": "可读全文 / 已尝试",
         "reference_matched": "参考文献匹配 / 可读全文", "body_context_located": "已登记正文定位 / 参考文献匹配",
         "grouped_attribution_ambiguous": "合引归因不明 / 正文定位", "usage_unknown": "用途未知 / 有核查记录",
         "pdf_excerpt_matches": "PDF 指定页匹配 / 全部非空正文短引（条）",
     }
+    if not coverage["handoff_by_work"]:
+        stages["entered_review_queue"] = "已收到的正式记录 / 交接总数"
     stats = []
     for key, name in stages.items():
         metric = coverage[key]
@@ -939,7 +992,8 @@ def build(
     pilot_group = json.loads(pilot_retrieval_input.read_text(encoding="utf-8")) if pilot_retrieval_input else None
     ecosystem_records = _ecosystem_records(ecosystem_input, _pair_key(pilot_group)[0] if pilot_group else None)
     scope = _dsh_scope(dsh_run, selected_works, groups, rows + ecosystem_records) if dsh_run else None
-    aliases = version_aliases([pilot_group] if pilot_group else groups or [])
+    retrieval_groups = [pilot_group] if pilot_group else groups or []
+    aliases = version_aliases(retrieval_groups)
     ledger = _records_to_ledger(rows, aliases, pilot_retrieval_input is not None)
     _attach_decisions(ledger, decision_input, aliases)
     if dsh_run:
@@ -951,9 +1005,10 @@ def build(
         for row in ledger:
             check_pdf(row, input_dir, output_dir / "sources" if include_pdfs else None)
             _assess_passages(row)
-    if groups is not None:
-        _attach_honors(ledger, groups, dsh_run)
-    coverage = _coverage(ledger, _retrieval_summary(groups))
+    if groups is not None or pilot_group:
+        _attach_retrieval_metadata(ledger, retrieval_groups, dsh_run, bool(pilot_group))
+    retrieval = _retrieval_summary(groups)
+    coverage = _coverage(ledger, retrieval)
     if pilot_group and "unique_count" in pilot_group:
         coverage["pilot_retrieval"] = {
             "target_work_id": _pair_key(pilot_group)[0],
@@ -963,6 +1018,8 @@ def build(
             "unique_count": pilot_group["unique_count"],
         }
     if scope:
+        for target, queue in coverage["handoff_by_work"].items():
+            scope["works"][target]["handoff_count"] = queue["size"]
         coverage["dsh"] = scope
     if selected_input:
         coverage["selection"] = _selection_scope(selected_payload, scope["min_citation_candidates"] if scope else None)
@@ -1005,7 +1062,7 @@ def build(
                               '<a href="../evidence.json">查看完整证据与过程记录（JSON）</a>')
         (site / "index.html").write_text(index, encoding="utf-8")
     (output_dir / "report.html").write_text(
-        _render_html(ledger, coverage, ecosystem_records, selected_works, with_dashboard), encoding="utf-8"
+        _render_html(ledger, coverage, ecosystem_records, selected_works, retrieval["titles"], with_dashboard), encoding="utf-8"
     )
     return coverage
 
