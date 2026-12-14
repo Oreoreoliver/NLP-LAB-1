@@ -1,0 +1,96 @@
+"""模块三第一阶段：离线提取正文证据，不调用模型或外部 API。"""
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from citation_locator import locate
+from input_loader import find_pdf, load_pairs, short_id
+from pdf_parser import parse_pdf
+
+ROOT = Path(__file__).resolve().parents[2]
+PILOT = ROOT / "handoff" / "pilot" / "openalex_retrieval.json"
+
+
+def analyze(pair, directory, scholar_id, is_pilot):
+    paper = pair["paper"]
+    authors = paper.get("authors") or []
+    overlap = None
+    if scholar_id:
+        overlap = [a["name"] for a in authors if isinstance(a, dict)
+                   and a.get("name") and short_id(a.get("id")) == short_id(scholar_id)]
+    row = {
+        "source_kind": "pilot" if is_pilot else "offline",
+        "target_work_id": pair["target_work_id"], "target_title": pair["target_title"],
+        "citing_work_id": pair["citing_work_id"], "citing_title": paper.get("title"),
+        "citing_doi": paper.get("doi"), "citing_authors": authors,
+        "author_overlap": overlap, "fulltext": {
+            "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "status": "unavailable", "url": None, "final_url": None,
+            "version": None, "parser": None,
+        },
+        "reference_match": {"status": "not_checked"}, "occurrences": [],
+        "citation_context": {"status": "not_checked"},
+        "decision_trace": [],
+    }
+    path = find_pdf(pair, directory)
+    if not path:
+        row["fulltext"]["reason"] = "本地未找到匹配的 PDF，尚未尝试在线获取"
+        return row
+    try:
+        pages, info = parse_pdf(path)
+    except Exception as exc:
+        # 批量读取时，单个损坏的 PDF 不能中断其他论文对。
+        row["fulltext"].update(status="unreadable", local_file=path.name,
+                               reason=f"{type(exc).__name__}: {exc}")
+        return row
+    row["fulltext"].update(info)
+    key = short_id(pair["target_work_id"]) + "-" + short_id(pair["citing_work_id"])
+    reference, hits, status = locate(pages, pair["target_title"], key)
+    row["reference_match"] = reference
+    row["occurrences"] = hits
+    row["citation_context"]["status"] = status
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=PILOT, help="OpenAlex 或 DSH 的 JSON 文件")
+    parser.add_argument("--pdf-dir", type=Path, help="默认使用输入文件所在目录")
+    parser.add_argument("--scholar-id", help="目标学者 OpenAlex ID，用于检查共同作者")
+    parser.add_argument("--output", type=Path, help="指定 JSONL 输出路径")
+    args = parser.parse_args()
+    is_pilot = args.input.resolve() == PILOT.resolve()
+    directory = args.pdf_dir or args.input.parent
+    tag = "pilot" if is_pilot else "offline"
+    output = args.output or ROOT / "runs" / "module3" / tag / "citation_evidence.jsonl"
+    if output.suffix.lower() != ".jsonl" or output.resolve() == args.input.resolve():
+        parser.error("请选择独立的 .jsonl 输出文件")
+    scholar_id = args.scholar_id
+    if is_pilot and not scholar_id and (ROOT / "lu_chen.json").exists():
+        config = json.loads((ROOT / "lu_chen.json").read_text(encoding="utf-8-sig"))
+        scholar_id = config["hints"].get("openalex_id")
+    rows = []
+    for pair in load_pairs(args.input):
+        row = analyze(pair, directory, scholar_id, is_pilot)
+        rows.append(row)
+        info, ref = row["fulltext"], row["reference_match"]
+        print(row["target_title"], "->", row["citing_title"])
+        print("PDF:", info["status"], info.get("page_count", 0), "页", info.get("reason", ""))
+        if ref["status"] == "matched":
+            print("参考文献: 第", ref["locator"]["page"], "页", ref["marker"])
+        for hit in row["occurrences"]:
+            print("正文: 第", hit["locator"]["page"], "页", hit["marker"])
+        print("核查状态:", row["citation_context"]["status"], ref.get("reason", ""))
+    if not rows:
+        print("交接队列为空，未写入文件。")
+        return
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(f"共 {len(rows)} 对论文，已保存至 {output}")
+
+
+if __name__ == "__main__":
+    main()

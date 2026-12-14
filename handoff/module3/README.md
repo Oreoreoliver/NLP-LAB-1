@@ -1,0 +1,133 @@
+# 模块三｜论文正文引用定位与分类
+
+模块三接收模块二筛选出的「代表作 × 后续引用论文」，从后续论文的本地 PDF 中找到引用位置和原文，向模块四提供可回查的证据。代码位于 `handoff/module3/`。
+
+**当前范围**：本地 PDF 定位、原文复核和可选的单轮模型分类。离线流程不需要 API Key。在线分类已通过模拟接口测试，尚未验证真实模型调用。DSH 自主补查、在线全文下载和论文之外的生态影响调查尚未接入。
+
+| 对接方 | 交接内容 | 关键约定 |
+| --- | --- | --- |
+| 模块二 → 模块三 | `05_citing_candidates.json` 及本地 PDF | `fulltext_handoff` 决定处理范围，论文详情来自同组候选列表 |
+| 模块三 → 模块四 | `citation_evidence.jsonl` | 每行一对论文，`occurrences` 保存这对论文的全部正文引用位置 |
+| 模块三与 DSH | 已有上下文、六类标签和回复校验逻辑 | 当前 `--live` 直接调用模型，未经过 DSH，不能作为自主决策记录 |
+
+## 代码索引
+
+| 文件 | 主要职责 |
+| --- | --- |
+| [main.py](main.py) | 定位入口。`main()` 读取参数并遍历论文对，`analyze()` 组织 PDF 解析、作者重合检查和引用定位。缺少 PDF 或解析失败时仍保留该论文对。 |
+| [input_loader.py](input_loader.py) | `load_pairs()` 统一 OpenAlex ID、连接交接队列与论文详情、按论文对去重。`find_pdf()` 通过引用论文 ID 或 arXiv 编号匹配本地文件。 |
+| [pdf_parser.py](pdf_parser.py) | `parse_pdf()` 逐页提取文本，记录 SHA-256、页数、解析器和可识别的 arXiv 版本。`clean_text()` 统一字符、空白和跨行断词。 |
+| [citation_locator.py](citation_locator.py) | `match_reference()` 在文末按题名匹配唯一条目。`numbers()` 解析单个、成组及范围编号。`locate()` 仅在参考文献标题之前查找引文，调用 `excerpt_for()` 提取短引。 |
+| [classify.py](classify.py) | 分类入口。`prepare()` 检查论文对、证据编号和原文，默认导出上下文。`--live` 下由 `live_client()` 建立连接，`classify_row()` 逐处请求、记录响应并汇总状态。 |
+| [classifier.py](classifier.py) | 定义六类标签和提示词。`verify_source()` 重读 PDF 并复核证据，`request_model()` 发送单次请求，`validate_reply()` 检查返回格式、编号、短引和标签，保留待复核项。 |
+| [tests/test_module3.py](tests/test_module3.py) | 6 项测试，覆盖真实样例、编号变化、范围引用、文末误匹配、缺失或损坏的 PDF 以及构造的交接队列。 |
+| [tests/test_classifier.py](tests/test_classifier.py) | 7 项测试，覆盖多标签、异常回复、证据篡改、指纹变化、归因不明和请求失败。接口通过内存模拟，不访问外部模型。 |
+
+## 输入与定位规则
+
+### 模块二的交接数据
+
+`main.py` 接受单个 JSON 对象或对象数组。每组包含 `target_work_id`、非空的 `target_title` 和引用论文列表。以下为简化的接口示例，ID 仅作演示。
+
+```json
+{
+  "target_work_id": "W100",
+  "target_title": "Example target paper",
+  "fulltext_handoff": [{"citing_work_id": "W200"}],
+  "candidates": [
+    {"citing_work_id": "W200", "title": "Example citing paper", "authors": [], "locations": []}
+  ],
+  "important_scholar_citations": []
+}
+```
+
+- **队列范围**：缺少 `fulltext_handoff` 时回退到 `candidates`，显式空数组表示该组没有任务。试跑输入走回退路径，`outside_budget` 不会自动加入。
+- **详情连接**：同组按 `citing_work_id` 查找，先查 `candidates`，再查 `important_scholar_citations`。重复 ID 采用首次出现的详情，不合并字段。队列 ID 找不到详情、ID 非法或目标题名为空会中止本批读取。
+- **配对与追溯**：输入支持短 ID 或 OpenAlex URL，输出统一为完整 URL。同一引用论文涉及两篇代表作时保留两对。队列标志、作者荣誉来源和上游 `run_id` 不随正文记录自动传递，跨模块追溯依赖同轮原始数据。
+
+### PDF 与引用标记
+
+文件匹配优先使用引用论文的短 ID，例如 `W200.pdf`。找不到时，从 `locations` 的 `pdf_url` 或 `landing_page_url` 提取 arXiv 编号，在同一目录匹配以该编号及可选版本号结尾的文件。同一编号有多个版本时优先选版本号较高的文件。
+
+定位依赖可提取文本、独立成行的参考文献标题（`References`、`Bibliography` 或“参考文献”）及行首方括号编号。目标题名经规范化后须唯一匹配。正文支持 `[20]`、`[19], [20]`、`[18–21]` 等形式。暂不支持扫描件 OCR、作者年份制或 DOI 兜底匹配。未定位到引用不能推断论文没有引用目标作品。
+
+## 运行接口
+
+命令以仓库根目录为工作目录。项目基线为 Python 3.10+，定位和离线核验依赖 `pypdf`。在线分类另用 `openai`、`python-dotenv`，模拟接口测试使用 `openai` 和 `httpx`。上游 [integrations/requirements.txt](../../integrations/requirements.txt) 只列出 `mcp` 与 `pypdf`。
+
+| 功能 | 命令 |
+| --- | --- |
+| 样例定位 | `python -B handoff/module3/main.py` |
+| 离线核验与上下文导出 | `python -B handoff/module3/classify.py` |
+| 单轮在线分类（产生 API 费用） | `python -B handoff/module3/classify.py --live` |
+| 模块三测试 | `python -B -m unittest discover -s handoff/module3/tests -v` |
+
+**自定义输入示例**。以下两条命令使用同一批 PDF 和同一份定位结果，路径与学者 ID 为示例。若输入是上文的示例 JSON 且目录中没有 `W200.pdf`，定位结果为 `unavailable`，分类阶段没有可处理的片段。
+
+```shell
+python -B handoff/module3/main.py --input runs/demo/05_citing_candidates.json --pdf-dir runs/demo/pdf --scholar-id A123 --output runs/demo/citation_evidence.jsonl
+python -B handoff/module3/classify.py --input runs/demo/citation_evidence.jsonl --pdf-dir runs/demo/pdf
+```
+
+`main.py` 的 `--input` 是检索 JSON，默认 PDF 目录是该文件的父目录。`classify.py` 的 `--input` 是定位 JSONL，默认 PDF 目录固定为 `handoff/pilot/`。两个脚本不会自动共享命令行参数。
+
+在线模式通过 OpenAI SDK 请求 DeepSeek。代码默认模型为 `deepseek-flash`，可用 `--model` 指定。密钥来源依次为环境变量 `DEEPSEEK_API_KEY`、仓库根目录的 `.env`、交互式隐藏输入。每处引用发送一次题名、证据编号、页码、标记、短引和前后各最多 280 个字符。默认 `--max-calls 2`，超限时整批不发请求，SDK 自动重试关闭。
+
+## 产物与字段
+
+下列路径均相对于 `runs/module3/`。JSONL 使用 UTF-8，每行一个独立 JSON 对象。
+
+| 路径 | 每行含义与用途 |
+| --- | --- |
+| `pilot/citation_evidence.jsonl` | 默认样例的定位结果，每行一对论文，未进行语义分类 |
+| `offline/citation_evidence.jsonl` | 其他检索输入的默认定位结果，`--output` 可指定独立路径 |
+| `classification/check-<时间>/contexts.jsonl` | 离线核验通过的模型输入，每行一处引文，不包含分类结论 |
+| `classification/live-<时间>/contexts.jsonl` | 本批计划发送的引文及上下文 |
+| `classification/live-<时间>/calls.jsonl` | 每次请求的响应、用量或错误信息，按 `evidence_key` 关联 |
+| `classification/live-<时间>/citation_evidence.jsonl` | 在线分类后的论文对记录，保留初始证据并补充逐处判断 |
+
+**同名文件的区别**：定位版适合核对覆盖率、页码和原文；在线版才可能含有 `occurrences[].classification`。当一批数据完全没有可分类片段时，分类入口直接结束，不生成本批目录。定位版仍保留缺失全文等记录。
+
+### 模块四读取约定
+
+| 字段 | 含义与统计口径 |
+| --- | --- |
+| `target_work_id`、`citing_work_id` | 联合标识一对论文。论文对数、去重后引用论文数和引文片段数分别统计。 |
+| `author_overlap` | 按目标学者 OpenAlex ID 匹配到的作者姓名。未提供学者 ID 时为 `null`，空数组表示未匹配到，作者信息缺失时不能据此认定独立引用。 |
+| `fulltext.status` | `parsed` 表示成功提取文本，`unavailable` 表示本地未匹配到文件，`unreadable` 表示解析失败。失败原因在 `fulltext.reason`。 |
+| `fulltext.local_file`、`sha256`、`version` | 标明实际 PDF 和版本。离线读取时 `final_url` 可为空，无法识别 arXiv 版本时 `url` 也可为空。 |
+| `reference_match` | `status` 为 `not_checked`、`unmatched` 或 `matched`。匹配成功时含参考文献编号 `marker`、文末页码 `locator.page` 和条目短引 `excerpt`。 |
+| `occurrences[]` | 正文片段列表。每处含 `evidence_key`、整组 `marker`、`locator`、`excerpt`、`attribution_status`、`labels` 和 `reason`。页码从 1 开始，`offset` 是规范化页内文本从 0 开始的字符位置，不是 PDF 坐标。 |
+| `citation_context.status` | 论文对级别的核查状态。文末未匹配为 `reference_not_matched`，只找到文末条目为 `citation_not_located`，全部片段均成组且归因不明为 `grouped_attribution_ambiguous`。在线结果全部通过校验才为 `reviewed`，其余情况可能为 `not_checked`。 |
+| `occurrences[].classification` | 在线模式的逐处结果。`accepted` 表示通过程序校验，`needs_review` 表示待复核，`invalid_response` 和 `request_failed` 分别表示回复不合格和请求失败。 |
+
+引用性质允许多选。六类标签为 `method_adoption`（方法采用）、`resource_reuse`（资源复用）、`extension`（扩展）、`positive_evaluation`（正面评价）、`background_mention`（背景提及）和 `limitation_criticism`（局限或批评）。
+
+**空标签不等于背景提及。** 统计依据是单处引文的 `labels` 和核查状态。模型建议保存在 `classification.proposed_labels`，成组引文、归因不确定或需要补查时不写入有效标签。程序校验只能检查格式、短引和标签一致性，不能保证语义判断正确。
+
+## 对接风险与处理边界
+
+| 场景 | 对接影响 |
+| --- | --- |
+| 同一批输入被重复运行 | 定位程序会重写同一路径，空队列则保留旧文件。跨批次按上游 `run_id` 分目录保存可避免误读。仓库默认忽略 `runs/`，仅克隆代码不会获得运行产物。 |
+| 样例被复制或改名 | `source_kind` 按输入路径区分 `pilot` 和 `offline`。改名后的样例可能标成 `offline`，该值不能证明数据来自正式运行。 |
+| 旧样例与正式字段混用 | `citation_context_pilot.json` 使用 `citation_marker`、`page` 和 `grouped_citation_attribution_ambiguous`。当前 JSONL 使用 `occurrences[].marker`、`occurrences[].locator.page` 和 `grouped_attribution_ambiguous`。两种格式不宜直接拼接。 |
+| PDF 版本、解析器或切句逻辑变化 | 核验会重建参考文献和片段，带引文的记录只要指纹、编号、位置、顺序或短引不一致就会在请求前停止。原始 JSONL 和原版 PDF 需要配套归档。 |
+| 多次运行或多处引用 | `evidence_key` 由两篇论文的短 ID 和片段序号构成，定位顺序变化可能导致编号变化。模块四在冻结批次内映射最终 `evidence_id`，例如 `E001`。 |
+| 同一论文对既有成功片段又有待复核片段 | 总状态可能仍为 `not_checked`。看板逐处显示 `classification.status`，避免遗漏已核查片段或把失败计为负面引用。 |
+| 在线批次中断 | HTTP 401、402、403、429 会中止后续请求，日志可能已有记录而当前论文对尚未写出。完整性以输入、输出论文对和调用日志三方核对为准。 |
+| 与现有 DSH/MCP 串联 | 当前脚本使用同目录导入，尚未注册为 MCP 工具。直接从仓库根目录按包导入可能找不到同级模块。`needs_followup` 仅代表补查需求，`decision_trace` 仍为空。正式决策需另行关联 DSH 的 `run_id`、触发证据、动作、理由与结果。 |
+
+## 样例与验证范围
+
+[试跑数据](../pilot/openalex_retrieval.json) 中，目标论文 `W2882101086` 被 `W2946824041` 引用。对 [AgentGraph 预印本](../pilot/agentgraph_arxiv_1905.11259v1.pdf) 的离线核验得到 **1 对论文、2 处正文引用**。
+
+| PDF 页码 | 标记 | 解释 |
+| --- | --- | --- |
+| 13 | `[20]` | 目标论文的参考文献条目，不计入正文片段数 |
+| 2 | `[19], [20]` | 两篇工作共同被列为早期版本的来源 |
+| 3 | `[8]–[10], [13], [20], [35]–[37]` | 目标论文与多篇工作一同列举 |
+
+两处均保留成组归因不明状态。引用论文作者中包含目标学者 Lu Chen，样例不计为独立外部认可，也不进入正式统计。[人工整理的试跑记录](../pilot/citation_context_pilot.json) 仅作对照，包含第 2 页示例，程序不从中读取定位答案。
+
+当前验证覆盖真实样例的离线定位与核验、构造的 `fulltext_handoff` 和模拟模型回复。模块三共 13 项测试。上游交接约定见 [并行开发指南](../PARALLEL_DEV_GUIDE.md)，项目级运行方式见 [仓库 README](../../README.md)。
