@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from handoff.module4.build_report import build
+from handoff.module4.pdf_evidence import check_excerpt, normalized_pages
 from staged_retrieval import StagedRun
 
 
@@ -324,6 +325,22 @@ class ModuleFourReportingTests(unittest.TestCase):
             })
             self.assertEqual((output / "ecosystem_evidence.jsonl").read_text(encoding="utf-8"), "")
             self.assertNotIn("论文之外的影响证据", report)
+
+    def test_pdf_line_breaks_match_module3_and_legacy_quotes(self):
+        pdf = Path(__file__).parents[1] / "handoff/pilot/agentgraph_arxiv_1905.11259v1.pdf"
+        pages = normalized_pages(pdf.read_bytes())
+        for page, excerpt in [
+            (2, "our previous work [19], [20]."),
+            (2, "our pre- vious work [19], [20]."),
+            (3, "and actorcritic approaches [9]."),
+            (3, "and actor-critic approaches [9]."),
+        ]:
+            with self.subTest(excerpt=excerpt):
+                self.assertEqual(check_excerpt(pages, page, excerpt)["status"], "matched")
+        wrong_page = check_excerpt(pages, 13, "our previous work [19], [20].")
+        self.assertEqual(wrong_page["status"], "not_found")
+        self.assertEqual(wrong_page["matching_pages"], [2])
+        self.assertEqual(check_excerpt(pages, 2, "from fourfold: 1)")["status"], "not_found")
 
     def test_pdf_audit_rejects_bad_quotes_individually_and_wrong_references_for_the_pair(self):
         valid = {"excerpt": "…We use [8].…", "locator": {"page": 2}, "labels": ["method_adoption"]}

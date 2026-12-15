@@ -1,5 +1,6 @@
 """Check quoted text against the exact PDF supplied with a review."""
 
+import re
 from hashlib import sha256
 from pathlib import Path
 
@@ -16,7 +17,15 @@ def pdf_page(locator) -> int | None:
 
 
 def normalized_pages(payload: bytes) -> dict[int, str]:
-    return {number: "".join(text.split()) for number, text in pdf_pages(payload)}
+    pages = {}
+    for number, text in pdf_pages(payload):
+        pages[number] = "".join(text.split())
+        # Module 3 joins words split across lines. Older excerpts retain the hyphen.
+        joined = re.sub(r"(?<=[a-z])-\s*\n\s*(?=[a-z])", "", text)
+        if joined != text:
+            # Whitespace-free quotes cannot span the boundary between the two readings.
+            pages[number] += "\n" + "".join(joined.split())
+    return pages
 
 
 def check_excerpt(pages: dict[int, str], page: int | None, excerpt: str) -> dict:
