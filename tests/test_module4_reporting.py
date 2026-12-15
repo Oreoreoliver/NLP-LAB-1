@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +25,46 @@ def record(citing_id, *, fulltext="parsed", context="reviewed", occurrences=None
 
 
 class ModuleFourReportingTests(unittest.TestCase):
+    def test_module3_classifications_are_counted_per_passage_without_completing_a_pending_pair(self):
+        accepted = {
+            "evidence_key": "a", "marker": "[4]", "locator": {"page": 2},
+            "excerpt": "We use [4].", "attribution_status": "supported", "labels": ["method_adoption"],
+            "classification": {"status": "accepted", "quote": "We use [4].", "needs_followup": False},
+        }
+        pending = {
+            "evidence_key": "b", "marker": "[4,5]", "locator": {"page": 3},
+            "excerpt": "Earlier work [4,5].", "attribution_status": "grouped_attribution_ambiguous",
+            "labels": [], "classification": {"status": "needs_review", "proposed_labels": ["extension"]},
+        }
+        rows = [
+            record("W1", occurrences=[accepted]),
+            record("W2", context="not_checked", occurrences=[accepted, pending]),
+            record("W3", context="not_checked", occurrences=[pending]),
+            record("W4", context="not_checked", occurrences=[{**accepted, "labels": ["background_mention"]}, pending]),
+        ]
+        for status in ("needs_review", "request_failed", "invalid_response"):
+            rows.append(record(status, occurrences=[{**accepted, "classification": {"status": status}}]))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "citation_evidence.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            coverage = build(source, root / "report", with_dashboard=True)
+            report = (root / "report/report.html").read_text(encoding="utf-8")
+            ledger = {r["citing_work_id"]: r for r in json.loads(
+                (root / "report/evidence.json").read_text(encoding="utf-8"))["papers"]}
+        self.assertEqual(ledger["W1"]["outcome"], "positive")
+        self.assertEqual(ledger["W2"]["citation_context"]["status"], "not_checked")
+        self.assertEqual(ledger["W4"]["outcome"], "unknown")
+        first, second = ledger["W2"]["occurrences"]
+        self.assertEqual(first["confirmed_labels"], ["method_adoption"])
+        self.assertEqual(second["confirmed_labels"], [])
+        self.assertEqual(second["classification"], pending["classification"])
+        self.assertIn("仍有引文待核查", report)
+        self.assertEqual(coverage["body_context_located"]["count"], len(rows))
+        self.assertEqual(coverage["confirmed_labels"]["method_adoption"], {"count": 2, "denominator": len(rows)})
+        self.assertEqual(coverage["confirmed_labels"]["extension"]["count"], 0)
+        self.assertEqual(coverage["usage_unknown"]["count"], len(rows) - 2)
+
     def test_upstream_version_merge_counts_once_and_keeps_distinct_passages(self):
         passage = {"evidence_key": "first", "excerpt": "We use it", "locator": "p. 2", "labels": ["method_adoption"]}
         preprint = {**record("https://openalex.org/W12", occurrences=[passage]), "target_work_id": "W1",
@@ -104,6 +146,16 @@ class ModuleFourReportingTests(unittest.TestCase):
             })
             self.assertEqual(preview["provenance"]["formal_pair_count"], 0)
             self.assertEqual((output / "ledger.jsonl").read_text(), "")
+            offline = root / "offline"
+            pipeline = Path(__file__).resolve().parents[1] / "handoff/module3/pipeline.py"
+            subprocess.run([sys.executable, "-X", "utf8", "-B", str(pipeline), "--dsh-run",
+                            str(run.directory), "--output-dir", str(offline)], check=True, stdout=subprocess.PIPE)
+            evidence = json.loads((offline / "module3/citation_evidence.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual(evidence["run_id"], run.run_id)
+            self.assertEqual(evidence["fulltext"]["status"], "unavailable")
+            coverage = json.loads((offline / "report/coverage.json").read_text(encoding="utf-8"))
+            self.assertEqual(coverage["outcomes"], {"positive": 0, "filtered": 0, "unknown": 1})
+            self.assertTrue((offline / "report/dashboard/index.html").is_file())
             report = (output / "report.html").read_text(encoding="utf-8")
             for text in ("检索预览", "A &amp; B", "候选池上限 30", "2020 至 不限", "引用检索失败",
                          "去重后 0 篇", "dashboard/index.html?target=W20"):
@@ -325,6 +377,13 @@ class ModuleFourReportingTests(unittest.TestCase):
             })
             self.assertEqual((output / "ecosystem_evidence.jsonl").read_text(encoding="utf-8"), "")
             self.assertNotIn("论文之外的影响证据", report)
+
+    def test_pdf_ligatures_match_module3_and_original_quotes(self):
+        with patch("handoff.module4.pdf_evidence.pdf_pages", return_value=[(1, "eﬃ-\ncient model")]):
+            pages = normalized_pages(b"pdf")
+        for quote in ("efficient model", "eﬃ-cient model"):
+            self.assertEqual(check_excerpt(pages, 1, quote)["status"], "matched")
+        self.assertEqual(check_excerpt(pages, 1, "effective model")["status"], "not_found")
 
     def test_pdf_line_breaks_match_module3_and_legacy_quotes(self):
         pdf = Path(__file__).parents[1] / "handoff/pilot/agentgraph_arxiv_1905.11259v1.pdf"

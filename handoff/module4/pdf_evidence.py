@@ -1,6 +1,7 @@
 """Check quoted text against the exact PDF supplied with a review."""
 
 import re
+import unicodedata
 from hashlib import sha256
 from pathlib import Path
 
@@ -19,6 +20,8 @@ def pdf_page(locator) -> int | None:
 def normalized_pages(payload: bytes) -> dict[int, str]:
     pages = {}
     for number, text in pdf_pages(payload):
+        # Match module 3's Unicode normalization before joining split words (e.g. ﬁ → fi).
+        text = unicodedata.normalize("NFKC", text)
         pages[number] = "".join(text.split())
         # Module 3 joins words split across lines. Older excerpts retain the hyphen.
         joined = re.sub(r"(?<=[a-z])-\s*\n\s*(?=[a-z])", "", text)
@@ -30,7 +33,7 @@ def normalized_pages(payload: bytes) -> dict[int, str]:
 
 def check_excerpt(pages: dict[int, str], page: int | None, excerpt: str) -> dict:
     # The pilot uses leading/trailing ellipses for clipping. Preserve internal punctuation.
-    quote = "".join(excerpt.split()).strip("…")
+    quote = "".join(unicodedata.normalize("NFKC", excerpt.strip().strip("…")).split())
     if not quote:
         return {"status": "empty", "message": "缺少可回查短引"}
     if page in pages and quote in pages[page]:

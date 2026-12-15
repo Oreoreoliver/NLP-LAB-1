@@ -45,6 +45,33 @@ def case(case_id, *, gold_status="reviewed", gold_labels=None, gold_known=True,
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_module3_freeze_joins_passages_and_keeps_cases_without_text_blind(self):
+        tasks = [{"evidence_key": str(page), "page": page, "marker": "[5]", "excerpt": "See [5].",
+                  "context": f"Page {page}. See [5].", "labels": ["extension"]} for page in (2, 3)]
+        pair = {"target_work_id": "W1", "target_title": "Original", "citing_work_id": "W2",
+                "citing_title": "Follow-up", "reference_match": {"marker": "[5]"},
+                "fulltext": {"status": "parsed", "url": "https://example.org/paper.pdf"},
+                "occurrences": [{**task, "pdf_page": task["page"]} for task in tasks]}
+        missing = {**pair, "citing_work_id": "W3", "reference_match": {}, "occurrences": [],
+                   "fulltext": {"status": "unavailable"}}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            ledger = root / "ledger.jsonl"
+            ledger.write_text(json.dumps(pair) + "\n" + json.dumps(missing), encoding="utf-8")
+            contexts = root / "contexts.jsonl"
+            contexts.write_text(json.dumps(tasks[0]), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "模块三上下文"):
+                freeze(ledger, root / "frozen", module3_contexts=contexts)
+            contexts.write_text("\n".join(map(json.dumps, reversed(tasks))), encoding="utf-8")
+            freeze(ledger, root / "frozen", module3_contexts=contexts)
+            path = root / "frozen/model_runs/inputs.jsonl"
+            raw = path.read_text(encoding="utf-8")
+            first, second = [json.loads(json.loads(line)["initial_context"]) for line in raw.splitlines()]
+            self.assertTrue(all("labels" not in item for item in first["passages"]))
+            self.assertEqual([p["page"] for p in first["passages"]], [2, 3])
+            self.assertEqual(second["passages"], [])
+            self.assertEqual(second["fulltext_status"], "unavailable")
+
     def test_independent_runs_are_joined_by_case_and_checked_against_the_frozen_context(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -56,6 +56,8 @@
     unavailable: "参考文献不可用"
   };
   var ATTRIBUTION_NAMES = {
+    supported: "已归因到目标代表作",
+    pending_review: "待核查",
     reviewed: "已归因到目标代表作",
     attributed: "已归因到目标代表作",
     ambiguous: "归因歧义",
@@ -81,6 +83,8 @@
     found: "ok",
     parsed: "ok",
     attributed: "ok",
+    supported: "ok",
+    pending_review: "warn",
     ambiguous: "warn",
     grouped_attribution_ambiguous: "warn",
     grouped_citation_attribution_ambiguous: "warn",
@@ -125,6 +129,7 @@
     { value: "body_not_located", name: "正文引用未定位" },
     { value: "context_missing", name: "核查状态未记录" },
     { value: "not_checked", name: "未核查" },
+    { value: "located_pending_review", name: "已定位 · 待核查" },
     { value: "grouped_ambiguous", name: "合引归因不明" },
     { value: "reviewed", name: "已核查" }
   ];
@@ -143,9 +148,11 @@
     { key: "praise", name: "明确正面评价", short: "正面评价", matches: s => s.confirmedLabels.includes("positive_evaluation") },
     { key: "extension", name: "基于原作扩展", short: "原作扩展", matches: s => s.confirmedLabels.includes("extension") },
     { key: "resource_only", name: "数据或资源复用（未确认方法采用或扩展）", short: "仅资源复用", matches: s =>
-      s.confirmedLabels.includes("resource_reuse") && !s.confirmedLabels.includes("method_adoption") && !s.confirmedLabels.includes("extension") },
+      s.progress !== "located_pending_review" && s.confirmedLabels.includes("resource_reuse") &&
+      !s.confirmedLabels.includes("method_adoption") && !s.confirmedLabels.includes("extension") },
     { key: "limitation", name: "负向评价或局限讨论", short: "局限讨论", matches: s => s.confirmedLabels.includes("limitation_criticism") },
-    { key: "background_only", name: "仅背景提及", short: "仅背景提及", matches: s => s.confirmedLabels.length === 1 && s.confirmedLabels[0] === "background_mention" },
+    { key: "background_only", name: "仅背景提及", short: "仅背景提及", matches: s =>
+      s.outcome === "filtered" && s.confirmedLabels.length === 1 && s.confirmedLabels[0] === "background_mention" },
     { key: "no_fulltext", name: "缺少全文 · 用途未知", short: "缺全文 · 用途未知", matches: s => s.progress === "fulltext_unavailable" },
     { key: "ambiguous", name: "合引归因不明", short: "归因不明", matches: s => s.progress === "grouped_ambiguous" },
     { key: "pdf_review", name: "PDF 版本、短引或位置需要复核", short: "PDF 待复核", matches: s => s.ledgerRow?.pdf_audit?.needs_review },
@@ -472,6 +479,7 @@
     if (context === "reference_not_matched") return "reference_unmatched";
     if (!referenceLocated(row)) return "reference_" + (reference || "missing");
     if (context === "citation_not_located") return "body_not_located";
+    if (context === "not_checked" && row.body_context_located) return "located_pending_review";
     if (isAmbiguousRow(row)) return "grouped_ambiguous";
     return context || "context_missing";
   }
@@ -1372,7 +1380,7 @@
     var pilotCount = target.stars.filter(star => star.pilot).length;
     var mixed = pilotCount > 0 && pilotCount < total;
     var scope = mixed ? target.stars.filter(star => !star.pilot) : target.stars;
-    var located = scope.filter(star => star.progress === "reviewed" || star.progress === "grouped_ambiguous").length;
+    var located = scope.filter(star => ["reviewed", "grouped_ambiguous", "located_pending_review"].includes(star.progress)).length;
     var positive = scope.filter(star => star.outcome === "positive").length;
     var headline = "暂无引用候选";
     if (target.retrieval?.status === "query_failed") {
@@ -1399,7 +1407,7 @@
     if (!pilotCount) {
       tagNode.className = "tag tag-formal";
       var coverage = state.data.coverage;
-      tagNode.textContent = coverage?.dsh?.scholar || "正式检索";
+      tagNode.textContent = coverage?.dsh?.scholar || coverage?.selection?.scholar_name || "正式检索";
       if (coverage?.dsh && !coverage.provenance.evidence_input) tagNode.textContent += " · 检索预览";
     } else {
       tagNode.className = "tag tag-pilot";
@@ -1935,6 +1943,9 @@
       children.push(h("p", { className: "note note-ambiguous", text: audit.message }));
     }
 
+    if (star.progress === "located_pending_review") {
+      children.push(h("p", { className: "note", text: "仍有引文待核查，仅统计已确认的片段。" }));
+    }
     if (!star.ledgerRow) {
       children.push(h("p", { className: "note note-empty", text: "这篇论文尚无正文核查记录。" }));
     } else if (!star.occurrences.length) {

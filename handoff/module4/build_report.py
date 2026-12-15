@@ -132,6 +132,7 @@ def _records_to_ledger(rows: list[dict], aliases: dict, pilot_retrieval: bool) -
                 "pdf_page": pdf_page(locator),
                 "excerpt": occurrence.get("excerpt"),
                 "attribution_status": occurrence.get("attribution_status") or (occurrence.get("attribution") or {}).get("status"),
+                "classification": occurrence.get("classification"),
                 "labels": occurrence.get("labels") or occurrence.get("citation_types") or [],
                 "reason": occurrence.get("reason") or occurrence.get("rationale"),
                 "source_url": occurrence.get("source_url") or row.get("source_url") or row.get("fulltext", {}).get("final_url") or row.get("fulltext", {}).get("url"),
@@ -343,14 +344,18 @@ def _confirmed_labels(row: dict, occurrence: dict) -> list[str]:
             return []
         if occurrence["pdf_check"]["status"] not in ("matched", "text_only"):
             return []
-    if (
-        row["fulltext"].get("status") == "parsed"
-        and row["reference_match"].get("status") in ("matched", "found")
-        and row["citation_context"].get("status") in REVIEWED_CONTEXT_STATUSES
-        and occurrence["attribution_status"] in (None, "attributed", "reviewed")
-        and (occurrence["excerpt"] or "").strip()
-        and occurrence["locator"]
-    ):
+    context = row["citation_context"].get("status")
+    attribution = occurrence["attribution_status"]
+    classification = occurrence["classification"]
+    if classification is not None or attribution == "supported":
+        # Module 3 keeps the pair not_checked when another passage still needs review.
+        if attribution != "supported" or not classification or classification.get("status") != "accepted":
+            return []
+        if classification.get("needs_followup") or context not in ("reviewed", "not_checked"):
+            return []
+    elif context not in REVIEWED_CONTEXT_STATUSES or attribution not in (None, "attributed", "reviewed"):
+        return []
+    if row["body_context_located"] and (occurrence["excerpt"] or "").strip() and occurrence["locator"]:
         return [label for label in LABEL_NAMES if label in occurrence["labels"]]
     return []
 
@@ -362,7 +367,7 @@ def _coverage(ledger: list[dict], retrieval: dict) -> dict:
     fulltext_attempted = [row for row in formal if row["fulltext"].get("status") not in (None, "not_attempted")]
     readable = [row for row in formal if row["fulltext"].get("status") == "parsed"]
     reference_matched = [row for row in readable if row["reference_match"].get("status") in ("matched", "found")]
-    located = [row for row in reference_matched if row["citation_context"].get("status") in LOCATED_CONTEXT_STATUSES]
+    located = [row for row in formal if row["body_context_located"]]
     ambiguous = [row for row in located if row["citation_context"].get("status") in AMBIGUOUS_CONTEXT_STATUSES]
     label_pairs = {label: set() for label in LABEL_NAMES}
     for row in formal:
@@ -452,6 +457,8 @@ def _selection_scope(payload: dict, minimum: int | None) -> dict:
     summary = [f"入选 {selected} 篇代表作"]
     scope = {"selected": selected, "eligible": payload.get("eligible_count"),
              "limit": payload.get("requested_limit"), "minimum": minimum}
+    if payload.get("scholar_name"):
+        scope["scholar_name"] = payload["scholar_name"]
     if scope["eligible"] is not None:
         summary.insert(0, f'归属核验后可选 {scope["eligible"]} 篇')
     if scope["limit"] is not None:
@@ -501,25 +508,34 @@ def _safe_link(url: str | None, label: str = "来源") -> str:
     return f'<a href="{escaped}" rel="noreferrer">{html.escape(label)}</a>'
 
 
-def _outcome(labels: set[str]) -> str:
+def _outcome(labels: set[str], pending: bool) -> str:
     if labels & POSITIVE_LABELS:
         return "positive"
-    return "filtered" if labels else "unknown"
+    return "filtered" if labels and not pending else "unknown"
 
 
 def _assess_passages(row: dict) -> None:
+    status = row["citation_context"].get("status")
+    pending = status == "not_checked" and any(
+        item["locator"] and (item["excerpt"] or "").strip() for item in row["occurrences"]
+    )
+    row["body_context_located"] = (
+        row["fulltext"].get("status") == "parsed"
+        and row["reference_match"].get("status") in ("matched", "found")
+        and (status in LOCATED_CONTEXT_STATUSES or pending)
+    )
     support = Counter()
     for item in row["occurrences"]:
         item["confirmed_labels"] = _confirmed_labels(row, item)
         support.update(item["confirmed_labels"])
-    row["outcome"] = _outcome(set(support))
+    row["outcome"] = _outcome(set(support), pending)
 
     for item in row["occurrences"]:
         if not (item["excerpt"] or "").strip():
             continue
         lost = {label for label in item["confirmed_labels"] if support[label] == 1}
         remaining = set(support) - lost
-        result = _outcome(remaining)
+        result = _outcome(remaining, pending)
         change = "仍归为" if result == row["outcome"] else "改列为"
         note = f"这篇引用论文{change}「{OUTCOME_NAMES[result]}」。"
         if lost:
@@ -589,6 +605,8 @@ def _evidence_html(row: dict, anchor: str, with_dashboard: bool) -> str:
         parts.append(f'<p class="note">与目标学者有作者重合 · {overlap}</p>')
     if context.get("status") in AMBIGUOUS_CONTEXT_STATUSES:
         parts.append('<p class="note">成组引文无法将贡献单独归到目标代表作。</p>')
+    if row["body_context_located"] and context.get("status") == "not_checked":
+        parts.append('<p class="note">已定位正文，仍有引文待核查。仅统计已确认的片段。</p>')
     for honor in row.get("verified_honors", []):
         timing = {"before_publication": "发表前获授", "same_year": "发表同年获授",
                   "after_publication": "发表后获授"}.get(honor.get("timing"), "授予时点未知")
@@ -766,6 +784,8 @@ def _render_html(
         if not coverage["provenance"]["evidence_input"]:
             sections.append('<p class="note">检索预览 · 尚未接收正文核查记录。</p>')
     if "selection" in coverage:
+        if not run and coverage["selection"].get("scholar_name"):
+            sections.append(f'<h2>{_text(coverage["selection"]["scholar_name"])}</h2>')
         sections.append(f'<p class="meta">{_text(coverage["selection"]["summary"])}</p>')
     for index, ((pilot, target_id), rows) in enumerate(groups.items()):
         selection = {} if pilot else selected.get(target_id, {})
@@ -834,9 +854,7 @@ def _render_html(
         for row in rows:
             by_outcome[row["outcome"]].append(row)
         totals = " · ".join(f"{name} {len(by_outcome[key])} 篇" for key, name in OUTCOME_NAMES.items())
-        located = sum(row["citation_context"].get("status") in LOCATED_CONTEXT_STATUSES
-                      and row["fulltext"].get("status") == "parsed"
-                      and row["reference_match"].get("status") in ("matched", "found") for row in rows)
+        located = sum(row["body_context_located"] for row in rows)
         sections.append(f'<div class="totals"><p>{_impact_summary(by_outcome["positive"])}</p>'
                         f'<p class="meta">有核查记录 {len(rows)} 篇 · 已登记正文位置 {located} 篇</p>'
                         f'<p>{totals}</p></div>')

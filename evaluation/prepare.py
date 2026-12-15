@@ -35,10 +35,33 @@ def _write_form(directory: Path, filename: str, cases: list[dict], person: str |
         output.write(page)
 
 
-def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> int:
+def _module3_input(row: dict, passages: dict) -> str:
+    evidence = []
+    for item in row["occurrences"]:
+        key = item["evidence_key"]
+        task = passages.get(key)
+        if not task or task["excerpt"] != item["excerpt"] or task["page"] != item["pdf_page"]:
+            raise ValueError(f"{key} 缺少与账本短引、页码一致的模块三上下文")
+        evidence.append({field: task[field] for field in ("page", "marker", "excerpt", "context")})
+    return json.dumps({
+        "target_title": row["target_title"], "citing_title": row["citing_title"],
+        "version": row["fulltext"].get("version"), "label_definitions": LABEL_NAMES,
+        "fulltext_status": row["fulltext"]["status"],
+        "target_marker": row["reference_match"].get("marker"), "passages": evidence,
+    }, ensure_ascii=False)
+
+
+def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None,
+           module3_contexts: Path | None = None) -> int:
     cases = {}
     access = {}
     sources = {}
+    inputs = []
+    if module3_contexts is not None:
+        tasks = _read_jsonl(module3_contexts)
+        passages = {task["evidence_key"]: task for task in tasks}
+        if len(passages) != len(tasks):
+            raise ValueError("模块三上下文的 evidence_key 重复")
     coverage = ledger.parent / "coverage.json"
     run_id = None
     if coverage.is_file():
@@ -77,11 +100,14 @@ def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> in
         }
         if run_id:
             cases[case_id]["run_id"] = run_id
+        if module3_contexts is not None:
+            inputs.append({"case_id": case_id, "initial_context": _module3_input(row, passages)})
     if not cases:
         raise ValueError("没有可冻结的正式论文对")
 
     if contexts is not None:
         inputs = _read_jsonl(contexts)
+    if contexts is not None or module3_contexts is not None:
         if len(inputs) != len(cases) or {item["case_id"] for item in inputs} != cases.keys():
             raise ValueError("每个正式论文对须有且仅有一份初始上下文")
         for item in inputs:
@@ -92,7 +118,7 @@ def freeze(ledger: Path, directory: Path, *, contexts: Path | None = None) -> in
             cases[key]["initial_context_sha256"] = sha256(context.encode("utf-8")).hexdigest()
 
     directory.mkdir(parents=True, exist_ok=False)
-    if contexts is not None:
+    if inputs:
         (directory / "model_runs").mkdir()
         _write_new(directory / "model_runs/inputs.jsonl", [
             {"case_id": item["case_id"], "initial_context": item["initial_context"]} for item in inputs
@@ -149,12 +175,14 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     freeze_parser = commands.add_parser("freeze")
     freeze_parser.add_argument("--ledger", type=Path, required=True)
-    freeze_parser.add_argument("--contexts", type=Path, help="三组共用的逐例初始上下文 JSONL")
+    inputs = freeze_parser.add_mutually_exclusive_group()
+    inputs.add_argument("--contexts", type=Path, help="三组共用的逐例初始上下文 JSONL")
+    inputs.add_argument("--module3-contexts", type=Path, help="模块三逐处导出的 contexts.jsonl，按账本汇总为论文对")
     freeze_parser.add_argument("--output-dir", type=Path, required=True)
     commands.add_parser("compare").add_argument("--dir", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "freeze":
-        count = freeze(args.ledger, args.output_dir, contexts=args.contexts)
+        count = freeze(args.ledger, args.output_dir, contexts=args.contexts, module3_contexts=args.module3_contexts)
         print(f"已冻结 {count} 对论文。请分别打开 annotate_A.html 和 annotate_B.html 独立标注。")
     else:
         print(f"有 {compare(args.dir)} 对论文存在分歧。请打开 adjudicate.html 复核并导出仲裁结果。")

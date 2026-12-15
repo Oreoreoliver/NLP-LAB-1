@@ -18,6 +18,8 @@ python handoff/module4/build_report.py --dsh-run runs/dsh/<run_id> --output-dir 
 
 ### 收到模块三核查结果后
 
+将本轮的 `citation_evidence.jsonl` 和所读 PDF 按 `fulltext.local_file` 放在同一交接目录。模块三的 `supported` 片段须通过 `classification.status=accepted` 且无需补查，账本保留分类原文和理由。已定位但仍有未决片段的论文对沿用 `not_checked`，逐处统计通过核验的标签，正文定位按一篇计。候选标签仅供复核。
+
 ```powershell
 python handoff/module4/build_report.py `
   --input handoff/module3/citation_evidence.jsonl `

@@ -14,6 +14,8 @@
    python evaluation/prepare.py freeze --ledger report/<run_id>/sample.jsonl --contexts contexts.jsonl --output-dir evaluation/<run_id>
    ```
 
+   若使用模块三 `classify.py` 导出的逐片段文件，将上方的 `--contexts contexts.jsonl` 替换为 `--module3-contexts runs/module3/classification/<批次>/contexts.jsonl`。程序按账本的证据键、短引和 PDF 页码核对片段，按论文对汇总共同输入。无片段的论文对保留空数组。共同输入包含题名、版本、标签定义、全文获取状态、引用标记、页码、短引和上下文。
+
 2. A 拿 `annotate_A.html`，B 拿 `annotate_B.html`。如有 `sources/`，给两人各附一份，解压后保持它和页面同级。两人分别用浏览器打开自己的页面，点击「冻结 PDF」查看同一版本。填写引用用途、短引和位置，页码填 PDF 从 1 开始的页序，非数字位置按章节记录。完成后点「导出结果」，将下载的 `annotations_A.jsonl` 和 `annotations_B.jsonl` 放回冻结目录，替换同名空白模板。浏览器暂存的草稿只在本机可用。
 
    手工标注时也可以从各自的页面打开原文，填写配套的空白 JSONL。`cases.jsonl` 由评测组织者保留，其中的 `fulltext_status` 用于核算样本覆盖情况。两份独立标注页只展示论文信息与来源。下面是一行虚构标注。

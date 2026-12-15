@@ -1,8 +1,26 @@
-# 学者引用调研智能体 · 检索模块交接
+# 学者引用调研智能体
 
-本仓库交付课程项目的前两块。第一块确认目标学者并选出有归属证据的代表作。第二块检索后续引用、安排正文核查顺序并核验引用作者的学术荣誉。**第三块从 `05_citing_candidates.json` 的 `fulltext_handoff` 接手**，定位引用论文中的原文，判断正面评价、方法采用或扩展。第四块依据正文证据汇总影响。
+从学者身份核验、代表作筛选和后续引用检索，到正文定位、引用性质判读与报告生成。点击星图中的引用论文可查看原文、页码、归因依据和作者荣誉来源。
 
-模块三、模块四的并行分工、证据字段、评测约定和真实 PDF 先导样例见 [并行开发资料包](handoff/PARALLEL_DEV_GUIDE.md)。
+## 离线试跑
+
+在仓库根目录使用 Python 3.10+。内置样例包含一份真实 PDF，可直接运行。
+
+```shell
+python -m pip install pypdf==7.3.1 beautifulsoup4
+python -B handoff/module3/pipeline.py
+```
+
+打开命令输出的 `report/dashboard/index.html`，点击 AgentGraph，可核对第 2、3 页两处成组引文和第 13 页参考条目。样例排除在正式统计之外。每次运行默认新建 `runs/offline/<时间>/`，其中 `module3/` 保存本次 PDF、逐对证据和逐处上下文，`report/` 保存报告、星图、证据账本和覆盖统计。
+
+已有检索结果时，将引用论文按 OpenAlex 短 ID 命名为 `W数字.pdf`，放入同一目录。以下两种输入任选其一，按实际路径替换。
+
+```shell
+python -B handoff/module3/pipeline.py --dsh-run runs/dsh/<run_id> --pdf-dir runs/pdf
+python -B handoff/module3/pipeline.py --input runs/demo/05_citing_candidates.json --pdf-dir runs/pdf --scholar-id A123
+```
+
+离线流程核对原文和位置，保留缺全文的论文对。引用性质待判读，合引归属不清时保留待复核状态。在线分类、已判读证据回填及双人标注分别见[模块三](handoff/module3/README.md)、[模块四](handoff/module4/README.md)和[评测协议](evaluation/PROTOCOL.md)。[并行开发资料包](handoff/PARALLEL_DEV_GUIDE.md)
 
 ## 1. 框架与工具
 
@@ -27,7 +45,9 @@ flowchart TD
     K -->|缺证据，收尾| M["记录已搜索未证实"]
     L --> N["合并全文优先候选与已核验的重要学者引用"]
     M --> N
-    N --> O["第三块定位引文原文，记录作用和证据"]
+    N --> O["匹配本地 PDF，定位文末条目和正文引文"]
+    O --> P["核对原文与页码，可逐处分类并复核合引"]
+    P --> Q["按论文对汇总证据，生成报告与引文星图"]
 ```
 
 | 工具 | 实现与决定 |
