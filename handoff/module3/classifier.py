@@ -38,8 +38,9 @@ def check(condition, message):
         raise ValueError(message)
 
 
-def verify_source(row, pdf_dir):
+def verify_source(row, pdf_dir, *, radius=280):
     """重读 PDF，重建引用位置。输入错误时不把内容发给模型。"""
+    check(type(radius) is int and 0 <= radius <= 2000, "上下文半径须为 0 到 2000 的整数")
     info = row["fulltext"]
     filename = info["local_file"]
     folder = Path(pdf_dir).resolve()
@@ -66,7 +67,7 @@ def verify_source(row, pdf_dir):
             "target_marker": ref["marker"], "evidence_key": hit["evidence_key"],
             "page": page, "marker": hit["marker"], "excerpt": hit["excerpt"],
             "grouped": original["attribution_status"] == "grouped_attribution_ambiguous",
-            "context": text[max(0, start-280):start+len(hit["excerpt"])+280],
+            "context": text[max(0, start-radius):start+len(hit["excerpt"])+radius],
         })
     return tasks
 

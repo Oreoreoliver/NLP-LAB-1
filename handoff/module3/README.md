@@ -14,14 +14,16 @@
 
 | 文件 | 主要职责 |
 | --- | --- |
+| [fulltext_tools.py](fulltext_tools.py) | 按本轮论文对列举任务、获取全文、定位引用、复核指定上下文。批量与单项操作共享同一套文件获取和定位逻辑。 |
 | [pipeline.py](pipeline.py) | 从检索 JSON 或 DSH 运行目录读取队列，默认复核本地 PDF，可选补取公开全文，生成证据、上下文、报告与星图。 |
 | [downloader.py](downloader.py) | 从 OpenAlex 的位置记录构造候选地址，校验下载及跳转，验证可提取文本后保存 PDF 和来源记录。 |
-| [main.py](main.py) | 定位入口。`main()` 读取参数并遍历论文对，`analyze()` 组织 PDF 解析、作者重合检查和引用定位。缺少 PDF 或解析失败时仍保留该论文对。 |
+| [main.py](main.py) | 定位入口。`load_fulltext()` 负责读取 PDF 和核对作者，`locate_in_text()` 负责定位，`analyze()` 保留原来的离线调用方式。缺少 PDF 或解析失败时仍保留该论文对。 |
 | [input_loader.py](input_loader.py) | `load_pairs()` 统一 OpenAlex ID、连接交接队列与论文详情、按论文对去重。`load_relations()` 关联署名和版本记录。`find_pdf()` 通过引用论文 ID 或 arXiv 编号匹配本地文件。 |
 | [pdf_parser.py](pdf_parser.py) | `parse_pdf()` 逐页提取文本，记录 SHA-256、页数、解析器和可识别的 arXiv 版本。`clean_text()` 统一字符、空白和跨行断词。 |
 | [citation_locator.py](citation_locator.py) | `match_reference()` 在文末按题名匹配唯一条目。`numbers()` 解析单个、成组及范围编号。`locate()` 仅在参考文献标题之前查找引文，调用 `excerpt_for()` 提取短引。 |
 | [classify.py](classify.py) | 分类入口。`prepare()` 检查论文对、证据编号和原文，默认导出上下文。`--live` 下由 `live_client()` 建立连接，`classify_row()` 逐处请求、记录响应并汇总状态。 |
 | [classifier.py](classifier.py) | 定义六类标签和提示词。`verify_source()` 重读 PDF 并复核证据，`request_model()` 发送单次请求，`validate_reply()` 检查返回格式、编号、短引和标签，保留待复核项。 |
+| [tests/test_fulltext_tools.py](tests/test_fulltext_tools.py) | 覆盖 12 项工具接口测试，包括 DSH 队列范围、分页、上下文半径、证据错配、换版检测与批处理一致性。 |
 | [tests/test_module3.py](tests/test_module3.py) | 覆盖真实样例、编号变化、作者年份歧义、范围引用、文末误匹配、缺失或损坏的 PDF 以及构造的交接队列。 |
 | [tests/test_classifier.py](tests/test_classifier.py) | 覆盖多标签、异常回复、证据篡改、指纹变化、归因不明和请求失败。接口通过内存模拟，不访问外部模型。 |
 | [tests/test_downloader.py](tests/test_downloader.py) | 用真实 PDF 和模拟 HTTP 响应覆盖本地优先、下载与缓存、异常回退、版本冲突及报告生成。 |
@@ -74,6 +76,46 @@
 python -B handoff/module3/pipeline.py --dsh-run runs/dsh/<run_id> --pdf-dir runs/pdf --download
 python -B handoff/module3/pipeline.py --input runs/demo/05_citing_candidates.json --download
 ```
+
+### Stage 5.2 单对论文核查工具
+
+[fulltext_tools.py](fulltext_tools.py) 提供 Python 接口和命令行入口。一个 `FulltextTools` 实例绑定一份检索队列。单项操作返回可以转成 JSON 的字典，默认离线，不触发模型调用，也不修改原始检索记录。批量归档与报告仍由 `pipeline.py` 负责。
+
+| Python 方法 | 命令 | 输出与边界 |
+| --- | --- | --- |
+| `list_fulltext_tasks(offset=0, limit=20)` | `list` | 列出本轮任务的论文题名、署名重合及版本线索。返回 `total`、`tasks`、`next_offset`。每页 1 至 100 项，列举时不读取 PDF。 |
+| `fetch_fulltext(task_id)` | `fetch` | 获取并解析 PDF，返回 `fulltext` 元数据、页数、版本、哈希或失败原因。不会查找正文引用。 |
+| `locate_citation(task_id)` | `locate` | 返回参考条目、正文片段及位置，每处命中有唯一的 `evidence_key`。合引保留待复核状态。 |
+| `read_citation_context(task_id, evidence_key, radius=280, expected_sha256=None)` | `context` | 复核文件指纹、页码、标记、偏移及短引。只返回指定片段和同页上下文。半径是短引前后各自最多保留的规范化字符数，范围 0 至 2000。 |
+
+```python
+from handoff.module3.fulltext_tools import FulltextTools
+
+tools = FulltextTools()  # 内置样例
+for task in tools.list_fulltext_tasks()["tasks"]:
+    key = task["task_id"]
+    row = tools.locate_citation(key)
+    for hit in row["occurrences"]:
+        context = tools.read_citation_context(
+            key, hit["evidence_key"], radius=500, expected_sha256=row["fulltext"]["sha256"]
+        )
+        print(context["page"], context["marker"], context["grouped"])
+```
+
+内置样例对应的命令行调用如下。每条命令独立运行，输出 JSON。
+
+```shell
+python -B -m handoff.module3.fulltext_tools list
+python -B -m handoff.module3.fulltext_tools fetch --task-id W2882101086-W2946824041
+python -B -m handoff.module3.fulltext_tools locate --task-id W2882101086-W2946824041
+python -B -m handoff.module3.fulltext_tools context --task-id W2882101086-W2946824041 --evidence-key W2882101086-W2946824041-001 --radius 500
+```
+
+- 独立输入用 `--input`，DSH 目录用 `--dsh-run`。后者读取同轮的 01、05 及可用的 11，自动附上 `run_id`，不能另传学者 ID。目录与文件路径由本地调用方配置，单项操作仅接收队列中的编号。
+- `task_id` 由代表作 ID 和引用论文 ID 构成。不同运行可能出现同一编号，跨轮关联还需核对 `run_id`。引文编号直接取自 `occurrences`，作者年份制可能含 `-AY-`。
+- `--pdf-dir` 指定本地 PDF 目录，`--download` 允许公开下载及缓存。只启用下载时才使用 `--cache-dir`。缺 PDF 时 `fetch` 与 `locate` 保留失败状态，`context` 无法凭空补出原文。
+- 同一实例发现同一引用论文的 PDF 指纹改变时停止核查。跨命令复查可给 `context` 传入上次 `fulltext.sha256` 对应的 `--expected-sha256`。单项接口不保存会话状态，主动换版本、决策记录和 MCP 注册留给后续阶段。
+- 扩大上下文仅增加同页文本，不改变证据标签。即使返回 `grouped=true` 的片段包含积极表述，也不能直接认定是对目标论文的评价。
 
 ## 运行接口
 
@@ -156,4 +198,4 @@ python -B handoff/module3/classify.py --input runs/demo/citation_evidence.jsonl 
 
 两处均保留成组归因不明状态。引用论文作者中包含目标学者 Lu Chen，样例不计为独立外部认可，也不进入正式统计。[人工整理的试跑记录](../pilot/citation_context_pilot.json) 仅作对照，包含第 2 页示例，程序不从中读取定位答案。
 
-当前验证覆盖真实 PDF 的离线定位、模拟 HTTP 下载与缓存复用、模拟上游生成的 DSH 交接、署名关系和版本线索传递、报告生成及模拟模型回复。上游交接约定见 [并行开发指南](../PARALLEL_DEV_GUIDE.md)，项目级运行方式见 [仓库 README](../../README.md)。
+当前验证覆盖单对工具与批处理结果的一致性、真实 PDF 的离线定位、模拟 HTTP 下载与缓存复用、模拟上游生成的 DSH 交接、署名关系和版本线索传递、报告生成及模拟模型回复。上游交接约定见 [并行开发指南](../PARALLEL_DEV_GUIDE.md)，项目级运行方式见 [仓库 README](../../README.md)。

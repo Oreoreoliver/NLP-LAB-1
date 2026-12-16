@@ -25,7 +25,8 @@ def pilot_scholar_id():
     return None
 
 
-def analyze(pair, directory, scholar_id, is_pilot):
+def load_fulltext(pair, directory, scholar_id, is_pilot):
+    """组装论文对并解析文件。缺全文或文件损坏时保留记录。"""
     paper = pair["paper"]
     authors = paper.get("authors") or []
     relation = pair.get("citation_relation")
@@ -56,17 +57,24 @@ def analyze(pair, directory, scholar_id, is_pilot):
     path = find_pdf(pair, directory)
     if not path:
         row["fulltext"]["reason"] = "本地未找到匹配的 PDF，尚未尝试在线获取"
-        return row
+        return row, []
     try:
         pages, info = parse_pdf(path)
     except Exception as exc:
         # 批量读取时，单个损坏的 PDF 不能中断其他论文对。
         row["fulltext"].update(status="unreadable", local_file=path.name,
                                reason=f"{type(exc).__name__}: {exc}")
-        return row
+        return row, []
     row["fulltext"].update(info)
-    key = short_id(pair["target_work_id"]) + "-" + short_id(pair["citing_work_id"])
-    reference, hits, status = locate(pages, pair["target_title"], key)
+    return row, pages
+
+
+def locate_in_text(row, pages):
+    """给新建的证据行补上引用位置，不重复读取 PDF。"""
+    if row["fulltext"]["status"] != "parsed":
+        return row
+    key = short_id(row["target_work_id"]) + "-" + short_id(row["citing_work_id"])
+    reference, hits, status = locate(pages, row["target_title"], key)
     row["reference_match"] = reference
     if reference["status"] == "matched" and not reference["marker"].startswith("["):
         row["decision_trace"].append({
@@ -78,6 +86,11 @@ def analyze(pair, directory, scholar_id, is_pilot):
     row["occurrences"] = hits
     row["citation_context"]["status"] = status
     return row
+
+
+def analyze(pair, directory, scholar_id, is_pilot):
+    """保留原有单对论文的离线接口。"""
+    return locate_in_text(*load_fulltext(pair, directory, scholar_id, is_pilot))
 
 
 def main():
