@@ -2,7 +2,7 @@
 
 模块三接收模块二筛选出的「代表作 × 后续引用论文」，从后续论文的 PDF 中找到引用位置和原文，向模块四提供可回查的证据。代码位于 `handoff/module3/`。
 
-**当前范围**：本地 PDF 定位、可选的公开 PDF 补取、原文复核和单轮模型分类。下载和离线复核都不需要 DeepSeek API Key。在线分类已通过模拟接口测试，尚未验证真实模型调用。DSH 自主补查及生态影响调查的自动化仍待接入。
+**当前范围**：本地 PDF 定位、公开 PDF 补取、可选的证据触发规则补查、原文复核和单轮模型分类。下载和离线复核都不需要 DeepSeek API Key。在线分类已通过模拟接口测试，尚未验证真实模型调用。DSH 自主补查及生态影响调查的自动化仍待接入。
 
 | 对接方 | 交接内容 | 关键约定 |
 | --- | --- | --- |
@@ -14,6 +14,7 @@
 
 | 文件 | 主要职责 |
 | --- | --- |
+| [decision_trace.py](decision_trace.py) | 检查版本和题名线索、比较可核查证据、扩读合引，保存动作与停止依据。 |
 | [fulltext_tools.py](fulltext_tools.py) | 按本轮论文对列举任务、获取全文、定位引用、复核指定上下文。批量与单项操作共享同一套文件获取和定位逻辑。 |
 | [pipeline.py](pipeline.py) | 从检索 JSON 或 DSH 运行目录读取队列，默认复核本地 PDF，可选补取公开全文，生成证据、上下文、报告与星图。 |
 | [downloader.py](downloader.py) | 从 OpenAlex 的位置记录构造候选地址，校验下载及跳转，验证可提取文本后保存 PDF 和来源记录。 |
@@ -23,6 +24,7 @@
 | [citation_locator.py](citation_locator.py) | `match_reference()` 在文末按题名匹配唯一条目。`numbers()` 解析单个、成组及范围编号。`locate()` 仅在参考文献标题之前查找引文，调用 `excerpt_for()` 提取短引。 |
 | [classify.py](classify.py) | 分类入口。`prepare()` 检查论文对、证据编号和原文，默认导出上下文。`--live` 下由 `live_client()` 建立连接，`classify_row()` 逐处请求、记录响应并汇总状态。 |
 | [classifier.py](classifier.py) | 定义六类标签和提示词。`verify_source()` 重读 PDF 并复核证据，`request_model()` 发送单次请求，`validate_reply()` 检查返回格式、编号、短引和标签，保留待复核项。 |
+| [tests/test_decision_trace.py](tests/test_decision_trace.py) | 覆盖规则补查、换版边界、错误版本拒绝、停止条件、报告留痕和关闭补查的对照流程。 |
 | [tests/test_fulltext_tools.py](tests/test_fulltext_tools.py) | 覆盖 12 项工具接口测试，包括 DSH 队列范围、分页、上下文半径、证据错配、换版检测与批处理一致性。 |
 | [tests/test_module3.py](tests/test_module3.py) | 覆盖真实样例、编号变化、作者年份歧义、范围引用、文末误匹配、缺失或损坏的 PDF 以及构造的交接队列。 |
 | [tests/test_classifier.py](tests/test_classifier.py) | 覆盖多标签、异常回复、证据篡改、指纹变化、归因不明和请求失败。接口通过内存模拟，不访问外部模型。 |
@@ -50,7 +52,7 @@
 - **队列范围**：缺少 `fulltext_handoff` 时回退到 `candidates`，显式空数组表示该组没有任务。试跑输入走回退路径，`outside_budget` 不会自动加入。
 - **详情连接**：同组按 `citing_work_id` 查找，先查 `candidates`，再查 `important_scholar_citations`。重复 ID 采用首次出现的详情，不合并字段。队列 ID 找不到详情、ID 非法或目标题名为空会中止本批读取。
 - **关系文件** 仅当输入名为 `05_citing_candidates.json` 时读取同目录的 `11_citation_relations.json`。两者须来自同一轮检索。独立输入模式会将检索 JSON 和可用的关系文件同时写入输出目录，便于复跑。按两个作品 ID 联合匹配，冲突记录或类型错误会中止。缺少关系或没有该论文对时保留原有学者 ID 匹配。内置样例优先使用 `lu_chen_independent.json`，兼容旧的 `lu_chen.json`。
-- **关系含义** `target_author_present` 与 `original_coauthor_present` 分别表示目标学者本人和原作合作者参与署名。两项均为假也无法证明独立引用。`needs_version_check` 和 `possible_other_versions` 仅提供核查线索，当前流程不会自动切换版本。
+- **关系含义** `target_author_present` 与 `original_coauthor_present` 分别表示目标学者本人和原作合作者参与署名。两项均为假也无法证明独立引用。`needs_version_check` 和 `possible_other_versions` 仅提供核查线索，只有另有已归并版本或同一作品链接且启用补查时才可能换版。
 - **配对与追溯**：输入支持短 ID 或 OpenAlex URL，输出统一为完整 URL。同一引用论文涉及两篇代表作时保留两对。`pipeline.py --dsh-run` 在证据中保留上游 `run_id`。单独的 JSON 输入不推断运行编号，队列标志和荣誉来源由同轮原始数据提供。
 
 ### PDF 与引用标记
@@ -61,7 +63,7 @@
 
 ### Stage 5.1 公开全文补取
 
-`pipeline.py` 默认离线。`--download` 启用后，按本地文件、缓存、公开候选地址的顺序获取引用论文。缺失或无法解析的本地文件才会触发补取。已解析但没有定位到引用时，仍保留原文核查状态。该流程没有调用分类模型，也没有执行 DSH 自主决策。
+`pipeline.py` 默认离线。`--download` 启用后，按本地文件、缓存、公开候选地址的顺序获取引用论文。缺失或无法解析的本地文件才会触发补取。已解析但没有定位到引用时，默认保留原文核查状态，开启规则补查后按下文处理。该流程没有调用分类模型，也没有执行 DSH 自主决策。
 
 | 项目 | 行为 |
 | --- | --- |
@@ -114,8 +116,41 @@ python -B -m handoff.module3.fulltext_tools context --task-id W2882101086-W29468
 - 独立输入用 `--input`，DSH 目录用 `--dsh-run`。后者读取同轮的 01、05 及可用的 11，自动附上 `run_id`，不能另传学者 ID。目录与文件路径由本地调用方配置，单项操作仅接收队列中的编号。
 - `task_id` 由代表作 ID 和引用论文 ID 构成。不同运行可能出现同一编号，跨轮关联还需核对 `run_id`。引文编号直接取自 `occurrences`，作者年份制可能含 `-AY-`。
 - `--pdf-dir` 指定本地 PDF 目录，`--download` 允许公开下载及缓存。只启用下载时才使用 `--cache-dir`。缺 PDF 时 `fetch` 与 `locate` 保留失败状态，`context` 无法凭空补出原文。
-- 同一实例发现同一引用论文的 PDF 指纹改变时停止核查。跨命令复查可给 `context` 传入上次 `fulltext.sha256` 对应的 `--expected-sha256`。单项接口不保存会话状态，主动换版本、决策记录和 MCP 注册留给后续阶段。
+- 同一实例发现同一引用论文的 PDF 指纹改变时停止核查。跨命令复查可给 `context` 传入上次 `fulltext.sha256` 对应的 `--expected-sha256`。单项命令之间不保存会话状态。换版及停止记录见下节。MCP 注册留给后续阶段。
 - 扩大上下文仅增加同页文本，不改变证据标签。即使返回 `grouped=true` 的片段包含积极表述，也不能直接认定是对目标论文的评价。
+
+### Stage 5.3 证据触发的规则补查
+
+批量入口为 `pipeline.py --follow-up`。不带该参数时沿用 Stage 5.2 的初始定位流程。单项入口为 `FulltextTools.review_citation(task_id, max_versions=2)`，返回 `evidence` 和 `followup_contexts`。原来的四个单项接口仍读取初始材料。切换版本后，复查以本次归档的文件和指纹为准。
+
+```shell
+python -B handoff/module3/pipeline.py --follow-up
+python -B -m handoff.module3.fulltext_tools review --task-id W2882101086-W2946824041
+python -B handoff/module3/pipeline.py --dsh-run runs/dsh/<run_id> --pdf-dir runs/pdf --download --follow-up --max-versions 2
+```
+
+| 触发条件 | 处理动作 | 停止依据 |
+| --- | --- | --- |
+| 全文不可读或缺失 | 从上游已归并 ID 和同一 arXiv 编号查找本地版本。仅在 `--download` 下补试未尝试的公开地址 | 候选用尽或达到上限时保留未取得全文的结果 |
+| 未匹配参考条目或正文标记 | 在初始 PDF 中按规范化题名补查，识别到参考文献边界时排除文末，再对允许的候选重新定位 | 题名只作为线索。保留找不到参考条目与只匹配到参考条目两种状态 |
+| 找到正文合引 | 重查 PDF 指纹、原文、页内偏移，每处同页范围从前后各 280 字符扩大到 800 字符 | 只扩读一轮，仍需人工判断归因。标签保持为空 |
+| 已有可定位的单独引用 | 保存证据和页码 | 等待分类，停止继续寻找版本 |
+
+- `--max-versions` 的有效范围为 0 到 4，默认 2，限制初次获取之后额外尝试的候选数。设为 0 仍可执行题名补查和合引扩读。关闭整个补查流程时省略 `--follow-up`。
+- 备选 PDF 优先按本地文件名顺序核查，其次按原始检索链接顺序核查。不同下载入口使用独立缓存。相同指纹跳过，明确冲突的 arXiv 版本拒绝采用。证据完整度依次为无可读全文、可读全文、唯一参考条目、正文引用。仅当完整度提高时才换版，论文对 ID 不变。出现正文引用后停止继续换版。
+- `version_work_ids` 来自上游同一作品的归并记录。`possible_other_versions` 只表示待核实的线索，不单独作为换版依据。额外核查不会消除原有的年份或版本疑点。
+- `decision_trace` 含 `trigger`、`action`、`reason`、`result`，同轮 DSH 输入还保留 `run_id`。最后一条 `stop` 给出 `stop_code`。规则来源为 `rule_based_v1`，不会触发 DeepSeek 请求。这里的步骤条数不等于模型或 MCP 工具调用数。
+- 对照评测需要冻结同一批输入、初始 PDF 与模型设置。换版后的输出可与初始材料不同，`followup.initial_sha256` 可用于核对初始 PDF。单轮模型分类仍使用原有上下文，不会自动将扩读文本发给模型。真实 DSH 决策日志和模型消融实验需在后续阶段单独采集。
+
+| 本次运行目录下的文件 | 用途 |
+| --- | --- |
+| `module3/citation_evidence.jsonl` | 最终选用的证据、决策数组和 `followup` 摘要 |
+| `module3/decision_trace.jsonl` | 启用补查后每个步骤一行，可按代表作 ID、引用论文 ID 和运行编号追溯 |
+| `module3/contexts.jsonl` | 最终 PDF 上按默认范围复核的基础上下文 |
+| `module3/followup_contexts.jsonl` | 本轮额外扩读的文本、页码、证据编号、指纹和新增字符数，无合引则为空 |
+| `report/decision_trace.jsonl` | 模块四按账本汇总的决策记录，报告和星图可显示这些步骤 |
+
+内置 AgentGraph 样例可复现两次同页扩读和一次停止。该样例标记为 `pilot`，不进入正式统计。
 
 ## 运行接口
 

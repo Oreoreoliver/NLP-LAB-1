@@ -1,5 +1,6 @@
 """从检索队列和本地或公开 PDF 生成可离线复核的证据、报告与星图。"""
 import argparse
+from hashlib import sha256
 import json
 import shutil
 import sys
@@ -29,6 +30,9 @@ def main():
     parser.add_argument("--download", action="store_true", help="本地缺失或不可读时，从支持的公开站点补取 PDF")
     parser.add_argument("--cache-dir", type=Path, default=ROOT / "runs/cache/module3",
                         help="--download 使用的 PDF 缓存目录")
+    parser.add_argument("--follow-up", action="store_true", help="开启由证据触发的规则补查")
+    parser.add_argument("--max-versions", type=int, choices=range(5), default=2,
+                        help="补查最多检查多少个备选版本，默认 2")
     args = parser.parse_args()
     if args.dsh_run and args.selected_input:
         parser.error("DSH 运行使用同轮选篇记录，请移除 --selected-input")
@@ -59,18 +63,38 @@ def main():
             shutil.copyfile(relations, output / relations.name)
 
     rows = []
-    for row, source_dir in tools.iter_evidence():
+    expanded = []
+    records = (tools.iter_reviews(max_versions=args.max_versions) if args.follow_up
+               else ((row, directory, []) for row, directory in tools.iter_evidence()))
+    for row, source_dir, contexts in records:
+        expanded.extend(contexts)
         if args.download:
             info = row["fulltext"]
             print(row["citing_work_id"], info.get("source", "unavailable"), info.get("reason", ""))
         filename = row["fulltext"].get("local_file")
-        if filename and row["fulltext"]["status"] == "parsed" and not (folder / filename).exists():
-            shutil.copyfile(source_dir / filename, folder / filename)
+        if filename and row["fulltext"]["status"] == "parsed":
+            info = row["fulltext"]
+            destination = folder / filename
+            # 多篇代表作可能选择同一引用论文的不同版本，不能覆盖另一条证据。
+            if destination.exists() and sha256(destination.read_bytes()).hexdigest() != info["sha256"]:
+                destination = folder / (info["sha256"] + ".pdf")
+            if not destination.exists():
+                shutil.copyfile(source_dir / filename, destination)
+            if sha256(destination.read_bytes()).hexdigest() != info["sha256"]:
+                raise ValueError("归档 PDF 与定位时的指纹不一致")
+            info["local_file"] = destination.name
         rows.append(row)
 
     tasks = prepare(rows, folder)
     evidence = folder / "citation_evidence.jsonl"
-    for path, records in ((evidence, rows), (folder / "contexts.jsonl", tasks.values())):
+    outputs = [(evidence, rows), (folder / "contexts.jsonl", tasks.values())]
+    if args.follow_up:
+        trace = [step for row in rows for step in row["decision_trace"]]
+        outputs.extend([(folder / "decision_trace.jsonl", trace),
+                        (folder / "followup_contexts.jsonl", expanded)])
+        print(f"规则补查记录 {len(trace)} 条，扩读 {len(expanded)} 处。")
+        print("决策记录", folder / "decision_trace.jsonl")
+    for path, records in outputs:
         with path.open("w", encoding="utf-8") as stream:
             for record in records:
                 stream.write(json.dumps(record, ensure_ascii=False) + "\n")

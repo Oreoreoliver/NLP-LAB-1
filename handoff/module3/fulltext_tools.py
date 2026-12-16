@@ -147,6 +147,24 @@ class FulltextTools:
         return {"task_id": task_id, "run_id": self.run_id, "source_kind": row["source_kind"],
                 "sha256": info["sha256"], "radius": radius, **hit}
 
+    def _review(self, task_id, max_versions):
+        from handoff.module3.decision_trace import follow_up
+        if type(max_versions) is not int or not 0 <= max_versions <= 4:
+            raise ValueError("备选版本上限须为 0 至 4 的整数")
+        row, folder = self._read(task_id, locate=True)
+        return follow_up(self._pairs[task_id], row, folder, self.pdf_dir,
+                         self._downloader, max_versions=max_versions)
+
+    def review_citation(self, task_id, *, max_versions=2):
+        """补查单对论文，返回决策和扩读文本。原有四个接口仍读取初始材料。"""
+        row, _, contexts = self._review(task_id, max_versions)
+        return {"task_id": task_id, "evidence": row, "followup_contexts": contexts}
+
+    def iter_reviews(self, *, max_versions=2):
+        """批处理入口，同时返回选定版本所在目录，便于归档。"""
+        for task_id in self._pairs:
+            yield self._review(task_id, max_versions)
+
     def iter_evidence(self):
         """供 pipeline 逐对复制 PDF，路径仅在本地批处理中使用。"""
         for task_id in self._pairs:
@@ -155,7 +173,7 @@ class FulltextTools:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("list", "fetch", "locate", "context"))
+    parser.add_argument("action", choices=("list", "fetch", "locate", "context", "review"))
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--input", type=Path)
     source.add_argument("--dsh-run", type=Path)
@@ -169,6 +187,8 @@ def main():
     parser.add_argument("--expected-sha256", help="限定引用证据所用 PDF 的指纹")
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--max-versions", type=int, choices=range(5), default=2,
+                        help="review 额外检查的候选版本数，默认 2")
     args = parser.parse_args()
     if args.action != "list" and not args.task_id:
         parser.error("该操作需要 --task-id")
@@ -181,6 +201,8 @@ def main():
             result = tools.list_fulltext_tasks(args.offset, args.limit)
         elif args.action == "fetch":
             result = tools.fetch_fulltext(args.task_id)
+        elif args.action == "review":
+            result = tools.review_citation(args.task_id, max_versions=args.max_versions)
         elif args.action == "locate":
             result = tools.locate_citation(args.task_id)
         else:

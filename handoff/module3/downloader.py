@@ -9,9 +9,6 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 import requests
 
-from scholar_profile_v2.config import HostPolicy
-from scholar_profile_v2.http_client import HostGate
-
 if __package__:
     from .input_loader import short_id, work_id
     from .pdf_parser import parse_pdf
@@ -83,6 +80,9 @@ def candidates(paper):
 
 
 def _stream(url, dest, gates):
+    from scholar_profile_v2.config import HostPolicy
+    from scholar_profile_v2.http_client import HostGate
+
     for hop in range(MAX_REDIRECTS + 1):
         host = urlsplit(url).hostname
         if host not in gates:
