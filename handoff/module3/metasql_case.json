@@ -1,0 +1,35 @@
+{
+  "title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations",
+  "doi": "10.18653/v1/2021.acl-long.198",
+  "paper": "https://aclanthology.org/2021.acl-long.198/",
+  "paper_pdf": "https://aclanthology.org/2021.acl-long.198.pdf#page=1",
+  "homepage": "https://www.cs.sjtu.edu.cn/en/jiaoshiml/chenlu.html",
+  "authors": [
+    "Ruisheng Cao",
+    "Lu Chen",
+    "Zhi Chen",
+    "Yanbin Zhao",
+    "Su Zhu",
+    "Kai Yu"
+  ],
+  "original_repo": "https://github.com/X-LANCE/text2sql-lgesql",
+  "project": "Kaimary/MetaSQL",
+  "project_paper": "https://doi.org/10.1109/ICDE60146.2024.00143",
+  "project_authors": [
+    "Yuankai Fan",
+    "Zhenying He",
+    "Tonghui Ren",
+    "Can Huang",
+    "Yinan Jing",
+    "Kai Zhang",
+    "X. Sean Wang"
+  ],
+  "readme": "https://github.com/Kaimary/MetaSQL/blob/main/README.md",
+  "location": "Training / Multi-label Classification Model",
+  "checked_at": "2026-12-16",
+  "quote": "We implemented the multi-label classification model based on the original Lgesql code base",
+  "basis": "MetaSQL 的训练说明指向 LGESQL 源码仓库，并说明其多标签分类器基于该代码实现。原仓库标注了 LGESQL 论文全名。两篇论文的署名名单没有同名作者。",
+  "identity_basis": "LGESQL 论文首页的作者、交大单位和联系邮箱与学院主页相符。仅据姓名无法解决数据库编号差异，保留两处编号供核查。",
+  "conclusion": "MetaSQL 项目说明其多标签分类器复用了 LGESQL 代码，并将解码部分改为分类模型。",
+  "boundary": "该材料支持代码复用。无法据此推出生产部署、用户规模、性能提升或两个团队完全独立。"
+}
