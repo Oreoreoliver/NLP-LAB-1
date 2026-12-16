@@ -131,6 +131,22 @@ def collect_verified_catalog(args, ctx, decision):
             except ctx.http_error as error:
                 diagnostics.append({"provider": f"openalex_{field}_lookup", "error": type(error).__name__,
                                     "dois" if field == "doi" else "work_ids": batch})
+                # OpenAlex meters list queries separately from exact Work ID lookups.
+                if field != "openalex" or error.status != 429:
+                    continue
+                for work_id in batch:
+                    lookup = {"provider": "openalex_work", "work_id": work_id}
+                    diagnostics.append(lookup)
+                    try:
+                        record = http.get_json(f"{openalex.BASE_URL}/works/{work_id}")
+                    except ctx.http_error as lookup_error:
+                        lookup["error"] = str(lookup_error)
+                        continue
+                    if result_id(record) != work_id:
+                        lookup["error"] = "OpenAlex returned a different work ID"
+                        continue
+                    catalog.append(openalex._work(record))
+                    lookup["recovered_after"] = "HTTP 429"
                 continue
             catalog.extend(openalex._work(record) for record in data.get("results", [])
                            if result_id(record) in batch)

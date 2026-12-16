@@ -887,7 +887,12 @@ def _render_html(
                 _safe_link(row.get("target_url"), "代表作记录"),
                 _safe_link(resource_url, "项目主页") if source_url != resource_url else "",
                 _safe_link(source_url, "证据来源 ↗"),
+                _safe_link(row.get("author_url"), "作者主页 ↗"),
+                _safe_link(row.get("implementation_url"), "策略实现 ↗"),
+                _safe_link(row.get("configuration_url"), "训练配置 ↗"),
             ]
+            if related_id := row.get("related_evidence_id"):
+                links.append(f'<a href="#{_text(related_id)}">关联引文 {_text(related_id)}</a>')
             metrics = " · ".join(
                 f"{name} {_text(row[key])}" for key, name in (("stars", "星标"), ("forks", "派生仓库"), ("downloads", "下载量"))
                 if row.get(key) is not None
@@ -1007,7 +1012,21 @@ def build(
             key = work["openalex_id"]
             selected_works[_work_key(key) or key] = work
     pilot_group = json.loads(pilot_retrieval_input.read_text(encoding="utf-8")) if pilot_retrieval_input else None
+    auto_ecosystem = False
+    if ecosystem_input is None and input_path and not pilot_group:
+        sibling = input_path.with_name("ecosystem_evidence.jsonl")
+        if sibling.is_file():
+            ecosystem_input = sibling
+            auto_ecosystem = True
     ecosystem_records = _ecosystem_records(ecosystem_input, _pair_key(pilot_group)[0] if pilot_group else None)
+    if auto_ecosystem and not dsh_run:
+        targets = set(selected_works) | {_pair_key(row)[0] for row in rows if not _is_pilot(row)}
+        run_ids = {row["run_id"] for row in rows if row.get("run_id")}
+        for record in ecosystem_records:
+            if _pair_key(record)[0] not in targets or (
+                run_ids and record.get("run_id") and record["run_id"] not in run_ids
+            ):
+                record["exclusion_reason"] = "同目录的外部证据与本次代表作或运行不符"
     scope = _dsh_scope(dsh_run, selected_works, groups, rows + ecosystem_records) if dsh_run else None
     retrieval_groups = [pilot_group] if pilot_group else groups or []
     aliases = version_aliases(retrieval_groups)
@@ -1041,6 +1060,12 @@ def build(
     if selected_input:
         coverage["selection"] = _selection_scope(selected_payload, scope["min_citation_candidates"] if scope else None)
     coverage["provenance"] = _provenance(ledger, input_path, retrieval_input, selected_input)
+    confirmed = {(_pair_key(row)[0], hit["evidence_id"]) for row in ledger if not _is_pilot(row)
+                 for hit in row["occurrences"] if hit["confirmed_labels"]}
+    for record in ecosystem_records:
+        related_id = record.get("related_evidence_id")
+        if related_id and not record["exclusion_reason"] and (_pair_key(record)[0], related_id) not in confirmed:
+            record["exclusion_reason"] = "未找到本篇代表作对应的已确认正文证据"
     documented = [row for row in ecosystem_records if not row["exclusion_reason"]]
     coverage["ecosystem_impact"] = {
         "input_provided": ecosystem_input is not None,

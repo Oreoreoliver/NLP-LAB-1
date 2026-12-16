@@ -15,6 +15,12 @@ BYLINE = re.compile(
     rf"(?m)^[ \t]*[A-Z][\w'-]*(?: [\w'-]+)*? (?P<surname>[\w'-]+),\s+"
     rf"[^.]+?\s+and\s+[^.]+?\.\s+(?P<year>{YEAR})\.\s+"
 )
+# 姓在前、名缩写的条目，如 Chen, L.; Tan, B.; and Yu, K. 2018c.
+INITIALS_BYLINE = re.compile(
+    rf"(?m)^[ \t]*(?P<surname>[A-Z][\w'-]+),\s+[A-Z]\."
+    rf"(?:[,;]\s+(?:and\s+)?[\w'-]+,\s+[A-Z]\.){{2,}}\s+"
+    rf"(?P<year>{YEAR}|\({YEAR}\))\.\s+"
+)
 
 
 def title_key(text):
@@ -28,8 +34,9 @@ def author_year_references(pages, heading_end, title):
     for page, text in enumerate(pages, 1):
         refs = text[max(heading_end, 0):]
         heading_end -= len(text) + 1
-        for entry in BYLINE.finditer(refs):
-            marker = f"{entry['surname']} et al. {entry['year']}"
+        for entry in (*BYLINE.finditer(refs), *INITIALS_BYLINE.finditer(refs)):
+            year = entry["year"].strip("()")
+            marker = f"{entry['surname']} et al. {year}"
             markers.append(marker)
             actual = clean_text(refs[entry.end():])[:len(title)]
             if actual.casefold() == title.casefold():
@@ -109,7 +116,7 @@ def excerpt_for(text, match):
 
 
 def author_year_grouped(text, match):
-    if len(re.findall(YEAR, match[0])) > 1:
+    if len(re.findall(YEAR, match[0])) > 1 or re.search(r"\d{4}[a-z],\s*[a-z]\b", match[0]):
         return True
     before, after = text[:match.start()], text[match.end():]
     # 括号中并列多篇，或叙述式引用由 and 连接。
@@ -133,6 +140,9 @@ def locate(pages, title, pair_key):
         pattern = GROUP
     else:
         author, year = marker.rsplit(" ", 1)
+        # 2018a,b 同时指向 2018a 和 2018b，必须保留整个标记。
+        if year[-1].isalpha():
+            year = rf"{year[:4]}(?:[a-z],\s*)*{year[-1]}(?:,\s*[a-z]\b)*"
         pattern = re.compile(rf"\b{re.escape(author)}(?:,? {year}\b| \({year}(?:[,;] {YEAR})*\))")
         pair_key += "-AY"
     hits = []

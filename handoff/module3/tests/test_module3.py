@@ -62,6 +62,22 @@ class TestModule3(unittest.TestCase):
         self.assertEqual(locate(["Park et al. (2021)." + refs], "A new method", "p")[2],
                          "reference_not_matched")
 
+    def test_abbreviated_years_match_only_listed_suffixes(self):
+        body = "See (Chen et al., 2018a,b, 2019) and (Chen et al. 2018c,b)."
+        refs = "References\nChen, L.; Tan, B.; Long, S.; and Yu, K. 2018b. My title."
+        _, hits, status = locate([body, refs], "My title", "p")
+        self.assertEqual([hit["marker"] for hit in hits],
+                         ["Chen et al., 2018a,b", "Chen et al. 2018c,b"])
+        self.assertEqual(status, "grouped_attribution_ambiguous")
+        self.assertEqual(locate([body, refs.replace("2018b", "2018d")], "My title", "p")[2],
+                         "citation_not_located")
+
+    def test_initials_with_parenthesized_year(self):
+        refs = "Bibliography\nChen, L., Tan, B., Long, S., and Yu, K. (2018). My title."
+        ref, hits, _ = locate(["Chen et al. (2018) used graphs.", refs], "My title", "p")
+        self.assertEqual(ref["marker"], "Chen et al. 2018")
+        self.assertEqual(hits[0]["marker"], "Chen et al. (2018)")
+
     def test_no_reference(self):
         self.assertEqual(locate(["Body [6]."], "Unknown", "p")[2], "reference_not_matched")
 

@@ -12,6 +12,7 @@ import sys
 from typing import Annotated, Literal
 from uuid import uuid4
 
+from dotenv import dotenv_values
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
 
@@ -367,4 +368,7 @@ async def finish_scholar_retrieval(run_id: str, reason: str) -> dict:
 
 
 if __name__ == "__main__":
+    # DSH 启动的 stdio 服务可能没有继承终端的环境变量。
+    if key := dotenv_values(ROOT / ".env").get("OPENALEX_API_KEY"):
+        os.environ.setdefault("OPENALEX_API_KEY", key)
     MCP.run(transport="stdio")

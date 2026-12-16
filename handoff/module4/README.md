@@ -84,6 +84,8 @@ PDF 在两个英文小写字母之间以连字符换行时，报告和评测都�
 
 `--ecosystem-input` 可选，接收模块三的生态影响 JSONL。每行支持 `target_work_id`、`resource_type`、`resource_url`、`external_user_or_project`、`connection_basis`、`evidence_excerpt`、`checked_at`、`allowed_conclusion`，并保留其他来源字段。可额外提供 `source_url` 或 `evidence_url` 作为证据来源链接。生态证据独立输出到 `ecosystem_evidence.jsonl`，自动生成的 `ecosystem_evidence_id` 基于完整记录稳定生成。`coverage.json` 中分别报告生态记录数和关联代表作数。没有生态输入时输出空 JSONL，不显示生态案例。
 
+正式报告默认读取正文输入同目录的 `ecosystem_evidence.jsonl`，显式指定的 `--ecosystem-input` 优先。自动读取时核对代表作及已有的运行编号。经后续论文追到实现时，可在 `related_evidence_id` 填入同一代表作已确认的正文证据编号。报告和看板将链接到该处原文，缺少对应依据的记录会注明排除原因。
+
 只有上述八项完整且资源地址、已填写的证据来源均为有效 HTTP(S) 链接的正式记录进入 `record_count`。原文就在资源页时可省略证据来源。可选的 `target_url` 指向代表作原文，省略时根据有效的 OpenAlex 作品 ID 链接到论文记录。报告和看板按规范化代表作 ID 归组，通过同一条 `X-` 编号双向定位。星标、派生仓库和下载量作为传播指标单列。链接可访问性和语义归因由模块三核查。
 
 练习样例和材料不全的记录保留在输出中，`exclusion_reason` 说明原因，`excluded_count` 汇总排除数量。只有同时指定 `--pilot-retrieval-input` 时，材料完整且与该试跑代表作匹配的练习记录才以 `pilot_preview` 展示。正式统计始终排除练习记录。

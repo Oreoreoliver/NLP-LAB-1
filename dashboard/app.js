@@ -196,7 +196,11 @@
     allowed_conclusion: true,
     source_url: true,
     evidence_url: true,
+    author_url: true,
+    implementation_url: true,
+    configuration_url: true,
     ecosystem_evidence_id: true,
+    related_evidence_id: true,
     stars: true,
     forks: true,
     downloads: true
@@ -580,7 +584,8 @@
 
     var excerpt = hasText(occurrence.excerpt) ? occurrence.excerpt : "";
     var quote = excerpt;
-    if (compact && occurrence.marker && excerpt.length > 240) {
+    // 评价依据可能在引文标记的下一句。
+    if (compact && occurrence.marker && excerpt.length > 240 && !confirmed.includes("positive_evaluation")) {
       var sentences = new Intl.Segmenter("zh-CN", { granularity: "sentence" }).segment(excerpt);
       var matches = Array.from(sentences).filter(item => item.segment.includes(occurrence.marker));
       if (matches.length === 1) quote = matches[0].segment.trim();
@@ -1250,6 +1255,11 @@
     });
   }
 
+  function pendingLabel(stars) {
+    var pending = stars.filter(star => !star.ledgerRow);
+    return pending.length && pending.every(star => star.handoff === false) ? "未纳入核查" : "待核查";
+  }
+
   function renderFacets() {
     var target = currentTarget();
     var outcomeSelect = document.getElementById("control-outcome");
@@ -1270,6 +1280,7 @@
     outcomeSelect.value = state.filters.outcome;
     document.querySelectorAll(".outcome-bar button").forEach(button => {
       var key = button.dataset.value;
+      if (key === "pending") button.firstChild.textContent = pendingLabel(candidates) + " ";
       button.setAttribute("aria-pressed", String(state.filters.outcome === key));
       var count = key === "all" ? candidates.length :
         candidates.filter(star => star.outcomes.includes(key)).length;
@@ -1334,13 +1345,22 @@
     document.getElementById("overview-flow").hidden = !scope.length;
     document.getElementById("overview-total").textContent = scope.length;
     document.getElementById("overview-unit").textContent = mixed ? "正式候选" : "引用候选";
+    var ecosystem = document.getElementById("overview-ecosystem");
+    var related = (state.data.ecosystem || []).filter(record =>
+      !record.exclusion_reason && normalizeWorkId(record.target_work_id) === target.id);
+    ecosystem.hidden = !related.length;
+    if (related.length) {
+      ecosystem.textContent = "论文之外的影响 · " + related.length + " 条 ↓";
+      ecosystem.dataset.jump = related[0].ecosystem_evidence_id;
+      ecosystem.href = "#" + ecosystem.dataset.jump;
+    }
     var report = document.getElementById("report-link");
     if (report) {
       var link = document.getElementById("overview-report");
       link.hidden = false;
       link.href = report.href;
     }
-    var groups = { positive: "正向影响", filtered: "背景或局限", unknown: "用途未知", pending: "待核查" };
+    var groups = { positive: "正向影响", filtered: "背景或局限", unknown: "用途未知", pending: pendingLabel(scope) };
     for (var [key, name] of Object.entries(groups)) {
       var count = scope.filter(star => star.outcomes.includes(key)).length;
       if (!count) continue;
@@ -1381,7 +1401,9 @@
     var mixed = pilotCount > 0 && pilotCount < total;
     var scope = mixed ? target.stars.filter(star => !star.pilot) : target.stars;
     var located = scope.filter(star => ["reviewed", "grouped_ambiguous", "located_pending_review"].includes(star.progress)).length;
-    var positive = scope.filter(star => star.outcome === "positive").length;
+    var positives = scope.filter(star => star.outcome === "positive");
+    var positive = positives.length;
+    var overlap = positives.filter(star => star.ledgerRow.author_overlap?.length).length;
     var headline = "暂无引用候选";
     if (target.retrieval?.status === "query_failed") {
       headline = "引用检索失败";
@@ -1390,6 +1412,10 @@
       if (positive) {
         headline = positive + " 篇正向引用";
         countsNode.append(h("strong", { text: positive + " 篇有正向影响证据" }));
+        if (overlap) {
+          headline += "（" + overlap + " 篇作者重合）";
+          countsNode.append("其中 " + overlap + " 篇作者重合");
+        }
       } else if (!located) {
         headline = "正文引用未定位";
         countsNode.append("尚未定位到正文引用");
@@ -1472,7 +1498,7 @@
       addBar(LABEL_NAMES[label], "nature", "label:" + label, POSITIVE_LABELS.includes(label) ? "positive" : "filtered");
     });
     addBar("用途未知", "outcome", "unknown", "unknown");
-    addBar("待核查", "outcome", "pending", "pending");
+    addBar(pendingLabel(stars), "outcome", "pending", "pending");
     var link = document.getElementById("summary-report");
     link.hidden = !target.retrieval || !document.getElementById("report-link");
     link.href = "../report.html#work-" + encodeURIComponent(target.id);
@@ -1703,6 +1729,15 @@
     var hint = "点击中心看引用分布，点击星点看证据";
     if (target?.stars.some(star => star.scoreKnown)) hint = "越靠近中心，核查优先级越高";
     if (state.filters.nature !== "all") hint = "当前用途 · " + LABEL_NAMES[state.filters.nature.slice(6)];
+    if (state.filters.outcome === "unknown" && visible.length) {
+      var reasons = new Map();
+      for (var star of visible) {
+        var reason = star.progress === "located_pending_review" && star.confirmedLabels.length
+          ? "仅部分引文可归因" : progressName(star.progress);
+        reasons.set(reason, (reasons.get(reason) || 0) + 1);
+      }
+      hint = Array.from(reasons, ([name, count]) => name + " " + count + " 篇").join(" · ");
+    }
     document.querySelector(".plot-foot").textContent = hint;
 
     renderCore();
@@ -1947,7 +1982,8 @@
       children.push(h("p", { className: "note", text: "仍有引文待核查，仅统计已确认的片段。" }));
     }
     if (!star.ledgerRow) {
-      children.push(h("p", { className: "note note-empty", text: "这篇论文尚无正文核查记录。" }));
+      var note = star.handoff === false ? "这篇论文未纳入本轮全文核查。" : "这篇论文尚无正文核查记录。";
+      children.push(h("p", { className: "note note-empty", text: note }));
     } else if (!star.occurrences.length) {
       var fulltext = star.ledgerRow.fulltext || {};
       var reason = fulltext.failure_reason || fulltext.reason || fulltext.error;
@@ -2166,9 +2202,12 @@
     if (year) meta.push(h("span", { className: "index-year", text: year }));
     var author = star.authors.find(name => name.toLowerCase().includes(state.filters.query));
     if (author) meta.push(h("span", { className: "index-author", text: author }));
+    var statusText = star.confirmedLabels.length ? citationRole(star) : STAR_STATUS_SHORT[star.status];
+    if (!star.ledgerRow && star.handoff === false) statusText = "未纳入核查";
+    if (star.progress === "fulltext_unavailable") statusText = "未获全文";
     meta.push(h("span", { className: "index-status index-status-" + star.status }, [
       h("span", { className: "status-dot", attrs: { "aria-hidden": "true" } }),
-      h("span", { text: star.confirmedLabels.length ? citationRole(star) : STAR_STATUS_SHORT[star.status] })
+      h("span", { text: statusText })
     ]));
     if (star.verifiedHonors.length) meta.push(h("span", { className: "index-honor", text: star.verifiedHonors.map(honorTitle).join(" · ") }));
     if (star.ledgerRow?.author_overlap?.length) meta.push(h("span", { className: "overlap-yes", text: "作者重合" }));
@@ -2506,6 +2545,9 @@
       h("p", { className: "eco-meta", text: (record.pilot_preview ? "试跑资料 · 不计入正式统计 · " : "") +
         record.resource_type + " · " + record.checked_at }),
       h("p", { className: "allowed-conclusion", text: record.allowed_conclusion }),
+      record.related_evidence_id && document.getElementById("report-link")
+        ? h("a", { attrs: { href: "../report.html#" + record.related_evidence_id },
+          text: "关联引文 " + record.related_evidence_id + " ↗" }) : null,
       h("details", { className: "source-details" }, [
         h("summary", { text: "查看原文与关联依据" }),
         h("blockquote", { className: "excerpt", text: record.evidence_excerpt }),
@@ -2513,7 +2555,10 @@
         h("div", { className: "eco-links" }, [
           record.target_url ? linkNode(record.target_url, "代表作记录 ↗") : null,
           sourceUrl !== record.resource_url ? linkNode(record.resource_url, "项目主页 ↗") : null,
-          linkNode(sourceUrl, "证据来源 ↗")
+          linkNode(sourceUrl, "证据来源 ↗"),
+          record.author_url ? linkNode(record.author_url, "作者主页 ↗") : null,
+          record.implementation_url ? linkNode(record.implementation_url, "策略实现 ↗") : null,
+          record.configuration_url ? linkNode(record.configuration_url, "训练配置 ↗") : null
         ])
       ]),
       reach.length ? h("p", { className: "propagation-note", text: "传播指标（仅供参考） · " + reach.join(" · ") }) : null,

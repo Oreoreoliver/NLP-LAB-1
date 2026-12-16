@@ -85,7 +85,7 @@ $env:NLP_MCP_PYTHON = (Resolve-Path ./.venv/Scripts/python.exe).Path
 $env:NLP_PROFILES_REPO = (Resolve-Path ../Scholars-Profiles).Path
 ```
 
-若当前终端尚未配置 `DEEPSEEK_API_KEY`，可在 PowerShell 7 用 `$env:DEEPSEEK_API_KEY = Read-Host 'DeepSeek API Key' -MaskInput` 输入。OpenAlex 密钥可通过 `OPENALEX_API_KEY` 提供。已有上游检出时，把 `NLP_PROFILES_REPO` 指向对应目录。
+若当前终端尚未配置 `DEEPSEEK_API_KEY`，可在 PowerShell 7 用 `$env:DEEPSEEK_API_KEY = Read-Host 'DeepSeek API Key' -MaskInput` 输入。OpenAlex 密钥可通过 `OPENALEX_API_KEY` 提供。DSH 的 MCP 服务还支持在项目根目录的本地 `.env` 中填写 `OPENALEX_API_KEY=个人密钥`，重启服务后生效，已有环境变量优先。已有上游检出时，把 `NLP_PROFILES_REPO` 指向对应目录。
 
 `runs/` 是本地运行目录。新检出时，先生成俞凯的输入，再启动独立会话。
 

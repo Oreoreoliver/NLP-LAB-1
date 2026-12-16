@@ -673,6 +673,37 @@ class ModuleFourReportingTests(unittest.TestCase):
         self.assertNotIn("verified_honors", ledger[3])
         self.assertEqual(ledger[0]["citing_authors"], [])
 
+    def test_sibling_ecosystem_links_only_confirmed_passages_in_the_same_run(self):
+        paper = {**record("W22", occurrences=[{
+            "evidence_key": "method", "excerpt": "We extend [1].", "locator": {"page": 3},
+            "labels": ["extension"], "attribution_status": "attributed",
+        }]), "target_work_id": "W12", "run_id": "current"}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "reviewed.jsonl"
+            source.write_text(json.dumps(paper), encoding="utf-8")
+            output = root / "report"
+            build(source, output)
+            ledger = json.loads((output / "ledger.jsonl").read_text(encoding="utf-8"))
+            evidence_id = ledger["occurrences"][0]["evidence_id"]
+            resource = {
+                "target_work_id": "W12", "run_id": "current", "resource_type": "code",
+                "external_user_or_project": "A", "resource_url": "https://example.org/a",
+                "connection_basis": "Follow-up paper", "evidence_excerpt": "Training instructions",
+                "checked_at": "2026-12-16", "allowed_conclusion": "Published code",
+                "related_evidence_id": evidence_id,
+            }
+            records = [resource, {**resource, "run_id": "previous"}, {**resource, "target_work_id": "W13"},
+                       {**resource, "related_evidence_id": "E-missing"}]
+            (root / "ecosystem_evidence.jsonl").write_text(
+                "".join(json.dumps(item) + "\n" for item in records), encoding="utf-8")
+            impact = build(source, output)["ecosystem_impact"]
+            self.assertEqual((impact["record_count"], impact["excluded_count"]), (1, 3))
+            self.assertIn(f'href="#{evidence_id}">关联引文', (output / "report.html").read_text(encoding="utf-8"))
+            override = root / "explicit.jsonl"
+            override.write_text("", encoding="utf-8")
+            self.assertEqual(build(source, output, ecosystem_input=override)["ecosystem_impact"]["record_count"], 0)
+
     def test_ecosystem_excludes_pilot_and_incomplete_claims_but_keeps_the_source_rows(self):
         documented = {
             "target_work_id": "W12", "resource_type": "dataset", "resource_url": "https://example.org/data",

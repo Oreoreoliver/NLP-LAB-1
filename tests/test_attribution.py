@@ -63,6 +63,18 @@ class AttributionTests(unittest.TestCase):
         openalex._work.assert_called_once_with(payload["results"][0])
         self.assertEqual(verified, [work])
 
+        # The free list quota can be exhausted while individual works remain available.
+        rate_limit = OSError("HTTP 429")
+        rate_limit.status = 429
+        for response, expected in [(payload["results"][0], [work]), (payload["results"][1], []),
+                                   (OSError("HTTP 404"), [])]:
+            with self.subTest(single_work_response=response):
+                http.get_json.side_effect = [{}, rate_limit, response]
+                context.build_catalog.return_value = (identity, [], {}, [])
+                _, verified = collect_verified_catalog(args, context, SimpleNamespace(identity=identity))
+                http.get_json.assert_called_with("https://api.openalex.org/works/W1")
+                self.assertEqual(verified, expected)
+
     def test_orcid_only_accepts_self_dois(self):
         payload = {"group": [{"work-summary": [{
             "put-code": 123,
