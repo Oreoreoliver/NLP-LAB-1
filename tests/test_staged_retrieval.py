@@ -22,7 +22,7 @@ class StagedRetrievalTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         directory = Path(temp.name) / "run"
-        self.run = StagedRun(directory, Path(temp.name), Path(temp.name), write_json)
+        self.run = StagedRun(directory, Path(temp.name), write_json)
         self.run.result.mkdir(parents=True)
         self.state = {
             "seed_honors": [], "honor_sources": [

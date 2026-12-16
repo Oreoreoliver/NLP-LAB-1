@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from dotenv import dotenv_values
 from mcp.server.fastmcp import FastMCP
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,9 +42,13 @@ def run_summary(run_id):
     decisions = read_json(result / "06_decisions.json") or []
     substantive = [row for row in decisions if row["action"] not in {"review_citing_author_page", "read_citing_author_source"}]
     honor_checks = [row for row in decisions if row["action"] == "verify_discovered_honor"]
+    investigation = read_json(result / "09_author_investigation.json") or {}
     return {
         "run_id": run_id,
         "status": state["status"],
+        "nonoverlap_coverage": {k: v for k, v in investigation.get("progress", {}).items()
+                                if k not in {"next_leads", "unsearched_options_by_target"}},
+        "stop_basis": investigation.get("stop_basis"),
         "identity_status": identity.get("status"),
         "scholar": (identity.get("identity") or {}).get("display_name"),
         "representative_count": len(selected.get("works", [])),
@@ -97,10 +101,6 @@ async def run_scholar_retrieval(
     if homepage and not homepage.startswith(("https://", "http://")):
         raise ValueError("homepage must be a public HTTP(S) URL")
 
-    upstream = Path(os.environ.get("NLP_PROFILES_REPO") or ROOT.parent / "Scholars-Profiles").resolve()
-    if not (upstream / "xlab/skills/scholar_profile_v2/scripts/scholar_profile_v2").is_dir():
-        raise ValueError("set NLP_PROFILES_REPO to the Scholars-Profiles checkout")
-
     run_id = uuid4().hex
     run_dir = RUNS / run_id
     if input_config:
@@ -117,7 +117,7 @@ async def run_scholar_retrieval(
         }, ensure_ascii=False), encoding="utf-8")
 
     args = [
-        sys.executable, str(ROOT / "run_retrieval.py"), "--profiles-repo", str(upstream),
+        sys.executable, str(ROOT / "run_retrieval.py"),
         "--input", str(path), "--output-dir", str(run_dir / "result"),
         "--cache-dir", (os.environ.get("NLP_RETRIEVAL_CACHE") or str(ROOT / "runs" / ".cache")),
         "--representative-limit", str(representative_limit), "--citation-limit", str(citation_limit),
@@ -185,11 +185,8 @@ def staged_run(run_id):
     if not re.fullmatch(r"[0-9a-f]{32}", run_id):
         raise ValueError("use a run_id issued by resolve_identity")
     directory = RUNS / run_id
-    upstream = Path(os.environ.get("NLP_PROFILES_REPO") or ROOT.parent / "Scholars-Profiles").resolve()
-    if not (upstream / "xlab/skills/scholar_profile_v2/scripts/scholar_profile_v2").is_dir():
-        raise ValueError("set NLP_PROFILES_REPO to the Scholars-Profiles checkout")
-    return StagedRun(directory, upstream, Path(os.environ.get("NLP_RETRIEVAL_CACHE")
-                                                or ROOT / "runs/.cache"), write_run_json)
+    cache = Path(os.environ.get("NLP_RETRIEVAL_CACHE") or ROOT / "runs/.cache")
+    return StagedRun(directory, cache, write_run_json)
 
 
 def run_stage(run_id, operation, *args):
@@ -296,15 +293,21 @@ async def list_citing_authors(run_id: str, target_work_id: str,
 
 
 @MCP.tool()
+async def list_investigation_leads(run_id: str, offset: Annotated[int, Field(ge=0)] = 0) -> dict:
+    """At offset 0 review non-overlap evidence gaps and live next_leads. Page through the full pool and URL budget."""
+    return await asyncio.to_thread(run_stage, run_id, "investigation_leads", offset)
+
+
+@MCP.tool()
 async def list_citing_author_leads(run_id: str) -> dict:
     """Compare both author rankings for every representative work in one compact review."""
     return await asyncio.to_thread(run_stage, run_id, "author_review_overview")
 
 
 @MCP.tool()
-async def plan_citing_author_search(run_id: str, target_work_id: str, author_id: str) -> dict:
+async def plan_citing_author_search(run_id: str, target_work_id: str, author_id: str, reason: str = "") -> dict:
     """Get runtime identity anchors and institution-scoped web queries before choosing award terms."""
-    return await asyncio.to_thread(run_stage, run_id, "plan_author_search", target_work_id, author_id)
+    return await asyncio.to_thread(run_stage, run_id, "plan_author_search", target_work_id, author_id, reason)
 
 
 @MCP.tool()
@@ -319,15 +322,29 @@ async def read_citing_author_source(
     )
 
 
+class HonorJudgment(BaseModel):
+    """The model evaluates the connection between recipient, distinction and year."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    verdict: Literal["supported", "insufficient", "contradicted"]
+    recipient_quote: str = Field(max_length=300, description="Exact name as printed in a selected block, preserving order. Empty only for unresolved claims.")
+    honor_quote: str = Field(max_length=600, description="Short verbatim phrase in one selected block supporting the distinction. Do not translate or reword it.")
+    identity_reason: str = Field(min_length=1, max_length=500, description="Explain the link to this citing author using the provided identity anchors, and any homonym risks.")
+    year_reason: str = Field(min_length=1, max_length=500, description="Explain which text dates this award or why the year is unknown.")
+    honor_category: Literal["distinction", "other_award"] = Field(description="Society Fellow, academy member or medal vs other academic award.")
+    identity_block_ids: list[str] = Field(default_factory=list, description="Only for an additional identity_source_ref, cite name and alias blocks on that official profile.")
+
+
 @MCP.tool()
 async def verify_citing_author_evidence(
-    run_id: str, source_ref: str, block_ids: list[str], honor: str, award_year: int | None,
-    reason: str, identity_source_ref: str = "", author_alias: str = "",
+    run_id: str, source_ref: str, block_ids: list[str], honor: str,
+    award_year: Annotated[int, Field(ge=1900, le=2100)] | None, reason: str,
+    judgment: HonorJudgment, identity_source_ref: str = "", author_alias: str = "",
 ) -> dict:
-    """Verify and persist a claim grounded in original blocks read in this run."""
+    """Submit your semantic judgment about one claim. Use verbatim quotes. Explain why the honor belongs to the recipient in reason. Include every supporting block (name, affiliation, title, year). A null year remains unknown. Unresolved verdicts never score."""
     return await asyncio.to_thread(
         run_stage, run_id, "verify_author_evidence", source_ref, block_ids, decision_reason(honor),
-        award_year, decision_reason(reason), identity_source_ref, author_alias,
+        award_year, decision_reason(reason), identity_source_ref, author_alias, judgment.model_dump(),
     )
 
 
@@ -339,7 +356,7 @@ async def verify_discovered_honor(
     publishing_organization: str = "", official_linking_url: str = "",
     author_alias: str = "", identity_source_url: str = "",
 ) -> dict:
-    """Check an official source's exact research honor, identity, and timing. Leave unknown award dates null."""
+    """Legacy sessions only. New runs must use read_citing_author_source and verify_citing_author_evidence."""
     return await asyncio.to_thread(
         run_stage, run_id, "verify_discovered_honor", target_work_id, author_id,
         source_url, decision_reason(honor), award_year, decision_reason(search_query), decision_reason(reason),
@@ -361,10 +378,16 @@ async def record_citing_author_search(
 
 
 @MCP.tool()
-async def finish_scholar_retrieval(run_id: str, reason: str) -> dict:
-    """Record why no further follow-up is needed or possible and return the persisted artifacts."""
-    await asyncio.to_thread(run_stage, run_id, "finish", decision_reason(reason))
-    return run_summary(run_id)
+async def finish_scholar_retrieval(
+    run_id: str, reason: str,
+    stop_basis: Literal["auto", "diminishing_returns", "blocked", "user_scope"] = "auto",
+) -> dict:
+    """Finish or review unused budget and non-overlap leads. review_needed means the run is still open.
+    Use user_scope only if the user explicitly limited or cancelled investigation. After review, continue
+    searching or explicitly justify diminishing_returns or blocked using the remaining opportunities.
+    """
+    result = await asyncio.to_thread(run_stage, run_id, "finish", decision_reason(reason), stop_basis)
+    return result if isinstance(result, dict) else run_summary(run_id)
 
 
 if __name__ == "__main__":

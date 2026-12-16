@@ -4,7 +4,7 @@
     "affiliation": "Shanghai Jiao Tong University",
     "homepage": "https://coai-sjtu.github.io/"
   },
-  "reviewed_work_sources_file": "lu_chen_work_sources.json",
+  "publication_sources": ["acl_anthology"],
   "representative_limit": 3,
   "citation_limit": 5,
   "citation_screening": {

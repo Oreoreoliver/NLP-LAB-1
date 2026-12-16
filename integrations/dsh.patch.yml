@@ -8,7 +8,6 @@
         args: ['-u', 'integrations/dsh_mcp.py']
         cwd: !!js process.cwd()
         env:
-          NLP_PROFILES_REPO: !!js process.env.NLP_PROFILES_REPO || ''
           NLP_RETRIEVAL_CACHE: !!js process.env.NLP_RETRIEVAL_CACHE || ''
         toolCallTimeoutMs: 310000
         startupTimeoutMs: 20000

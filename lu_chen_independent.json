@@ -1,0 +1,27 @@
+{
+  "name": "Lu Chen",
+  "hints": {
+    "affiliation": "Shanghai Jiao Tong University",
+    "homepage": "https://www.cs.sjtu.edu.cn/en/jiaoshiml/chenlu.html",
+    "research_topics": [
+      "natural language processing",
+      "task-oriented dialogue",
+      "large language models"
+    ],
+    "dblp_pid": "69/157-2",
+    "openalex_id": "A5100605093",
+    "orcid": "0000-0001-8687-4806"
+  },
+  "representative_limit": 10,
+  "citation_limit": 10,
+  "citation_screening": {
+    "pool_limit": 40,
+    "discovery_limit": 200,
+    "honor_verification_limit": 40
+  },
+  "min_citation_candidates": 10,
+  "publication_sources": [
+    "acl_anthology"
+  ],
+  "research_focus": "Task-oriented dialogue, language models, semantic parsing and document understanding across career stages"
+}

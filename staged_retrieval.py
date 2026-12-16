@@ -10,7 +10,10 @@ from types import SimpleNamespace
 from urllib.error import URLError
 from uuid import uuid4
 
-from citation_screening import HONOR_WEIGHT, identifier, load_citation_scoring
+from investigation import audit_claims, build_leads, investigation_progress, overlaps, relations, validate_handoff
+from claim_scope import selected_proves
+from semantic_review import institutional_names, verify_model_judgment
+from citation_screening import HONOR_WEIGHT, identifier, load_citation_scoring, honor_category
 from evidence_followup import (
     follow_identity, institutional_candidates, normalized, official_host, page_soup,
     inspect_official_honor, institution_domains, preview_honor_source, verify_announcement,
@@ -56,7 +59,7 @@ def author_screening_coverage(registry, events):
     verified = {event.get("author_id") for event in events
                 if event.get("action") == "verify_discovered_honor" and event.get("outcome") == "verified"}
     authors = registry.get("authors", [])
-    viewed = {author_id for event in events if event.get("action") == "review_citing_author_page"
+    viewed = {author_id for event in events if event.get("action") in {"review_citing_author_page", "review_investigation_leads", "review_early_stop"}
               for author_id in event["visible_author_ids"]}
     overview = {(event["target_work_id"], event["order"]) for event in events
                 if event.get("action") == "review_citing_author_page" and event["offset"] == 0}
@@ -130,10 +133,9 @@ def possible_honor_entries(queue, citing_work_ids, award_year):
 
 
 class StagedRun:
-    def __init__(self, directory, upstream, cache_dir, write_json):
+    def __init__(self, directory, cache_dir, write_json):
         self.directory = directory
         self.result = directory / "result"
-        self.upstream = upstream
         self.cache_dir = cache_dir
         self.write = write_json
         self.run_id = directory.name
@@ -160,13 +162,14 @@ class StagedRun:
     def settings(self, state):
         args = SimpleNamespace(
             input_data=read_json(self.result / "input.json"), output_dir=self.result,
-            profiles_repo=self.upstream, cache_dir=self.cache_dir,
+            cache_dir=self.cache_dir,
         )
         # Reload the input settings from the run's frozen copy, including source data.
         args.screening = args.input_data["citation_screening"]
         args.honors = state["seed_honors"]
         args.honor_weight = 0 if state.get("separate_impact_evidence") else HONOR_WEIGHT
         args.scoring = state.get("citation_scoring")
+        args.overlap_aware = state.get("overlap_aware", False)
         args.honor_sources = state["honor_sources"]
         args.honor_page_limit = state["honor_page_limit"]
         args.reviewed_sources = state["reviewed_sources"]
@@ -194,7 +197,7 @@ class StagedRun:
         scoring = load_citation_scoring(settings.screening.get("citation_scoring", {}))
         settings.screening["citation_scoring"] = scoring
         state = {
-            "separate_impact_evidence": True,
+            "separate_impact_evidence": True, "semantic_review": True, "overlap_aware": True,
             "citation_scoring": scoring,
             "honor_verification_limit": settings.screening.get("honor_verification_limit"),
             "seed_honors": settings.honors, "honor_sources": settings.honor_sources,
@@ -348,15 +351,35 @@ class StagedRun:
         args = self.settings(state)
         identity = read_json(self.result / "01_identity.json")["identity"]
         results = []
+        args.screening["pool_limit"] = args.screening.get("discovery_limit", args.screening.get("pool_limit", 40))
         for row in read_json(self.result / "04_selected_works.json")["works"]:
             pool = read_json(self.result / f"pool_{row['openalex_id']}.json")
-            results.append(pool["initial_ranking"] if pool else self.query(
-                args, row["openalex_id"], row["title"], row["abstract"],
-                identity["openalex_id"] or identity["orcid"]
-            ))
+            previous = pool["initial_ranking"] if pool else {}
+            if previous and previous.get("pool_count", 0) >= min(
+                    previous.get("matched_count", 0), args.screening["pool_limit"]):
+                results.append(previous)
+                continue
+            expanded = self.query(args, row["openalex_id"], row["title"], row["abstract"],
+                                  identity["openalex_id"] or identity["orcid"])
+            if previous and expanded.get("status") == "query_failed":
+                self.log(stage="citation_search", action="expand_pool", outcome="failed",
+                         target_work_id=previous["target_work_id"], error=expanded["error"])
+                expanded = previous
+            results.append(expanded)
         self.write(self.result / "05_citing_candidates.json", results)
         if args.scoring:
             self.build_author_registry(args, results)
+            works = read_json(self.result / "04_selected_works.json")["works"]
+            flags = relations(works, results, identity)
+            self.write(self.result / "11_citation_relations.json", flags)
+            if args.overlap_aware and args.honors:
+                self.record_honors(args, results, [])
+            registry = read_json(self.result / "07_author_screening.json")
+            self.write(self.result / "09_author_investigation.json", {
+                "overlap_bonus_excluded": args.overlap_aware,
+                "source_limit": state.get("honor_verification_limit"),
+                "leads": list(build_leads(registry, flags)), "plans": [], "stop_reason": None})
+            self.write(self.result / "10_identity_evidence.json", [])
         self.transition(state, "citation_review")
         return self.citation_view(state)
 
@@ -378,8 +401,8 @@ class StagedRun:
                      if re.fullmatch(r"a[0-9]+", key))
         if ids:
             ctx = open_context(args)
-            for start in range(0, len(ids), 50):
-                batch = ids[start:start + 50]
+            for start in range(0, len(ids), 100):
+                batch = ids[start:start + 100]
                 try:
                     payload = ctx.http.get_json(f"{ctx.openalex.BASE_URL}/authors", params=ctx.openalex._params({
                         "filter": "ids.openalex:" + "|".join(batch), "per_page": len(batch),
@@ -461,8 +484,9 @@ class StagedRun:
         dynamic_checks = [event for event in events if event.get("action") == "verify_discovered_honor"]
         limit = state.get("honor_verification_limit")
         sources = honor_source_coverage(dynamic_checks)
+        used_urls = self.used_sources(events)
         return {"run_id": self.run_id, "stage": "citation_review", "queues": queues,
-                "remaining_discovered_checks": None if limit is None else max(0, limit - sources["distinct_sources"]),
+                "remaining_discovered_checks": None if limit is None else max(0, limit - len(used_urls)),
                 "dynamic_honor_coverage": dynamic_honor_coverage(dynamic_checks),
                 "honor_sources": sources,
                 "author_screening": author_screening_coverage(
@@ -508,6 +532,11 @@ class StagedRun:
 
     def record_honors(self, args, results, evidence):
         changes = []
+        excluded = {}
+        if getattr(args, "overlap_aware", False):
+            for r in read_json(self.result / "11_citation_relations.json"):
+                if overlaps(r):
+                    excluded.setdefault(r["target_work_id"], set()).add(r["citing_work_id"])
         for row in results:
             target = row["target_work_id"].rsplit("/", 1)[-1]
             pool = read_json(self.result / f"pool_{target}.json")
@@ -519,6 +548,7 @@ class StagedRun:
                 pool["records"], pool["target_metadata"], [*args.honors, *updated],
                 row["requested_limit"], previous=row["candidates"] + row["outside_budget"],
                 honor_weight=args.honor_weight, scoring=args.scoring,
+                overlapping_ids=excluded.get(row["target_work_id"], ()),
             )
             row.update(ranking)
             row["discovered_honors"] = updated
@@ -603,6 +633,41 @@ class StagedRun:
             } for entry in pending[offset:offset + 12]],
         }
 
+    @staticmethod
+    def used_sources(events):
+        return {event["source_url"].split("#")[0] for event in events
+                if event.get("action") in {"read_citing_author_source", "verify_discovered_honor"}}
+
+    def investigation_leads(self, offset=0):
+        state = self.require("citation_review")
+        data = read_json(self.result / "09_author_investigation.json")
+        events = read_json(self.events_path, [])
+        limit = state.get("honor_verification_limit")
+        page = data["leads"][offset:offset + 24]
+        registry = read_json(self.result / "07_author_screening.json")
+        searches = {e["author_id"] for e in events if e["action"] in {
+            "read_citing_author_source", "verify_discovered_honor", "record_citing_author_search"}
+            and e["outcome"] != "search_unavailable"}
+        covered = set()
+        reviewed = set()
+        for row in registry["authors"]:
+            if searches.intersection(row["identifiers"]):
+                covered.update(row["targets"])
+                reviewed.update(row["identifiers"])
+        progress = {}
+        if state.get("overlap_aware") and offset == 0:
+            progress = investigation_progress(registry, read_json(self.result / "11_citation_relations.json"),
+                                              read_json(self.result / "05_citing_candidates.json"), events)
+        visible = [p["author_id"] for p in page + progress.get("next_leads", [])]
+        self.log(stage="author_screening", action="review_investigation_leads", outcome="viewed",
+                 offset=offset, visible_author_ids=list(dict.fromkeys(visible)),
+                 nonoverlap_gaps=progress.get("without_nonoverlap_evidence"))
+        return {**progress, "leads": [dict(p, searched=p["author_id"] in reviewed) for p in page],
+                "next_offset": offset + len(page) if offset + len(page) < len(data["leads"]) else None,
+                "targets_without_search": sorted({t for row in registry["authors"] for t in row["targets"]} - covered),
+                "source_pages_left": None if limit is None else max(0, limit - len(self.used_sources(events))),
+                "coverage": author_screening_coverage(registry, read_json(self.events_path))}
+
     def author_review_overview(self):
         self.require("citation_review")
         rows = read_json(self.result / "05_citing_candidates.json")
@@ -640,7 +705,7 @@ class StagedRun:
         return {"run_id": self.run_id, "outcome": outcome,
                 "author_screening": author_screening_coverage(registry, read_json(self.events_path, []))}
 
-    def plan_author_search(self, target, author_id):
+    def plan_author_search(self, target, author_id, reason=""):
         state = self.require("citation_review")
         pool = read_json(self.result / f"pool_{target.rsplit('/', 1)[-1]}.json", {})
         authors = pool.get("initial_ranking", {}).get("authors_needing_review", [])
@@ -648,16 +713,30 @@ class StagedRun:
         if author is None:
             raise ValueError("choose an author from the original citation pool")
         ctx = open_context(self.settings(state))
-        affiliations = list(institution_domains(ctx, author, ()))
+        registry = read_json(self.result / "07_author_screening.json", {})
+        item = next((r for r in registry.get("authors", []) if author_id in r["identifiers"]), {})
+        history = [a for p in item.get("profiles", []) for a in p.get("affiliations") or [] if a.get("institution")]
+        history.sort(key=lambda a: max(a.get("years") or [0]), reverse=True)
+        affiliations = list(institution_domains(ctx, author, [{"affiliations": history[:3]}]))
         name = author["name"].replace('"', " ")
         identity = f'"{name}"'
         domains = list(dict.fromkeys(domain for _, _, domain in affiliations))
-        return {"author_id": author_id, "name": author["name"], "orcid": author.get("orcid"),
-                "institution_domains": domains,
+        plan = {"author_id": author_id, "name": author["name"], "orcid": author.get("orcid"),
+                "target_work_id": target, "model_reason": reason, "institution_domains": domains,
+                "identity_conflict": item.get("identity_conflict"),
+                "institutions": [a["institution"].get("display_name") for a in history[:3]],
+                "publication_names": list(dict.fromkeys(a.get("raw_author_name") for w in pool.get("records", [])
+                    for a in w["authors"] if author_id in author_review_keys(a) and a.get("raw_author_name")))[:6],
                 "identity_queries": [f"{identity} site:{domain} faculty" for domain in domains]
                 or [f"{identity} faculty official profile"],
                 "award_queries": [f'{identity} site:{domain} (fellow OR award OR 获奖)' for domain in domains]
                 or [f'{identity} (fellow OR award) official school news']}
+
+        path = self.result / "09_author_investigation.json"
+        data = read_json(path, {"plans": []})
+        data["plans"].append(plan)
+        self.write(path, data)
+        return plan
 
     def read_author_source(self, target, author_id, url, search_query, publishing_organization="",
                            awarding_organization="", official_linking_url=""):
@@ -676,7 +755,8 @@ class StagedRun:
             if (prior["target_work_id"], prior["author_id"], prior["source_url"], prior["inputs"]) == (target, author_id, url, inputs):
                 return prior
         limit = state.get("honor_verification_limit")
-        if limit is not None and url not in {r["source_url"] for r in reads} and len({r["source_url"] for r in reads}) >= limit:
+        used = self.used_sources(read_json(self.events_path, []))
+        if limit is not None and url.split("#")[0] not in used and len(used) >= limit:
             raise ValueError("configured honor_verification_limit exhausted")
         registry = read_json(self.result / "07_author_screening.json", {})
         profile = next((item for item in registry.get("authors", []) if author_id in item["identifiers"]), {})
@@ -689,6 +769,14 @@ class StagedRun:
             next_action = "select_original_evidence_or_find_identity_profile"
         else:
             next_action = "search_another_independent_official_source"
+        if state.get("semantic_review"):
+            audit["author_anchors"] = {
+                "name": author["name"], "raw_author_name": author.get("raw_author_name"),
+                "orcid": author.get("orcid"),
+                "institutions": sorted(institutional_names(author, profile.get("profiles", []))),
+                "identity_conflict": profile.get("identity_conflict", False),
+            }
+            audit["remaining_source_pages"] = None if limit is None else max(0, limit - len(used | {url.split("#")[0]}))
         record = {"source_ref": uuid4().hex, "target_work_id": target, "author_id": author_id, "name": author["name"],
                   "source_url": url, "search_query": search_query, "inputs": inputs, "next_action": next_action, **audit}
         self.write(path, [*reads, record])
@@ -699,8 +787,10 @@ class StagedRun:
         return record
 
     def verify_author_evidence(self, source_ref, block_ids, honor, year, reason,
-                               identity_source_ref="", author_alias=""):
-        self.require("citation_review")
+                               identity_source_ref="", author_alias="", judgment=None):
+        state = self.require("citation_review")
+        if state.get("semantic_review") and not judgment:
+            raise ValueError("new runs require a structured model judgment")
         reads = read_json(self.result / "08_citing_source_reads.json", [])
         selected = next((r for r in reads if r["source_ref"] == source_ref), None)
         if not selected or not selected["readable"]:
@@ -709,6 +799,7 @@ class StagedRun:
         if not block_ids or not set(block_ids) <= blocks.keys():
             raise ValueError("choose original block IDs returned by read_citing_author_source")
         identity_url = ""
+        identity = None
         if identity_source_ref:
             identity = next((r for r in reads if r["source_ref"] == identity_source_ref), None)
             if not identity or identity["author_id"] != selected["author_id"] or not identity["readable"]:
@@ -719,13 +810,17 @@ class StagedRun:
             selected["search_query"], reason, **selected["inputs"], author_alias=author_alias,
             identity_source_url=identity_url, selected_blocks=[blocks[block] for block in block_ids],
             source_ref=source_ref, expected_digest=selected["digest"], selected_block_ids=block_ids,
+            judgment=judgment, record=selected, identity_record=identity,
         )
 
     def verify_discovered_honor(self, target, author_id, url, honor, year, search_query, reason,
                                 awarding_organization="", award_date=None, publishing_organization="",
                                 official_linking_url="", author_alias="", identity_source_url="",
-                                selected_blocks=(), source_ref="", expected_digest="", selected_block_ids=()):
+                                selected_blocks=(), source_ref="", expected_digest="", selected_block_ids=(),
+                                judgment=None, record=None, identity_record=None):
         state = self.require("citation_review")
+        if state.get("semantic_review") and not (record and source_ref and judgment):
+            raise ValueError("submit a model judgment with verify_citing_author_evidence after reading the page")
         results = read_json(self.result / "05_citing_candidates.json")
         row = next((item for item in results if item["target_work_id"] == target), None)
         if row is None:
@@ -743,7 +838,8 @@ class StagedRun:
                          for event in checks}
         known_submissions = {event["source_url"].split("#", 1)[0] for event in checks}
         new_source = url.split("#", 1)[0] not in (known_submissions | prior_sources)
-        if limit is not None and new_source and len(prior_sources) >= limit:
+        used = self.used_sources(events)
+        if limit is not None and url.split("#")[0] not in used and len(used) >= limit:
             raise ValueError("configured honor_verification_limit exhausted")
         if any(event["author_id"] in author_review_keys(author) and event["source_url"] == url
                and normalized(event["proposed_honor"]) == normalized(honor)
@@ -751,6 +847,7 @@ class StagedRun:
                and event.get("identity_source_url", "") == identity_source_url
                and event.get("source_ref", "") == source_ref
                and event.get("selected_block_ids", []) == list(selected_block_ids)
+               and event.get("model_judgment") == judgment
                for event in checks):
             raise ValueError("this source and claim were already checked for the author")
         args = self.settings(state)
@@ -759,7 +856,12 @@ class StagedRun:
         profile = next((item for item in registry.get("authors", []) if author_id in item["identifiers"]), {})
         profiles = profile.get("profiles", [])
         inspection = {"reason": "identity_conflict", "evidence": [], "official": False, "readable": False}
-        if not profile.get("identity_conflict"):
+        if judgment is not None:
+            inspection = verify_model_judgment(
+                ctx, author, profile, reviewable, record, selected_block_ids, judgment, honor, year,
+                identity_record=identity_record, author_alias=author_alias,
+            )
+        elif not profile.get("identity_conflict"):
             inspection = inspect_official_honor(
                 ctx, reviewable, author, url, honor, year, profiles=profiles,
                 awarding_organization=awarding_organization, award_date=award_date,
@@ -767,13 +869,12 @@ class StagedRun:
                 author_alias=author_alias, identity_source_url=identity_source_url,
             )
         evidence = inspection.pop("evidence")
-        if expected_digest and inspection.get("digest") != expected_digest:
+        if judgment is None and expected_digest and inspection.get("digest") != expected_digest:
             inspection["reason"] = "document_changed"
             evidence = []
-        if evidence and selected_blocks:
-            choices = [normalized(text) for text in selected_blocks]
-            excerpts = [normalized(text) for item in evidence for text in item.get("source_excerpts", [])]
-            if not any(min(len(a), len(b)) >= 16 and (a in b or b in a) for a in choices for b in excerpts):
+        if judgment is None and evidence and selected_blocks:
+            excerpts = [text for item in evidence for text in item.get("source_excerpts", [])]
+            if not selected_proves(selected_blocks, excerpts, normalized):
                 inspection["reason"] = "selected_blocks_not_supporting_claim"
                 evidence = []
         outcome = "source_unavailable" if inspection["reason"] in {
@@ -786,7 +887,19 @@ class StagedRun:
         fallback = None
         if evidence:
             outcome = "verified"
+            if judgment is None:
+                for item in evidence:
+                    item["honor_category"] = honor_category(item["honor"])
             changes = self.record_honors(args, results, evidence)
+        elif judgment is not None:
+            fallback = {"next_action": {
+                "recipient_quote_not_found": "Copy the person's exact name from one selected block.",
+                "honor_quote_not_found": "Copy a literal award phrase from a selected block. Keep the normalized title separate.",
+                "year_not_in_selected_blocks": "Select the dated block or send null when no award year is established.",
+                "affiliation_not_in_selected_blocks": "Select the author's institution or ORCID on the roster, or seek an official university source.",
+                "identity_conflict": "Do not assign this claim. Seek disambiguating evidence.",
+                "model_contradicted": "Do not score this claim.",
+            }.get(inspection["reason"], "Find independent evidence or leave this author unresolved.")}
         elif not profile.get("identity_conflict") and (limit is None or len(prior_sources) + new_source < limit):
             aliases = set(profile.get("identifiers", [])) | {author_id}
             tried = [event["source_url"] for event in checks if event["author_id"] in aliases]
@@ -799,14 +912,16 @@ class StagedRun:
                  publishing_organization=publishing_organization, official_linking_url=official_linking_url,
                  author_alias=author_alias, identity_source_url=identity_source_url, source_check=inspection,
                  source_ref=source_ref, selected_block_ids=list(selected_block_ids),
-                 model_reason=reason, evidence=evidence, changes=changes, failure=failure, fallback=fallback)
+                 model_reason=reason, model_judgment=judgment, evidence=evidence, changes=changes,
+                 failure=failure, fallback=fallback)
+        self.write(self.result / "10_identity_evidence.json", audit_claims(read_json(self.events_path)))
         review = self.citation_view(state)
         if source_ref:
             review = {key: review[key] for key in ("author_screening", "dynamic_honor_coverage", "honor_sources")}
         return {"run_id": self.run_id, "outcome": outcome, "evidence": evidence, "failure": failure,
                 "source_check": inspection, "fallback": fallback, "review": review}
 
-    def finish(self, reason):
+    def finish(self, reason, stop_basis="auto"):
         state = self.state()
         if state["stage"] in ("complete", "partial", "identity_needs_review"):
             return state["stage"]
@@ -814,6 +929,35 @@ class StagedRun:
         status = ("identity_needs_review" if state["stage"] == "identity_review" else
                   "complete" if queues and all(row.get("status") != "query_failed" for row in queues)
                   else "partial")
+        path = self.result / "09_author_investigation.json"
+        data = read_json(path)
+        if data:
+            events = read_json(self.events_path, [])
+            used = len(self.used_sources(events))
+            data.update(stop_reason=reason, source_pages_used=used)
+            if status == "complete" and state.get("overlap_aware"):
+                progress = investigation_progress(read_json(self.result / "07_author_screening.json"),
+                                                  read_json(self.result / "11_citation_relations.json"), queues, events)
+                limit = state.get("honor_verification_limit")
+                left = None if limit is None else max(0, limit - used)
+                # Do not silently equate a team citation, a plan or an unsuccessful search with coverage.
+                # A bounded search may still stop early after reviewing real alternatives.
+                reviewed = bool(events and events[-1]["action"] == "review_early_stop")
+                if (left and progress["next_leads"] and stop_basis != "user_scope" and
+                        (not reviewed or stop_basis == "auto")):
+                    self.log(stage="author_screening", action="review_early_stop", outcome="review_needed",
+                             model_reason=reason, source_pages_left=left,
+                             visible_author_ids=[l["author_id"] for l in progress["next_leads"]],
+                             nonoverlap_gaps=progress["without_nonoverlap_evidence"])
+                    return {"run_id": self.run_id, "status": "review_needed", "source_pages_left": left,
+                            **progress, "next_action": "Consider fresh non-overlap leads. Continue searching or "
+                            "finish again with an explicit stop_basis and a reason grounded in these alternatives."}
+                data.update(progress=progress, stop_basis=("budget_exhausted" if left == 0 else
+                            "no_remaining_leads" if not progress["next_leads"] else stop_basis))
+            if status == "complete":
+                works = read_json(self.result / "04_selected_works.json")["works"]
+                data["validated_handoff_pairs"] = validate_handoff(works, queues)
+            self.write(path, data)
         self.log(stage="finish", trigger=state["stage"], action="finish_scholar_retrieval",
                  outcome=status, model_reason=reason)
         self.transition(state, status)

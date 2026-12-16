@@ -1,5 +1,6 @@
 import io
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from evidence_followup import inspect_official_honor
@@ -36,6 +37,114 @@ class HonorSourceRegressionTests(unittest.TestCase):
     def check(self, honor="Example Research Fellow", year=None, **kwargs):
         return inspect_official_honor(self.ctx, [{"author": self.author}], self.author,
                                       self.url, honor, year, **kwargs)
+
+    def test_profile_is_not_a_blanket_endorsement(self):
+        for claim in (
+            "His former advisor Alice Carter was elected an Example Research Fellow in 2021.",
+            "Ming Zhang congratulated Jordan Green, who was named an Example Research Fellow in 2021.",
+            "Ming Zhang has never been an Example Research Fellow in 2021.",
+            "Ming Zhang was nominated for Example Research Fellow in 2021.",
+            "Alice Carter was named an Example Research Fellow in 2021.",
+        ):
+            with self.subTest(claim=claim):
+                self.responses[self.url] = (f"<h1>Ming Zhang</h1><p>{claim}</p>".encode(), 200, None, "text/html")
+                self.assertFalse(self.check(year=2021)["evidence"])
+
+    def test_year_belongs_to_the_honor_and_not_the_job(self):
+        self.responses[self.url] = (b"<h1>Ming Zhang</h1><p>Ming Zhang joined in 2011 and was named "
+                                    b"an Example Research Fellow in 2021.</p>", 200, None, "text/html")
+        self.assertFalse(self.check(year=2011)["evidence"])
+        self.assertEqual(self.check()["evidence"][0]["award_year"], 2021)
+
+    def test_long_bilingual_profile_and_multiple_honors(self):
+        body = "<h3>Ming Zhang (张明)</h3><p>" + "Research interests. " * 55
+        body += "He was named an ACM Fellow in 2018 and an IEEE Fellow in 2021.</p>"
+        self.responses[self.url] = (body.encode(), 200, None, "text/html")
+        self.assertFalse(self.check("IEEE Fellow", 2018)["evidence"])
+        self.assertEqual(self.check("IEEE Fellow")["evidence"][0]["award_year"], 2021)
+
+    def test_appositive_on_single_subject_profile(self):
+        for sentence, expected in [
+            ("A scientist, IEEE Fellow, and editor, he serves on the board.", True),
+            ("A scientist, IEEE Fellow, and editor, Jane Doe serves on the board.", False),
+            ("His mentor, an IEEE Fellow, also serves on the board.", False),
+        ]:
+            self.responses[self.url] = (f"<h1>Ming Zhang</h1><p>{sentence}</p>".encode(), 200, None, "text/html")
+            self.assertEqual(bool(self.check("IEEE Fellow")["evidence"]), expected)
+
+    @patch("evidence_followup.pdf_pages")
+    def test_cohort_can_span_roster_pages_but_cannot_cross_sections(self, pages):
+        from evidence_followup import preview_honor_source
+        self.responses[self.url] = (b"%PDF-1.7 test", 200, None, "application/pdf")
+        self.author["institutions"][0]["display_name"] = "Example University (United States)"
+        first = (1, "2021 Example Research Fellows\nAnn Smith\nAny College\nFor contributions to databases")
+        middle = (2, "Max Wong\nOther College\nFor contributions to graph theory")
+        last = (3, "Ming Zhang\nExample University\nFor contributions to learning")
+        pages.return_value = [first, middle, last]
+        self.assertEqual(self.check(year=2021)["evidence"][0]["page_number"], 3)
+        preview = preview_honor_source(self.ctx, self.author, self.url)
+        self.assertTrue(any("Ming Zhang | Example University" in b["text"] for b in preview["blocks"]))
+        for bad in ["Other honors", "Nominees", "2022 Example Research Fellows", "About the organization"]:
+            pages.return_value = [first, (2, bad), last]
+            self.assertFalse(self.check(year=2021)["evidence"])
+
+    def test_speaker_biography_requires_a_scoped_subject(self):
+        for phrase, expected in [
+            ("Ming Zhang is a researcher at Example University. He develops algorithms. He is an IEEE Fellow.", True),
+            ("Ming Zhang met a colleague at Example University. He is an IEEE Fellow.", False),
+            ("Ming Zhang is a researcher at Example University. Her advisor Jane Lee is an IEEE Fellow.", False),
+            ("Ming Zhang is an author at Example University. Jane Lee joined him. She is an IEEE Fellow.", False),
+        ]:
+            self.responses[self.url] = (f"<h1>Conference program</h1><p>{phrase}</p>".encode(), 200, None, "text/html")
+            self.assertEqual(bool(self.check("IEEE Fellow")["evidence"]), expected)
+
+    def test_named_roster_paragraph_needs_matching_organization_and_scope(self):
+        self.author["institutions"][0]["display_name"] = "Example University (United States)"
+        for title, org, ok in [("Example Research Fellows 2024", "Example University", True),
+                               ("Example Research Fellows 2024", "Other University", False),
+                               ("Example Research Fellows 2024 Nominees", "Example University", False)]:
+            html = f"<h1>{title}</h1><p>Ming Zhang – {org} – For contributions to computing.</p>"
+            self.responses[self.url] = (html.encode(), 200, None, "text/html")
+            self.assertEqual(bool(self.check(year=2024)["evidence"]), ok)
+
+    def test_job_and_fellow_award_are_not_election_to_fellow(self):
+        self.responses[self.url] = (
+            b"<h1>Ming Zhang</h1><p>Ming Zhang is a Professor of Engineering.</p>"
+            b"<p>He received an IEEE Fellow Award in 2022.</p>", 200, None, "text/html")
+        self.assertFalse(self.check("Professor of Engineering")["evidence"])
+        self.assertFalse(self.check("IEEE Fellow")["evidence"])
+
+    def test_plain_http_link_is_upgraded_before_request(self):
+        official = self.url
+        self.responses[official] = (b"<h1>Ming Zhang named Example Research Fellow</h1>", 200, None, "text/html")
+        self.url = official.replace("https:", "http:")
+        self.assertEqual(self.check()["evidence"][0]["source_url"], official)
+
+    def test_sibling_department_needs_directory_confirmation(self):
+        self.url = "https://cs.example.edu/fellows"
+        self.responses[self.url] = (b"<h1>Ming Zhang elected Example Research Fellow</h1>", 200, None, "text/html")
+
+        def lookup(url, **kwargs):
+            if url.endswith("/I10"):
+                return {"homepage_url": "https://web.example.edu/"}
+            if "api.ror.org" in url:
+                return {"items": items}
+            return {"results": []}
+
+        self.ctx.http.get_json = lookup
+        items = [{"id": "R1", "names": [{"value": "Unrelated College"}], "domains": ["example.edu"]}]
+        self.assertEqual(self.check()["reason"], "publisher_unconfirmed")
+        items[0]["names"][0]["value"] = "Example University"
+        self.assertEqual(self.check()["evidence"][0]["publisher_domain"], "example.edu")
+
+    def test_surname_requires_unique_person_in_affiliated_news_headline(self):
+        for title, allowed in [("School names Ming Zhang its next chair", True),
+                               ("Ming Zhang and Alice Zhang in the news", False),
+                               ("Alice Zhang joins the faculty", False)]:
+            html = (f"<h1>{title}</h1><p>Zhang was named a rising star in 2005 and an ACM Fellow in 2020.</p>")
+            self.responses[self.url] = (html.encode(), 200, None, "text/html")
+            self.assertEqual(bool(self.check("ACM Fellow", 2020)["evidence"]), allowed)
+            self.assertFalse(self.check("ACM Fellow", 2005)["evidence"])
 
     def test_transport_403_and_empty_202_are_not_honor_misses(self):
         self.responses[self.url] = (HttpError(), 403, None, "text/html")

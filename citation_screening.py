@@ -65,15 +65,26 @@ def duplicate_reason(left, right):
         and left_year and right_year and abs(left_year - right_year) <= 2
     ):
         return "preprint_and_publication_match"
+    if (left_year and left_year == right_year and title_key(left) and title_key(left) == title_key(right)
+            and {left.get("type"), right.get("type")} == {"book", "article"}):
+        def team(work):
+            return [identifier(a.get("orcid") or a.get("id")) for a in work["authors"]]
+        ids = team(left)
+        if len(ids) >= 2 and all(ids) and ids == team(right):
+            return "same_book_article_team_title_year"
     return None
 
 
 def group_versions(candidates):
     groups = []
+    index = {}
     merges = []
     # Start with published records so their IDs and bibliographic fields are retained.
     for work in sorted(candidates, key=is_preprint):
-        for group in groups:
+        keys = [(kind, value) for kind, value in (("id", work["citing_work_id"]),
+                ("doi", doi_key(work["doi"])), ("title", title_key(work))) if value]
+        for i in sorted({i for key in keys for i in index.get(key, [])}):
+            group = groups[i]
             reason = duplicate_reason(group[0], work)
             if reason:
                 group.append(work)
@@ -81,19 +92,22 @@ def group_versions(candidates):
                                "merged_work_id": work["citing_work_id"], "reason": reason})
                 break
         else:
+            for key in keys:
+                index.setdefault(key, []).append(len(groups))
             groups.append([work])
     return groups, merges
 
 
 DEFAULT_SCORING = {
     "weights": {"relevance": .70, "fulltext": .15, "prestige": .15},
+    "honor_strength": {"distinction": 1., "other_award": .6},
     "award_timing": {"before_publication": 1., "same_year": .9, "after_publication": .8, "unknown": .8},
 }
 
 
 def load_citation_scoring(overrides):
     if not isinstance(overrides, dict) or set(overrides) - DEFAULT_SCORING.keys():
-        raise ValueError("citation_scoring must contain only weights and award_timing")
+        raise ValueError("citation_scoring must contain only weights, award_timing and honor_strength")
     policy = {}
     for group, defaults in DEFAULT_SCORING.items():
         values = overrides.get(group, {})
@@ -148,7 +162,16 @@ def fulltext_score(locations):
     return 0.0
 
 
-def rank_candidates(candidates, target, honors, limit, target_author=None, *, honor_weight=HONOR_WEIGHT, scoring=None):
+def honor_category(honor):
+    if re.search(r"\bfellow(?:s|ship)? award|\bpostdoctoral\b|\bresearch fellow\b|\bfellowship\b", honor, re.I):
+        return "other_award"
+    if re.search(r"\bfellows?\b|\bmedals?\b|\bacadem(?:y|ies|ician)\b|院士|会士|會士", honor, re.I):
+        return "distinction"
+    return "other_award"
+
+
+def rank_candidates(candidates, target, honors, limit, target_author=None, *, honor_weight=HONOR_WEIGHT,
+                    scoring=None, overlapping_ids=()):
     groups, merges = group_versions(candidates)
     target_title = terms(target.get("title"))
     target_abstract = terms(target.get("abstract")) - target_title
@@ -172,6 +195,9 @@ def rank_candidates(candidates, target, honors, limit, target_author=None, *, ho
         relevance = sum(target_weights[term] * (1 if term in title_terms else 0.65)
                         for term in sorted(target_weights.keys() & matched))
         relevance /= sum(target_weights[term] for term in sorted(target_weights)) or 1
+        if scoring:
+            # Smooth absolute overlap. A weak match cannot become a perfect one in a sparse pool.
+            relevance = 3 * relevance / (1 + 2 * relevance)
         locations = [location for work in group for location in work["locations"]]
         locations = list({(loc["pdf_url"], loc["landing_page_url"], loc["version"], loc["is_oa"]): loc
                           for loc in locations}.values())
@@ -181,10 +207,15 @@ def rank_candidates(candidates, target, honors, limit, target_author=None, *, ho
         known_at_publication = any(m["timing"] == "before_publication" for m in matches)
         if scoring:
             weights = scoring["weights"]
-            prestige = max((scoring["award_timing"][match["timing"]] for match in matches), default=0.)
+            prestige = max((scoring["award_timing"][match["timing"]] *
+                            scoring.get("honor_strength", {}).get(match.get("honor_category"), 1.)
+                            for match in matches), default=0.)
         else:
             weights = {"relevance": .70, "fulltext": .15, "prestige": honor_weight}
             prestige = float(known_at_publication)
+        # Keep the evidence in both detail arrays. Only the optional ranking bonus changes.
+        if canonical["citing_work_id"] in overlapping_ids:
+            prestige = 0.
         contributions = {"relevance": weights["relevance"] * relevance,
                          "fulltext": weights["fulltext"] * availability,
                          "prestige": weights["prestige"] * prestige}

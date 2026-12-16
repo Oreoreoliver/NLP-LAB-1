@@ -109,7 +109,7 @@ class ModuleFourReportingTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            run = StagedRun(root / "example-run", root, root, write)
+            run = StagedRun(root / "example-run", root, write)
             run.result.mkdir(parents=True)
             write(run.result / "input.json", {
                 "representative_limit": 3, "citation_limit": 1, "research_focus": "Dialogue systems",
