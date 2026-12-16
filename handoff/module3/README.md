@@ -1,12 +1,12 @@
 # 模块三｜论文正文引用定位与分类
 
-模块三接收模块二筛选出的「代表作 × 后续引用论文」，从后续论文的本地 PDF 中找到引用位置和原文，向模块四提供可回查的证据。代码位于 `handoff/module3/`。
+模块三接收模块二筛选出的「代表作 × 后续引用论文」，从后续论文的 PDF 中找到引用位置和原文，向模块四提供可回查的证据。代码位于 `handoff/module3/`。
 
-**当前范围**：本地 PDF 定位、原文复核和可选的单轮模型分类。离线流程不需要 API Key。在线分类已通过模拟接口测试，尚未验证真实模型调用。DSH 自主补查、在线全文下载和论文之外的生态影响调查尚未接入。
+**当前范围**：本地 PDF 定位、可选的公开 PDF 补取、原文复核和单轮模型分类。下载和离线复核都不需要 DeepSeek API Key。在线分类已通过模拟接口测试，尚未验证真实模型调用。DSH 自主补查及生态影响调查的自动化仍待接入。
 
 | 对接方 | 交接内容 | 关键约定 |
 | --- | --- | --- |
-| 模块二 → 模块三 | `05_citing_candidates.json`、可选的 `11_citation_relations.json` 及本地 PDF | `fulltext_handoff` 决定处理范围，论文详情来自同组候选列表 |
+| 模块二 → 模块三 | `05_citing_candidates.json`、可选的 `11_citation_relations.json` 及可选的本地 PDF | `fulltext_handoff` 决定处理范围，论文详情来自同组候选列表 |
 | 模块三 → 模块四 | `citation_evidence.jsonl` | 每行一对论文，`occurrences` 保存这对论文的全部正文引用位置 |
 | 模块三与 DSH | 已有上下文、六类标签和回复校验逻辑 | 当前 `--live` 直接调用模型，未经过 DSH，不能作为自主决策记录 |
 
@@ -14,7 +14,8 @@
 
 | 文件 | 主要职责 |
 | --- | --- |
-| [pipeline.py](pipeline.py) | 从检索 JSON 或 DSH 运行目录读取队列，复核本地 PDF，生成证据、上下文、报告与星图。 |
+| [pipeline.py](pipeline.py) | 从检索 JSON 或 DSH 运行目录读取队列，默认复核本地 PDF，可选补取公开全文，生成证据、上下文、报告与星图。 |
+| [downloader.py](downloader.py) | 从 OpenAlex 的位置记录构造候选地址，校验下载及跳转，验证可提取文本后保存 PDF 和来源记录。 |
 | [main.py](main.py) | 定位入口。`main()` 读取参数并遍历论文对，`analyze()` 组织 PDF 解析、作者重合检查和引用定位。缺少 PDF 或解析失败时仍保留该论文对。 |
 | [input_loader.py](input_loader.py) | `load_pairs()` 统一 OpenAlex ID、连接交接队列与论文详情、按论文对去重。`load_relations()` 关联署名和版本记录。`find_pdf()` 通过引用论文 ID 或 arXiv 编号匹配本地文件。 |
 | [pdf_parser.py](pdf_parser.py) | `parse_pdf()` 逐页提取文本，记录 SHA-256、页数、解析器和可识别的 arXiv 版本。`clean_text()` 统一字符、空白和跨行断词。 |
@@ -23,6 +24,7 @@
 | [classifier.py](classifier.py) | 定义六类标签和提示词。`verify_source()` 重读 PDF 并复核证据，`request_model()` 发送单次请求，`validate_reply()` 检查返回格式、编号、短引和标签，保留待复核项。 |
 | [tests/test_module3.py](tests/test_module3.py) | 覆盖真实样例、编号变化、作者年份歧义、范围引用、文末误匹配、缺失或损坏的 PDF 以及构造的交接队列。 |
 | [tests/test_classifier.py](tests/test_classifier.py) | 覆盖多标签、异常回复、证据篡改、指纹变化、归因不明和请求失败。接口通过内存模拟，不访问外部模型。 |
+| [tests/test_downloader.py](tests/test_downloader.py) | 用真实 PDF 和模拟 HTTP 响应覆盖本地优先、下载与缓存、异常回退、版本冲突及报告生成。 |
 | [tests/test_relations.py](tests/test_relations.py) | 检查跨代表作配对、旧样例回退、关系冲突及报告字段。 |
 
 ## 输入与定位规则
@@ -55,6 +57,24 @@
 
 定位依赖可提取文本和独立成行的参考文献标题（`References`、`Bibliography` 或“参考文献”）。编号制支持 `[20]`、`[19], [20]`、`[18–21]` 等形式。没有方括号编号时，按 ACL 常见多作者条目匹配同页作者列表、年份和完整题名，再查找 `Park et al. (2021)`、`Park et al., 2021` 等标记。同姓同年且缩写冲突时保留未匹配，合引留待复核。扫描件、跨页条目和其他引文格式仍需人工核查。
 
+### Stage 5.1 公开全文补取
+
+`pipeline.py` 默认离线。`--download` 启用后，按本地文件、缓存、公开候选地址的顺序获取引用论文。缺失或无法解析的本地文件才会触发补取。已解析但没有定位到引用时，仍保留原文核查状态。该流程没有调用分类模型，也没有执行 DSH 自主决策。
+
+| 项目 | 行为 |
+| --- | --- |
+| 候选地址 | 先检查 `locations[].pdf_url`，再使用落地页。跳过明确标为非开放的记录。支持 arXiv、ACL Anthology、OpenReview，以及列在 `HOSTS` 的其他站点的 PDF 直链。没有抓取任意网页或付费内容。 |
+| 下载限制 | 每对论文最多 4 个去重候选，每个地址最多跳转 3 次。仅请求受支持站点的 HTTPS 地址。复用项目的 `HostGate`，单主机每秒最多发起一次。连接超时 5 秒，单次读取超时 20 秒，上限 30 MiB。 |
+| 校验 | 文件头、可提取的正文和 SHA-256。若 arXiv 首页可识别版本，则核对链接编号以及显式版本号。扫描件不做 OCR，其他站点的论文身份仍需核对。 |
+| 缓存 | 默认 `runs/cache/module3/<WID>/`，含 `<WID>.pdf` 和 `source.json`。自定义目录由 `--cache-dir` 指定。缓存按引用论文 ID 复用，有效缓存不会主动检索新版本。需要独立复验时可换空缓存目录。 |
+| 输出 | `module3/citation_evidence.jsonl` 的 `fulltext.source` 区分 `local`、`download`、`cache`、`unavailable`。下载记录保留 `url`、`final_url`、`fetched_at`、`location_version` 和 `attempts`。无全文时仍保留论文对。 |
+| 复查 | 可解析的 PDF 随本轮证据保存在 `module3/`。分类复核的 `--pdf-dir` 与该目录对应。报告及星图继续调用模块四生成。 |
+
+```shell
+python -B handoff/module3/pipeline.py --dsh-run runs/dsh/<run_id> --pdf-dir runs/pdf --download
+python -B handoff/module3/pipeline.py --input runs/demo/05_citing_candidates.json --download
+```
+
 ## 运行接口
 
 命令以仓库根目录为工作目录。项目基线为 Python 3.10+，定位和离线核验依赖 `pypdf`。在线分类另用 `openai`、`python-dotenv`，模拟接口测试使用 `openai` 和 `httpx`。[根依赖清单](../../requirements.txt) 覆盖检索、正文分类和模拟测试，[MCP 依赖清单](../../integrations/requirements.txt) 引用同一份版本。
@@ -76,7 +96,7 @@ python -B handoff/module3/classify.py --input runs/demo/citation_evidence.jsonl 
 
 `main.py` 的 `--input` 是检索 JSON，默认 PDF 目录是该文件的父目录。`classify.py` 的 `--input` 是定位 JSONL，默认 PDF 目录固定为 `handoff/pilot/`。两个脚本不会自动共享命令行参数。
 
-在线模式通过 OpenAI SDK 请求 DeepSeek。代码默认模型为 `deepseek-flash`，可用 `--model` 指定。密钥来源依次为环境变量 `DEEPSEEK_API_KEY`、仓库根目录的 `.env`、交互式隐藏输入。每处引用发送一次题名、证据编号、页码、标记、短引和前后各最多 280 个字符。默认 `--max-calls 2`，超限时整批不发请求，SDK 自动重试关闭。
+在线分类模式通过 OpenAI SDK 请求 DeepSeek。代码默认模型为 `deepseek-flash`，可用 `--model` 指定。密钥来源依次为环境变量 `DEEPSEEK_API_KEY`、仓库根目录的 `.env`、交互式隐藏输入。每处引用发送一次题名、证据编号、页码、标记、短引和前后各最多 280 个字符。默认 `--max-calls 2`，超限时整批不发请求，SDK 自动重试关闭。
 
 ## 产物与字段
 
@@ -100,7 +120,7 @@ python -B handoff/module3/classify.py --input runs/demo/citation_evidence.jsonl 
 | `target_work_id`、`citing_work_id` | 联合标识一对论文。论文对数、去重后引用论文数和引文片段数分别统计。 |
 | `author_overlap` | 仅保留按目标学者 ID 匹配的本人姓名。上游明确未发现本人署名或本地未匹配时为空数组，缺乏身份信息或无法确定本人姓名时可为 `null`。 |
 | `citation_relation` | 记录同一论文对的本人署名、原作合作者署名、重合标识符、年份和版本线索。无匹配记录时为 `null`。 |
-| `fulltext.status` | `parsed` 表示成功提取文本，`unavailable` 表示本地未匹配到文件，`unreadable` 表示解析失败。失败原因在 `fulltext.reason`。 |
+| `fulltext.status` | `parsed` 表示成功提取文本，`unavailable` 表示未取得可用全文，`unreadable` 表示解析失败。失败原因在 `fulltext.reason`。 |
 | `fulltext.local_file`、`sha256`、`version` | 标明实际 PDF 和版本。离线读取时 `final_url` 可为空，无法识别 arXiv 版本时 `url` 也可为空。 |
 | `reference_match` | `status` 为 `not_checked`、`unmatched` 或 `matched`。匹配成功时含参考文献编号 `marker`、文末页码 `locator.page` 和条目短引 `excerpt`。 |
 | `occurrences[]` | 正文片段列表。每处含 `evidence_key`、整组 `marker`、`locator`、`excerpt`、`attribution_status`、`labels` 和 `reason`。页码从 1 开始，`offset` 是规范化页内文本从 0 开始的字符位置，不是 PDF 坐标。 |
@@ -136,4 +156,4 @@ python -B handoff/module3/classify.py --input runs/demo/citation_evidence.jsonl 
 
 两处均保留成组归因不明状态。引用论文作者中包含目标学者 Lu Chen，样例不计为独立外部认可，也不进入正式统计。[人工整理的试跑记录](../pilot/citation_context_pilot.json) 仅作对照，包含第 2 页示例，程序不从中读取定位答案。
 
-当前验证覆盖真实样例的离线定位与核验、模拟上游生成的 DSH 交接、署名关系和版本线索传递、报告生成及模拟模型回复。上游交接约定见 [并行开发指南](../PARALLEL_DEV_GUIDE.md)，项目级运行方式见 [仓库 README](../../README.md)。
+当前验证覆盖真实 PDF 的离线定位、模拟 HTTP 下载与缓存复用、模拟上游生成的 DSH 交接、署名关系和版本线索传递、报告生成及模拟模型回复。上游交接约定见 [并行开发指南](../PARALLEL_DEV_GUIDE.md)，项目级运行方式见 [仓库 README](../../README.md)。

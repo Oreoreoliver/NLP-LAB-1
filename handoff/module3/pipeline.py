@@ -1,4 +1,4 @@
-"""从检索队列和本地 PDF 生成可离线复核的证据、报告与星图。"""
+"""从检索队列和本地或公开 PDF 生成可离线复核的证据、报告与星图。"""
 import argparse
 import json
 import shutil
@@ -20,6 +20,37 @@ if not __package__:
 from handoff.module4.build_report import build
 
 
+def analyze_pair(pair, pdf_dir, scholar_id, pilot, downloader=None):
+    """本地优先，返回证据和实际 PDF 所在目录。下载不会改写用户提供的 PDF。"""
+    row = analyze(pair, pdf_dir, scholar_id, pilot)
+    local = row["fulltext"]
+    if local["status"] == "parsed":
+        local["source"] = "local"
+        return row, pdf_dir
+    if downloader is None:
+        return row, pdf_dir
+
+    path, acquisition = downloader.fetch(pair)
+    if path is None:
+        if local["status"] == "unreadable":
+            acquisition["reason"] = local["reason"] + "；" + acquisition["reason"]
+        local.update(acquisition)
+        return row, pdf_dir
+
+    downloaded = analyze(pair, path.parent, scholar_id, pilot)
+    info = downloaded["fulltext"]
+    if info.get("sha256") != acquisition["sha256"]:
+        local.update(source="unavailable", reason="缓存 PDF 在解析时变化或不可读",
+                     attempts=acquisition["attempts"])
+        return row, pdf_dir
+    info.update(acquisition)
+    if info["version"] == "local":
+        info["version"] = info.get("location_version") or "unknown"
+    if local["status"] == "unreadable":
+        info["local_error"] = local["reason"]
+    return downloaded, path.parent
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
@@ -30,7 +61,17 @@ def main():
     parser.add_argument("--selected-input", type=Path, help="与独立检索 JSON 对应的选篇文件")
     parser.add_argument("--ecosystem-input", type=Path, help="同轮生态影响记录 JSONL")
     parser.add_argument("--output-dir", type=Path, help="新建输出目录，默认 runs/offline/<时间>")
+    parser.add_argument("--download", action="store_true", help="本地缺失或不可读时，从支持的公开站点补取 PDF")
+    parser.add_argument("--cache-dir", type=Path, default=ROOT / "runs/cache/module3",
+                        help="--download 使用的 PDF 缓存目录")
     args = parser.parse_args()
+    downloader = None
+    if args.download:
+        if __package__:
+            from .downloader import PdfDownloader
+        else:
+            from downloader import PdfDownloader
+        downloader = PdfDownloader(args.cache_dir)
     source_path = args.input or PILOT
     scholar_id = args.scholar_id
     if args.dsh_run:
@@ -65,12 +106,15 @@ def main():
 
     rows = []
     for pair in load_pairs(retrieval or source_path):
-        row = analyze(pair, pdf_dir, scholar_id, pilot)
+        row, source_dir = analyze_pair(pair, pdf_dir, scholar_id, pilot, downloader)
+        if downloader:
+            info = row["fulltext"]
+            print(pair["citing_work_id"], info["source"], info.get("reason", ""))
         if args.dsh_run:
             row["run_id"] = args.dsh_run.resolve().name
         filename = row["fulltext"].get("local_file")
-        if filename and not (folder / filename).exists():
-            shutil.copyfile(pdf_dir / filename, folder / filename)
+        if filename and row["fulltext"]["status"] == "parsed" and not (folder / filename).exists():
+            shutil.copyfile(source_dir / filename, folder / filename)
         rows.append(row)
 
     tasks = prepare(rows, folder)
