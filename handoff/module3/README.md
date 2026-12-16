@@ -6,7 +6,7 @@
 
 | 对接方 | 交接内容 | 关键约定 |
 | --- | --- | --- |
-| 模块二 → 模块三 | `05_citing_candidates.json` 及本地 PDF | `fulltext_handoff` 决定处理范围，论文详情来自同组候选列表 |
+| 模块二 → 模块三 | `05_citing_candidates.json`、可选的 `11_citation_relations.json` 及本地 PDF | `fulltext_handoff` 决定处理范围，论文详情来自同组候选列表 |
 | 模块三 → 模块四 | `citation_evidence.jsonl` | 每行一对论文，`occurrences` 保存这对论文的全部正文引用位置 |
 | 模块三与 DSH | 已有上下文、六类标签和回复校验逻辑 | 当前 `--live` 直接调用模型，未经过 DSH，不能作为自主决策记录 |
 
@@ -16,13 +16,14 @@
 | --- | --- |
 | [pipeline.py](pipeline.py) | 从检索 JSON 或 DSH 运行目录读取队列，复核本地 PDF，生成证据、上下文、报告与星图。 |
 | [main.py](main.py) | 定位入口。`main()` 读取参数并遍历论文对，`analyze()` 组织 PDF 解析、作者重合检查和引用定位。缺少 PDF 或解析失败时仍保留该论文对。 |
-| [input_loader.py](input_loader.py) | `load_pairs()` 统一 OpenAlex ID、连接交接队列与论文详情、按论文对去重。`find_pdf()` 通过引用论文 ID 或 arXiv 编号匹配本地文件。 |
+| [input_loader.py](input_loader.py) | `load_pairs()` 统一 OpenAlex ID、连接交接队列与论文详情、按论文对去重。`load_relations()` 关联署名和版本记录。`find_pdf()` 通过引用论文 ID 或 arXiv 编号匹配本地文件。 |
 | [pdf_parser.py](pdf_parser.py) | `parse_pdf()` 逐页提取文本，记录 SHA-256、页数、解析器和可识别的 arXiv 版本。`clean_text()` 统一字符、空白和跨行断词。 |
 | [citation_locator.py](citation_locator.py) | `match_reference()` 在文末按题名匹配唯一条目。`numbers()` 解析单个、成组及范围编号。`locate()` 仅在参考文献标题之前查找引文，调用 `excerpt_for()` 提取短引。 |
 | [classify.py](classify.py) | 分类入口。`prepare()` 检查论文对、证据编号和原文，默认导出上下文。`--live` 下由 `live_client()` 建立连接，`classify_row()` 逐处请求、记录响应并汇总状态。 |
 | [classifier.py](classifier.py) | 定义六类标签和提示词。`verify_source()` 重读 PDF 并复核证据，`request_model()` 发送单次请求，`validate_reply()` 检查返回格式、编号、短引和标签，保留待复核项。 |
 | [tests/test_module3.py](tests/test_module3.py) | 覆盖真实样例、编号变化、作者年份歧义、范围引用、文末误匹配、缺失或损坏的 PDF 以及构造的交接队列。 |
 | [tests/test_classifier.py](tests/test_classifier.py) | 覆盖多标签、异常回复、证据篡改、指纹变化、归因不明和请求失败。接口通过内存模拟，不访问外部模型。 |
+| [tests/test_relations.py](tests/test_relations.py) | 检查跨代表作配对、旧样例回退、关系冲突及报告字段。 |
 
 ## 输入与定位规则
 
@@ -44,7 +45,9 @@
 
 - **队列范围**：缺少 `fulltext_handoff` 时回退到 `candidates`，显式空数组表示该组没有任务。试跑输入走回退路径，`outside_budget` 不会自动加入。
 - **详情连接**：同组按 `citing_work_id` 查找，先查 `candidates`，再查 `important_scholar_citations`。重复 ID 采用首次出现的详情，不合并字段。队列 ID 找不到详情、ID 非法或目标题名为空会中止本批读取。
-- **配对与追溯**：输入支持短 ID 或 OpenAlex URL，输出统一为完整 URL。同一引用论文涉及两篇代表作时保留两对。队列标志、作者荣誉来源和上游 `run_id` 不随正文记录自动传递，跨模块追溯依赖同轮原始数据。
+- **关系文件** 仅当输入名为 `05_citing_candidates.json` 时读取同目录的 `11_citation_relations.json`。两者须来自同一轮检索。独立输入模式会将检索 JSON 和可用的关系文件同时写入输出目录，便于复跑。按两个作品 ID 联合匹配，冲突记录或类型错误会中止。缺少关系或没有该论文对时保留原有学者 ID 匹配。内置样例优先使用 `lu_chen_independent.json`，兼容旧的 `lu_chen.json`。
+- **关系含义** `target_author_present` 与 `original_coauthor_present` 分别表示目标学者本人和原作合作者参与署名。两项均为假也无法证明独立引用。`needs_version_check` 和 `possible_other_versions` 仅提供核查线索，当前流程不会自动切换版本。
+- **配对与追溯**：输入支持短 ID 或 OpenAlex URL，输出统一为完整 URL。同一引用论文涉及两篇代表作时保留两对。`pipeline.py --dsh-run` 在证据中保留上游 `run_id`。单独的 JSON 输入不推断运行编号，队列标志和荣誉来源由同轮原始数据提供。
 
 ### PDF 与引用标记
 
@@ -54,7 +57,7 @@
 
 ## 运行接口
 
-命令以仓库根目录为工作目录。项目基线为 Python 3.10+，定位和离线核验依赖 `pypdf`。在线分类另用 `openai`、`python-dotenv`，模拟接口测试使用 `openai` 和 `httpx`。上游 [integrations/requirements.txt](../../integrations/requirements.txt) 只列出 `mcp` 与 `pypdf`。
+命令以仓库根目录为工作目录。项目基线为 Python 3.10+，定位和离线核验依赖 `pypdf`。在线分类另用 `openai`、`python-dotenv`，模拟接口测试使用 `openai` 和 `httpx`。[根依赖清单](../../requirements.txt) 覆盖检索、正文分类和模拟测试，[MCP 依赖清单](../../integrations/requirements.txt) 引用同一份版本。
 
 | 功能 | 命令 |
 | --- | --- |
@@ -95,7 +98,8 @@ python -B handoff/module3/classify.py --input runs/demo/citation_evidence.jsonl 
 | 字段 | 含义与统计口径 |
 | --- | --- |
 | `target_work_id`、`citing_work_id` | 联合标识一对论文。论文对数、去重后引用论文数和引文片段数分别统计。 |
-| `author_overlap` | 按目标学者 OpenAlex ID 匹配到的作者姓名。未提供学者 ID 时为 `null`，空数组表示未匹配到，作者信息缺失时不能据此认定独立引用。 |
+| `author_overlap` | 仅保留按目标学者 ID 匹配的本人姓名。上游明确未发现本人署名或本地未匹配时为空数组，缺乏身份信息或无法确定本人姓名时可为 `null`。 |
+| `citation_relation` | 记录同一论文对的本人署名、原作合作者署名、重合标识符、年份和版本线索。无匹配记录时为 `null`。 |
 | `fulltext.status` | `parsed` 表示成功提取文本，`unavailable` 表示本地未匹配到文件，`unreadable` 表示解析失败。失败原因在 `fulltext.reason`。 |
 | `fulltext.local_file`、`sha256`、`version` | 标明实际 PDF 和版本。离线读取时 `final_url` 可为空，无法识别 arXiv 版本时 `url` 也可为空。 |
 | `reference_match` | `status` 为 `not_checked`、`unmatched` 或 `matched`。匹配成功时含参考文献编号 `marker`、文末页码 `locator.page` 和条目短引 `excerpt`。 |
@@ -132,4 +136,4 @@ python -B handoff/module3/classify.py --input runs/demo/citation_evidence.jsonl 
 
 两处均保留成组归因不明状态。引用论文作者中包含目标学者 Lu Chen，样例不计为独立外部认可，也不进入正式统计。[人工整理的试跑记录](../pilot/citation_context_pilot.json) 仅作对照，包含第 2 页示例，程序不从中读取定位答案。
 
-当前验证覆盖真实样例的离线定位与核验、构造的 `fulltext_handoff` 和模拟模型回复。上游交接约定见 [并行开发指南](../PARALLEL_DEV_GUIDE.md)，项目级运行方式见 [仓库 README](../../README.md)。
+当前验证覆盖真实样例的离线定位与核验、模拟上游生成的 DSH 交接、署名关系和版本线索传递、报告生成及模拟模型回复。上游交接约定见 [并行开发指南](../PARALLEL_DEV_GUIDE.md)，项目级运行方式见 [仓库 README](../../README.md)。

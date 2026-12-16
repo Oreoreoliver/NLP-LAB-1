@@ -330,6 +330,10 @@
     });
   }
 
+  function overlapLabels(row) {
+    return row?.overlap_labels ?? row?.author_overlap;
+  }
+
   function describe(value) {
     if (value === null || value === undefined || value === "") return "未知";
     if (typeof value === "string") return value;
@@ -692,9 +696,9 @@
       fieldRow("引用论文 DOI", row.citing_doi ? linkNode(row.citing_doi, row.citing_doi) : h("span", { text: "未知" })),
       fieldRow(row.retrieval_authors ? "检索记录中的作者" : "核查记录中的作者",
         h("span", { text: describe(row.retrieval_authors || row.citing_authors) })),
-      fieldRow("与目标学者重合", h("span", {
-        className: (row.author_overlap || []).length ? "overlap overlap-yes" : "overlap",
-        text: describe(row.author_overlap)
+      fieldRow("与原作署名重合", h("span", {
+        className: (overlapLabels(row) || []).length ? "overlap overlap-yes" : "overlap",
+        text: describe(overlapLabels(row))
       })),
       fieldRow("全文状态", statusBadge("fulltext", fulltext.status || null)),
       fieldRow("全文版本", h("span", { text: describe(fulltext.version) })),
@@ -728,8 +732,8 @@
     if (isAmbiguousRow(row)) {
       notes.push(h("p", { className: "note note-ambiguous", text: "成组引文无法将贡献单独归到目标代表作，不据此确认正面评价或方法采用。" }));
     }
-    if ((row.author_overlap || []).length) {
-      notes.push(h("p", { className: "note note-overlap", text: "该引用论文与目标学者存在作者重合。该论文归入有共同作者的研究，评价内容请核对原句。" }));
+    if ((overlapLabels(row) || []).length) {
+      notes.push(h("p", { className: "note note-overlap", text: "该论文与原作存在署名重合。请结合原句判断引用性质。" }));
     }
     return notes;
   }
@@ -851,7 +855,7 @@
     if (!star.authors?.length) star.authors = row?.retrieval_authors || reviewedAuthors;
     star.searchText = [
       star.citingTitle, star.citingId, star.citingDoi, ...star.mergedIds, ...star.authors,
-      ...reviewedAuthors, ...(row?.author_overlap || []), ...star.verifiedHonors.flatMap(item => [item.name, item.honor]),
+      ...reviewedAuthors, ...(overlapLabels(row) || []), ...star.verifiedHonors.flatMap(item => [item.name, item.honor]),
       ...star.occurrences.flatMap(item => [item.evidence_id, item.evidence_key])
     ].join(" ").toLowerCase();
   }
@@ -1403,7 +1407,7 @@
     var located = scope.filter(star => ["reviewed", "grouped_ambiguous", "located_pending_review"].includes(star.progress)).length;
     var positives = scope.filter(star => star.outcome === "positive");
     var positive = positives.length;
-    var overlap = positives.filter(star => star.ledgerRow.author_overlap?.length).length;
+    var overlap = positives.filter(star => overlapLabels(star.ledgerRow)?.length).length;
     var headline = "暂无引用候选";
     if (target.retrieval?.status === "query_failed") {
       headline = "引用检索失败";
@@ -1471,7 +1475,7 @@
     selection.querySelector("p").textContent = target.retrieval?.model_selection_reason || "";
     var source = stars.some(star => star.pilot) ? "（含练习样例）" : "";
     var multiple = stars.some(star => star.confirmedLabels.length > 1);
-    var overlap = stars.filter(star => star.outcome === "positive" && star.ledgerRow.author_overlap?.length).length;
+    var overlap = stars.filter(star => star.outcome === "positive" && overlapLabels(star.ledgerRow)?.length).length;
     document.getElementById("summary-scope").textContent =
       "当前 " + stars.length + " 篇" + source + (multiple ? " · 同一篇可以有多种引用用途" : "") +
       (overlap ? " · 正向引用中有 " + overlap + " 篇记录了作者重合" : "");
@@ -2005,16 +2009,18 @@
   function attributionSection(row) {
     if (!row) return null;
     var reference = row.reference_match || {};
-    var overlap = row.author_overlap;
+    var overlap = overlapLabels(row);
     var hasOverlap = Array.isArray(overlap);
 
     var children = [
       h("h3", { className: "drawer-subtitle", text: "归因与参考文献" }),
       h("dl", { className: "field-list detail-fields" }, [
-        fieldRow("与目标学者重合", h("span", {
+        fieldRow("与原作署名重合", h("span", {
           className: hasOverlap && overlap.length ? "overlap overlap-yes" : "overlap",
           text: !hasOverlap ? "未记录" : overlap.length ? describe(overlap) : "未记录重合作者"
         })),
+        ...(row.citation_relations?.some(item => item.needs_version_check)
+          ? [fieldRow("版本核查", h("span", { text: "检索阶段标记了版本疑点" }))] : []),
         fieldRow("参考文献标记", h("span", { className: "mono", text: describe(reference.marker || reference.citation_marker) })),
         fieldRow("参考文献位置", h("span", { className: "mono", text: locatorText(reference.locator || reference.page) }))
       ])
@@ -2158,8 +2164,8 @@
       ]));
     }
     if (!star.ledgerRow && star.citingId) meta.appendChild(h("code", { text: star.citingId }));
-    var overlap = star.ledgerRow?.author_overlap;
-    if (overlap?.length) meta.appendChild(h("span", { className: "overlap-yes", text: "共同作者 " + describe(overlap) }));
+    var overlap = overlapLabels(star.ledgerRow);
+    if (overlap?.length) meta.appendChild(h("span", { className: "overlap-yes", text: "署名重合 " + describe(overlap) }));
     if (star.mergedIds.length) {
       meta.append("合并版本（计为一篇）", ...star.mergedIds.map(id => linkNode("https://openalex.org/" + id, id)));
     }
@@ -2210,7 +2216,7 @@
       h("span", { text: statusText })
     ]));
     if (star.verifiedHonors.length) meta.push(h("span", { className: "index-honor", text: star.verifiedHonors.map(honorTitle).join(" · ") }));
-    if (star.ledgerRow?.author_overlap?.length) meta.push(h("span", { className: "overlap-yes", text: "作者重合" }));
+    if (overlapLabels(star.ledgerRow)?.length) meta.push(h("span", { className: "overlap-yes", text: "作者重合" }));
     if (star.pilot && !allStarsPilot()) meta.push(h("span", { className: "index-pilot", text: "练习样例" }));
 
     return h("button", {

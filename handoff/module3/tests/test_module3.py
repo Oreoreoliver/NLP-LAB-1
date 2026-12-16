@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from main import PILOT, analyze
+from main import PILOT, analyze, pilot_scholar_id
 from citation_locator import locate
 from input_loader import load_pairs
 from pdf_parser import clean_text, parse_pdf
@@ -14,7 +14,9 @@ from pdf_parser import clean_text, parse_pdf
 class TestModule3(unittest.TestCase):
     def test_real_pdf(self):
         pair, = load_pairs(PILOT)
-        row = analyze(pair, PILOT.parent, "A5100605093", True)
+        self.assertEqual(pilot_scholar_id(), "A5100605093")
+        row = analyze(pair, PILOT.parent, pilot_scholar_id(), True)
+        self.assertIsNone(row["citation_relation"])
         pages, _ = parse_pdf(PILOT.parent / row["fulltext"]["local_file"])
         self.assertEqual(len(pages), 14)
         self.assertEqual(row["reference_match"]["locator"]["page"], 13)

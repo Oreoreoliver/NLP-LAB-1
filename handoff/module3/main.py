@@ -4,28 +4,42 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from citation_locator import locate
-from input_loader import find_pdf, load_pairs, short_id
-from pdf_parser import parse_pdf
+if __package__:
+    from .citation_locator import locate
+    from .input_loader import find_pdf, load_pairs, short_id
+    from .pdf_parser import parse_pdf
+else:
+    from citation_locator import locate
+    from input_loader import find_pdf, load_pairs, short_id
+    from pdf_parser import parse_pdf
 
 ROOT = Path(__file__).resolve().parents[2]
 PILOT = ROOT / "handoff" / "pilot" / "openalex_retrieval.json"
 
 
 def pilot_scholar_id():
-    path = ROOT / "lu_chen.json"
-    if path.exists():
-        return json.loads(path.read_text(encoding="utf-8-sig"))["hints"].get("openalex_id")
+    for name in ("lu_chen_independent.json", "lu_chen.json"):
+        path = ROOT / name
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8-sig"))["hints"].get("openalex_id")
+    return None
 
 
 def analyze(pair, directory, scholar_id, is_pilot):
     paper = pair["paper"]
     authors = paper.get("authors") or []
+    relation = pair.get("citation_relation")
+    # 保留旧接口的本人姓名列表，合作者和其他身份标识仅由关系记录表达。
     overlap = None
-    if scholar_id:
+    if (relation or {}).get("target_author_present") is False:
+        overlap = []
+    elif scholar_id:
         overlap = [a["name"] for a in authors if isinstance(a, dict)
                    and a.get("name") and short_id(a.get("id")) == short_id(scholar_id)]
+        if not overlap and (relation or {}).get("target_author_present"):
+            overlap = None  # 可能通过 ORCID 或其他 OpenAlex 身份命中，无法确定显示名
     row = {
+        "citation_relation": relation,
         "source_kind": "pilot" if is_pilot else "offline",
         "target_work_id": pair["target_work_id"], "target_title": pair["target_title"],
         "citing_work_id": pair["citing_work_id"], "citing_title": paper.get("title"),

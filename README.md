@@ -20,6 +20,8 @@ python -B handoff/module3/pipeline.py --dsh-run runs/dsh/<run_id> --pdf-dir runs
 python -B handoff/module3/pipeline.py --input runs/demo/05_citing_candidates.json --pdf-dir runs/pdf --scholar-id A123
 ```
 
+标准输入 `05_citing_candidates.json` 与同轮 `11_citation_relations.json` 放在同一目录时，模块三按代表作和引用论文的 ID 关联署名关系及版本线索。缺少关系文件时仍可读取旧样例。报告与星图区分目标学者本人和原作合作者。未发现重合不能证明引用独立。
+
 离线流程核对原文和位置，保留缺全文的论文对。引用性质待判读，合引归属不清时保留待复核状态。在线分类、已判读证据回填及双人标注分别见[模块三](handoff/module3/README.md)、[模块四](handoff/module4/README.md)和[评测协议](evaluation/PROTOCOL.md)。[并行开发资料包](handoff/PARALLEL_DEV_GUIDE.md)
 
 **首次使用**请看[安装与最小联调](#2-单仓库安装与启动)。仅需本仓库和公开软件包。

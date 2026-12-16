@@ -6,11 +6,17 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from classify import prepare
-from input_loader import load_pairs
-from main import PILOT, ROOT, analyze, pilot_scholar_id
+if __package__:
+    from .classify import prepare
+    from .input_loader import load_pairs, relation_path
+    from .main import PILOT, ROOT, analyze, pilot_scholar_id
+else:
+    from classify import prepare
+    from input_loader import load_pairs, relation_path
+    from main import PILOT, ROOT, analyze, pilot_scholar_id
 
-sys.path.insert(0, str(ROOT))
+if not __package__:
+    sys.path.insert(0, str(ROOT))
 from handoff.module4.build_report import build
 
 
@@ -53,6 +59,9 @@ def main():
             groups = [groups]
         retrieval = output / "05_citing_candidates.json"
         retrieval.write_text(json.dumps(groups, ensure_ascii=False, indent=2), encoding="utf-8")
+        relations = relation_path(source_path)
+        if relations:
+            shutil.copyfile(relations, output / relations.name)
 
     rows = []
     for pair in load_pairs(retrieval or source_path):

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
+from handoff.module3 import pipeline
 from integrations import dsh_mcp as api
 from investigation import validate_handoff
 from run_retrieval import open_context
@@ -82,3 +83,15 @@ class LocalRetrievalTest(IsolatedAsyncioTestCase):
             groups = api.read_json(dest / "05_citing_candidates.json")
             self.assertEqual(validate_handoff(selected["works"], groups), 1)
             self.assertEqual(groups[0]["fulltext_handoff"][0]["citing_work_id"], citer["id"])
+
+            # 使用本轮真正写出的 01、05 和 11 验证离线交接，不依赖外部 PDF。
+            output = self.root / "offline"
+            with (patch("sys.argv", ["pipeline", "--dsh-run", str(dest.parent), "--output-dir", str(output)]),
+                  patch("builtins.print")):
+                pipeline.main()
+            row = api.read_json(output / "module3/citation_evidence.jsonl")
+            self.assertEqual(row["run_id"], rid)
+            self.assertEqual(row["citation_relation"]["citing_work_id"], citer["id"])
+            self.assertFalse(row["citation_relation"]["target_author_present"])
+            self.assertEqual(row["fulltext"]["status"], "unavailable")
+            self.assertTrue((output / "report/dashboard/index.html").is_file())

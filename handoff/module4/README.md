@@ -102,6 +102,8 @@ python evaluation/evaluate.py `
 
 本地验证 pilot 时，把 `--input` 指向 `handoff/pilot/citation_context_pilot.json`。pilot 会显示在账本与报告中，并从正式覆盖统计中排除。
 
+新版模块三的 `citation_relation` 保存每对论文的署名关系与版本线索。证据账本按版本保留 `citation_relations` 数组，`overlap_labels` 分别标明目标学者本人或原作合作者。同一条引用即使两项都命中也只计一次署名重合。旧数据仍可通过 `author_overlap` 提供本人姓名。缺少关系记录或没有匹配到署名均不足以证明引用独立。
+
 每行输入按 `target_work_id`、`citing_work_id` 表示一个论文对。支持并保留 `target_title`、`citing_title`、`citing_doi`、`citing_authors`、`author_overlap`、`fulltext`、`reference_match`、`citation_context` 和 `occurrences`。每个 occurrence 使用 `evidence_key`、`marker`、`locator`、`excerpt`、`attribution_status`、`labels`、`reason` 和可选 `source_url`。标签采用并行开发指南中的六种枚举值。缺少全文或未定位的论文对可以将 `occurrences` 设为空数组，模块四不会伪造证据片段。
 
 `--retrieval-input` 接收 DSH 的 `05_citing_candidates.json`，将 `candidates`、`outside_budget`、`important_scholar_citations` 的论文对合并去重。队列回传数取正式账本与 `fulltext_handoff` 的交集。未提供队列时，显示观测记录数和未知分母。显式空队列的分母是 0。

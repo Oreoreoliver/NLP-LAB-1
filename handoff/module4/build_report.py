@@ -145,6 +145,7 @@ def _records_to_ledger(rows: list[dict], aliases: dict, pilot_retrieval: bool) -
             "citing_doi": row.get("citing_doi"),
             "citing_authors": row.get("citing_authors", []),
             "author_overlap": row.get("author_overlap", []),
+            "citation_relations": [row["citation_relation"]] if row.get("citation_relation") else [],
             "fulltext": row.get("fulltext", {}),
             "reference_match": row.get("reference_match", {}),
             "citation_context": row.get("citation_context", {}),
@@ -164,13 +165,26 @@ def _records_to_ledger(rows: list[dict], aliases: dict, pilot_retrieval: bool) -
                 raise ValueError(f"Conflicting formal/pilot records for {pair}")
             if any(previous[key] != record[key] for key in ("fulltext", "reference_match", "citation_context")):
                 raise ValueError(f"Conflicting reviews for {pair}. Supply one review per paper pair.")
-            for key in ("occurrences", "decision_trace", "manual_corrections", "merged_work_ids", "author_overlap"):
-                for item in record.get(key, []):
+            if previous["author_overlap"] is None and record["author_overlap"] is not None:
+                previous["author_overlap"] = []
+            for key in ("occurrences", "decision_trace", "manual_corrections", "merged_work_ids",
+                        "author_overlap", "citation_relations"):
+                for item in record.get(key) or []:
                     if item not in previous.setdefault(key, []):
                         previous[key].append(item)
         else:
             by_pair[pair] = record
     for record in by_pair.values():
+        # 版本归并后仍保留各版本原始关系。旧版 author_overlap 只记录目标学者姓名。
+        relations = record["citation_relations"]
+        labels = []
+        if record["author_overlap"]:
+            labels.append("目标学者本人（" + "、".join(record["author_overlap"]) + "）")
+        elif any(r.get("target_author_present") for r in relations):
+            labels.append("目标学者本人")
+        if any(r.get("original_coauthor_present") for r in relations):
+            labels.append("原作合作者")
+        record["overlap_labels"] = labels
         evidence = record["occurrences"]
         if len({item["evidence_id"] for item in evidence}) != len(evidence):
             raise ValueError(f"Use distinct evidence_key values for {_pair_key(record)}")
@@ -600,9 +614,11 @@ def _evidence_html(row: dict, anchor: str, with_dashboard: bool) -> str:
         parts.append(f'<p class="note">{audit["message"]}</p>')
     if audit.get("reference"):
         parts.append(f'<p class="meta">参考文献 · {_pdf_note(audit, audit["reference"])}</p>')
-    if row["author_overlap"]:
-        overlap = "、".join(_text(author) for author in row["author_overlap"])
-        parts.append(f'<p class="note">与目标学者有作者重合 · {overlap}</p>')
+    if row["overlap_labels"]:
+        overlap = "、".join(_text(label) for label in row["overlap_labels"])
+        parts.append(f'<p class="note">与原作署名重合 · {overlap}</p>')
+    if any(r.get("needs_version_check") for r in row["citation_relations"]):
+        parts.append('<p class="note">检索阶段标记了版本疑点，请核对论文版本和年份。</p>')
     if context.get("status") in AMBIGUOUS_CONTEXT_STATUSES:
         parts.append('<p class="note">成组引文无法将贡献单独归到目标代表作。</p>')
     if row["body_context_located"] and context.get("status") == "not_checked":
@@ -713,7 +729,7 @@ def _impact_summary(positive: list[dict]) -> str:
     with_honors = sum(bool(row.get("verified_honors")) for row in positive)
     if with_honors:
         summary += f"其中 {with_honors} 篇有已核验头衔的作者参与。评价归于论文中的具体表述。"
-    overlap = sum(bool(row["author_overlap"]) for row in positive)
+    overlap = sum(bool(row["overlap_labels"]) for row in positive)
     if overlap:
         summary += f"有 {overlap} 篇记录了作者重合，不能据此认定为独立团队的认可。"
     return summary
@@ -747,8 +763,8 @@ def _summary_line(row: dict, anchor: str) -> str:
     honors = "、".join(_safe_link(h["source_url"], f'{h["name"]}（{h["honor"]}）')
                       for h in row.get("verified_honors", []))
     participation = f'<p class="meta">已核验署名作者 · {honors}</p>' if honors else ""
-    if row["author_overlap"]:
-        participation += '<p class="note">与目标学者有作者重合</p>'
+    if row["overlap_labels"]:
+        participation += f'<p class="note">与原作署名重合 · {_text("、".join(row["overlap_labels"]))}</p>'
     trace = f' <a href="#{anchor}-decision_trace">查看核查决策</a>' if row["decision_trace"] else ""
     return (f'<div class="finding"><a href="#{anchor}">{title}</a>{participation}'
             f'<p>{" · ".join(findings)}{trace}</p></div>')

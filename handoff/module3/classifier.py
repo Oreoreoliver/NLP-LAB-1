@@ -2,9 +2,14 @@
 import json
 from pathlib import Path
 
-from citation_locator import locate, numbers
-from input_loader import short_id
-from pdf_parser import clean_text, parse_pdf
+if __package__:
+    from .citation_locator import locate, numbers
+    from .input_loader import short_id
+    from .pdf_parser import clean_text, parse_pdf
+else:
+    from citation_locator import locate, numbers
+    from input_loader import short_id
+    from pdf_parser import clean_text, parse_pdf
 
 LABELS = {
     "method_adoption": "实际使用目标方法或算法",

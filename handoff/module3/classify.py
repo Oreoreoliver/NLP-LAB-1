@@ -8,7 +8,10 @@ import os
 from pathlib import Path
 import sys
 
-from classifier import check, request_model, validate_reply, verify_source
+if __package__:
+    from .classifier import check, request_model, validate_reply, verify_source
+else:
+    from classifier import check, request_model, validate_reply, verify_source
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT = ROOT / "runs/module3/pilot/citation_evidence.jsonl"

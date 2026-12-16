@@ -1,7 +1,10 @@
 """先在文末找目标题名，再在正文逐页定位编号或作者年份标记。"""
 import re
 
-from pdf_parser import clean_text
+if __package__:
+    from .pdf_parser import clean_text
+else:
+    from pdf_parser import clean_text
 
 HEADING = re.compile(r"(?im)^[ \t]*(?:references|bibliography|参考文献)[ \t]*\r?$")
 ENTRY = re.compile(r"(?m)^[ \t]*\[(\d{1,5})\]\s+")

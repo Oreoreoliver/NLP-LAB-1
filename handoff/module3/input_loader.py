@@ -15,8 +15,39 @@ def work_id(value):
     return "https://openalex.org/" + key
 
 
+def relation_path(path):
+    """仅对标准交接文件查找同轮关系，避免将样例误配到另一批数据。"""
+    source = path.with_name("11_citation_relations.json")
+    return source if path.name == "05_citing_candidates.json" and source.is_file() else None
+
+
+def load_relations(path):
+    """按论文对索引，避免不同代表作共享判断。"""
+    source = relation_path(path)
+    if source is None:
+        return {}
+    rows = json.loads(source.read_text(encoding="utf-8-sig"))
+    if not isinstance(rows, list):
+        raise ValueError(f"{source.name} 应为数组")
+    index = {}
+    for position, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"{source.name} 第 {position} 项应为对象")
+        key = work_id(row.get("target_work_id")), work_id(row.get("citing_work_id"))
+        for flag in ("target_author_present", "original_coauthor_present", "needs_version_check"):
+            if flag in row and not isinstance(row[flag], bool):
+                raise ValueError(f"{source.name} 第 {position} 项的 {flag} 应为布尔值")
+        relation = dict(row, target_work_id=key[0], citing_work_id=key[1])
+        if key in index and index[key] != relation:
+            raise ValueError(f"{source.name} 对同一论文对给出了冲突的关系记录：{key}")
+        index[key] = relation
+    return index
+
+
 def load_pairs(path):
-    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    path = Path(path)
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    relations = load_relations(path)
     groups = [data] if isinstance(data, dict) else data
     seen = set()
     for group in groups:
@@ -43,6 +74,7 @@ def load_pairs(path):
                 "target_title": title,
                 "citing_work_id": citing,
                 "paper": records[citing],
+                "citation_relation": relations.get((target, citing)),
             }
 
 
