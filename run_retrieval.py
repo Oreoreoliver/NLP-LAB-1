@@ -5,7 +5,6 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
-import sys
 from types import SimpleNamespace
 from urllib.error import URLError
 
@@ -56,10 +55,6 @@ def orcid_dois(payload, source_url, normalize_doi):
 
 
 def open_context(args):
-    # Reuse the upstream components from the supplied checkout.
-    scripts = str(args.profiles_repo.resolve() / "xlab/skills/scholar_profile_v2/scripts")
-    if scripts not in sys.path:
-        sys.path.insert(0, scripts)
     from scholar_profile_v2.config import PipelineConfig
     from scholar_profile_v2.http_client import CachedHttpClient, HttpError
     from scholar_profile_v2.identity import IdentityResolver
@@ -135,6 +130,10 @@ def collect_verified_catalog(args, ctx, decision):
             catalog.extend(openalex._work(record) for record in data.get("results", [])
                            if result_id(record) in batch)
 
+    orcid_doi_set = set(records)
+    if "acl_anthology" in getattr(args, "input_data", {}).get("publication_sources", []):
+        from publication_discovery import supplement_acl
+        supplement_acl(args, ctx, catalog, records, diagnostics)
     catalog = ctx.merge_catalog(catalog)
     write_json(args.output_dir / "02_work_catalog.json", {"works": catalog, "diagnostics": diagnostics})
 
@@ -148,7 +147,7 @@ def collect_verified_catalog(args, ctx, decision):
     verified, audit = verify_catalog(catalog, records, dblp_evidence, reviewed_works)
     write_json(args.output_dir / "03_attribution.json", {"verified_count": len(verified), "works": audit,
                "diagnostics": diagnostics,
-               "orcid_dois_without_openalex_id": sorted(set(records) - {w.doi for w in catalog if w.openalex_id})})
+               "orcid_dois_without_openalex_id": sorted(orcid_doi_set - {w.doi for w in catalog if w.openalex_id})})
     return identity, [work for work in verified if work.openalex_id]
 
 def run(args):
@@ -249,6 +248,9 @@ def load_screening_config(args, input_dir):
     pool_limit = args.screening["pool_limit"]
     if type(pool_limit) is not int or not args.input_data["citation_limit"] <= pool_limit <= 100:
         raise ValueError("citation_screening.pool_limit must be between citation_limit and 100")
+    discovery = args.screening.get("discovery_limit", pool_limit)
+    if type(discovery) is not int or not pool_limit <= discovery <= 500:
+        raise ValueError("citation_screening.discovery_limit must be between pool_limit and 500")
     start, end = args.screening.get("from_year"), args.screening.get("to_year")
     for year in (start, end):
         if year is not None and (type(year) is not int or not 1 <= year <= 9999):
@@ -281,7 +283,6 @@ def load_screening_config(args, input_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profiles-repo", required=True, type=Path)
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--cache-dir", type=Path, default=Path("runs/.cache"))

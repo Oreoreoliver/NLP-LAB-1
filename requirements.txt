@@ -1,0 +1,5 @@
+beautifulsoup4==4.15.0
+mcp==1.30.0
+pydantic==2.14.4
+pypdf==7.3.1
+requests==2.34.2

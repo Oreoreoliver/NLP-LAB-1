@@ -4,13 +4,16 @@ from dataclasses import replace
 from datetime import date
 from hashlib import sha256
 import re
-import unicodedata
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
 from citation_screening import identifier
+from claim_scope import (
+    award_year_for, biography_anchor, fold, profile_heading, recipient_scope, roster_continues,
+    same_institution_line, sentences,
+)
 from honor_documents import award_table_rows, document_format, evidence_year, pdf_pages
 
 
@@ -20,11 +23,13 @@ ORCID = re.compile(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]", re.IGNORECASE)
 
 
 def normalized(text):
-    return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text or "").casefold()))
+    return " ".join(re.findall(r"[^\W_]+", fold(text)))
 
 
 def has_phrase(text, phrase):
     phrase = normalized(phrase)
+    if re.fullmatch(r"[\u3400-\u9fff]{2,}", phrase):
+        return phrase in normalized(text)
     return bool(phrase) and f" {phrase} " in f" {normalized(text)} "
 
 
@@ -134,7 +139,7 @@ def institutional_candidates(pending, institution_id):
 
 
 def verify_announcement(page, source, candidates):
-    headlines = [node.get_text(" ", strip=True) for node in page.select("h1, h2")]
+    headlines = [node.get_text(" ", strip=True) for node in page.select("h1, h2, h3")]
     records = []
     for name, matches in candidates.items():
         headline = next((text for text in headlines
@@ -173,7 +178,7 @@ def under_domain(host, domain):
 CONFERRAL = re.compile(
     r"\b(?:named|elected|selected|awarded|elevated|inducted|appointed|honou?red)\b", re.I
 )
-NON_AWARD = re.compile(r"\b(?:nominat\w*|finalists?|shortlist\w*|call for)\b", re.I)
+NON_AWARD = re.compile(r"\b(?:nominat\w*|nominees?|finalists?|shortlist\w*|call for)\b", re.I)
 AWARD_YEAR = re.compile(
     r"\b(?:for|class of|cohort of|effective(?:\s+\w+)?|in)\s+((?:19|20)\d{2})\b", re.I
 )
@@ -186,6 +191,8 @@ RECIPIENT = (
 
 
 def honor_phrase(excerpt, honor):
+    if normalized(honor).endswith(" fellow") and has_phrase(excerpt, honor + " award"):
+        return False
     if has_phrase(excerpt, honor) or has_phrase(excerpt, honor + "s"):
         return True
     title = normalized(honor)
@@ -202,6 +209,9 @@ def honor_phrase(excerpt, honor):
         return any(has_phrase(excerpt, phrase) for phrase in (
             f"elected to the {institution}", f"elected to {institution}", f"member of the {institution}",
         ))
+    if title.endswith(" fellow") and any(has_phrase(excerpt, f"Fellow {article} {title[:-7]}")
+                                        for article in ("des", "der")):
+        return True
     if not title.endswith(" fellow"):
         return False
     organization = title.removesuffix(" fellow")
@@ -369,6 +379,9 @@ def open_honor_source(ctx, author, profiles, url, audit, *,
                       official_linking_url="", identity_source_url=""):
     """Open an attributable source and record its identity and format once."""
     host = official_host(url)
+    if host and urlsplit(url).scheme == "http":
+        url = urlsplit(url)._replace(scheme="https").geturl()
+        audit["https_upgrade"] = url
     if not host or urlsplit(url).scheme != "https":
         audit["reason"] = "invalid_url"
         return None, [], None
@@ -380,6 +393,24 @@ def open_honor_source(ctx, author, profiles, url, audit, *,
         if under_domain(host, candidate[2]):
             source = candidate
             if not identity_source_url:
+                break
+    if not source:
+        # A related hostname is only a lookup hint. Require an exact institutional directory
+        # name AND an independently registered domain covering both sites.
+        names = {identifier(org.get("id")): org.get("display_name")
+                 for org in author.get("institutions", [])}
+        names.update({identifier(a["institution"].get("id")): a["institution"].get("display_name")
+                      for p in profiles for a in p.get("affiliations") or [] if a.get("institution")})
+        for basis, key, domain in institutions:
+            if domain.count(".") < 2 or not under_domain(host, domain.split(".", 1)[1]):
+                continue
+            for _, confirmed in organization_domains(ctx, names.get(key), (host,)):
+                if confirmed and under_domain(host, confirmed) and under_domain(domain, confirmed):
+                    source = basis, key, confirmed
+                    audit["domain_confirmation"] = "institution_directory"
+                    break
+            if source:
+                institutions.append(source)
                 break
     available = list(institutions)
     if not source:
@@ -405,8 +436,8 @@ def open_honor_source(ctx, author, profiles, url, audit, *,
                     audit["official_linking_url"] = official.url
     if not source:
         return None, institutions, None
-    basis, _, domain = source
-    audit.update(official=True, publisher_domain=domain, publisher_basis=basis)
+    basis, source_id, domain = source
+    audit.update(official=True, publisher_domain=domain, publisher_basis=basis, institution_id=source_id)
     response = ctx.http.get(url, max_bytes=2_000_000)
     audit.update(final_url=response.url, http_status=getattr(response, "status", 200))
     if not under_domain(official_host(response.url), domain) or urlsplit(response.url).scheme != "https":
@@ -437,6 +468,9 @@ def inspect_honor_document(ctx, pending, author, url, honor, year, audit, *,
     if response is None:
         return audit
     basis, organization_id, domain = source
+    if not re.search(r"\b(?:fellows?|medals?|prizes?|awards?|academ(?:y|ies|ician)|prix|laureates?|"
+                     r"distinction|honou?rs?|fellowships?)\b|院士|会士|會士|奖|獎", honor, re.I):
+        return {**audit, "reason": "not_academic_honor"}
     kind = audit["format"]
     orcid = identifier(author.get("orcid")) or next((
         identifier(profile["orcid"]) for profile in profiles if profile.get("orcid")
@@ -459,16 +493,29 @@ def inspect_honor_document(ctx, pending, author, url, honor, year, audit, *,
             return {**audit, "reason": "pdf_has_no_readable_text"}
         audit["readable"] = True
         identity_seen = False
-        headings = []
+        cohort = None
         for number, content in pages:
             lines = [" ".join(line.split()) for line in content.splitlines() if line.strip()]
-            for line in lines:
+            if not roster_continues(lines):
+                cohort = None
+            headings = [cohort] if cohort else []
+            for index, line in enumerate(lines):
                 if honor_phrase(line, honor) and not any(has_phrase(line, form) for form in names):
-                    headings.append(line)
+                    headings = [line] if len(line) < 160 and re.search(r"Fellows|Class of|Recipients", line, re.I) else []
+                    cohort = line if (headings and re.fullmatch(r"(?:19|20)\d\d [\w &-]{2,65}Fellows", line, re.I)
+                                      and roster_continues(lines[index+1:])) else None
+                elif re.search(r"^(?:[A-Z]+ )?(?:Members|Awards|Finalists|Nominees|Honorable Mentions)", line):
+                    headings = []
+                    cohort = None
                 if not any(has_phrase(line, form) for form in names):
                     continue
                 identity_seen = True
-                if strict_identity and not (orcid and has_phrase(line, orcid)
+                adjacent_org = index + 1 < len(lines) and same_institution_line(lines[index+1], author_institutions)
+                if adjacent_org:
+                    line += " | " + lines[index+1]
+                if not recipient_scope(line, names, False, True, False, has_phrase):
+                    continue
+                if strict_identity and not (adjacent_org or orcid and has_phrase(line, orcid)
                                             or any(has_phrase(line, org) for org in author_institutions if org)):
                     continue
                 heading = next((title for title in reversed(headings)
@@ -535,8 +582,11 @@ def preview_honor_source(ctx, author, url, *, profiles=(), awarding_organization
         )
         if response is None:
             return audit
-        terms = name_forms(author["name"])
+        terms = author_forms(author)
         matches = []
+        institutions = [i.get("display_name") for i in author.get("institutions", [])]
+        institutions.extend(a["institution"].get("display_name") for p in profiles
+                            for a in p.get("affiliations") or [] if a.get("institution"))
         if audit["format"] == "pdf":
             for page_number, content in pdf_pages(response.body):
                 for number, text in enumerate(content.splitlines(), 1):
@@ -544,10 +594,20 @@ def preview_honor_source(ctx, author, url, *, profiles=(), awarding_organization
                         matches.append(("pdf_line", {"page_number": page_number, "line": number}, text))
         else:
             page = BeautifulSoup(response.text, "html.parser")
+            audit["source_orcids"] = sorted({identifier(a["href"]) for a in page.select("a[href]")
+                                             if official_host(a["href"]) == "orcid.org"
+                                             and ORCID.fullmatch(identifier(a["href"]))})
+            meta = page.find("meta", attrs={"property": "article:published_time"})
+            if meta and meta.get("content"):
+                try:
+                    audit["announcement_date"] = date.fromisoformat(meta["content"][:10]).isoformat()
+                except ValueError:
+                    pass
             scope = page.find("article") or page.find("main") or page
             for number, node in enumerate(scope.select("h1,h2,h3,p,li,tr"), 1):
                 if text := node.get_text(" ", strip=True):
-                    matches.append((node.name, {"block": number}, text))
+                    for part in sentences(text) if len(text) > 800 else [text]:
+                        matches.append((node.name, {"block": number}, part))
             if scope is not page and page.h1 and not scope.h1:
                 matches.insert(0, ("h1", {"block": 0}, page.h1.get_text(" ", strip=True)))
         if not matches:
@@ -556,25 +616,70 @@ def preview_honor_source(ctx, author, url, *, profiles=(), awarding_organization
         for position, (kind, locator, text) in enumerate(matches):
             identity = any(has_phrase(text, form) for form in terms)
             award = bool(EVIDENCE_TERMS.search(text))
-            short_heading = kind in {"h1", "h2"} and position < 20
+            short_heading = kind in {"h1", "h2", "h3"} and position < 20
             if identity or award or short_heading:
-                ranked.append((-(4 * identity + 3 * award + 2 * short_heading), position,
-                               {"id": f"b{position + 1}", "kind": kind, **locator, "text": text[:900]}))
+                cohort_heading = kind == "pdf_line" and bool(re.fullmatch(
+                    r"(?:19|20)\d\d [\w &-]{2,65}Fellows", text.strip(), re.I))
+                ranked.append((-(4 * identity + 3 * award + 2 * short_heading + 4 * cohort_heading), position,
+                               {"id": f"b{position + 1}", "kind": kind, **locator, "text": text[:1800]}))
         for left, right in zip(matches, matches[1:]):
             # PDF lists often place the recipient and year on adjacent physical lines.
             if (left[0] == right[0] == "pdf_line" and left[1]["page_number"] == right[1]["page_number"]
                     and any(has_phrase(left[2], term) for term in terms)
-                    and re.fullmatch(r"(?:19|20)\d{2}", right[2].strip())):
+                    and (re.fullmatch(r"(?:19|20)\d{2}", right[2].strip())
+                         or same_institution_line(right[2], institutions))):
                 position = len(matches) + len(ranked)
                 ranked.append((-8, position, {"id": f"b{position + 1}", "kind": "pdf_entry",
                                              **left[1], "text": f"{left[2]} | {right[2].strip()}"}))
-        return {**audit, "reason": "readable", "readable": True,
-                "blocks": [entry[2] for entry in sorted(ranked)[:12]]}
+        # Show nearby section titles (often only a cohort year) and PDF affiliations.
+        # They are selectable evidence, never an assertion of who received an award.
+        selected = [entry[2] for entry in sorted(ranked)[:12]]
+        selected_ids = {b["id"] for b in selected}
+        for pos, (kind, locator, text) in enumerate(matches):
+            if not any(has_phrase(text, term) for term in terms):
+                continue
+            if kind == "pdf_line":
+                neighbors = [i for i in (pos - 1, pos + 1) if 0 <= i < len(matches)
+                             and matches[i][1].get("page_number") == locator["page_number"]]
+            else:
+                neighbors = []
+                for i in range(pos - 1, -1, -1):
+                    if matches[i][0] in {"h1", "h2", "h3"}:
+                        neighbors.append(i)
+                        if len(neighbors) == 2:
+                            break
+            for i in neighbors:
+                k, loc, raw = matches[i]
+                key = f"b{i+1}"
+                if key not in selected_ids and len(selected) < 18:
+                    selected.append({"id": key, "kind": k, **loc, "text": raw[:1800]})
+                    selected_ids.add(key)
+            if len(selected) >= 18:
+                break
+        return {**audit, "reason": "readable", "readable": True, "blocks": selected}
     except (getattr(ctx, "http_error", RuntimeError), URLError) as error:
         return {**audit, "reason": "http_error", "http_status": getattr(error, "status", None)
                 or getattr(error, "code", None), "error_type": type(error).__name__}
     except (ValueError, KeyError, TypeError) as error:
         return {**audit, "reason": "source_parse_error", "error_type": type(error).__name__}
+
+
+def author_forms(author):
+    """Keep hyphenated components together when moving a family name to either end."""
+    forms = set()
+    for value in (author.get("name"), author.get("raw_author_name")):
+        if not value:
+            continue
+        parts = [x for word in re.split(r"[\s,]+", value) if (x := normalized(word))]
+        if not parts:
+            continue
+        compact = [parts[0], *(p for p in parts[1:-1] if len(p) > 1), parts[-1]]
+        for name in (parts, compact) if len(parts) > 2 else (parts,):
+            forms.add(" ".join(name))
+            if len(name) > 1:
+                forms.add(" ".join(name[-1:] + name[:-1]))
+                forms.add(" ".join(name[1:] + name[:1]))
+    return forms
 
 
 def name_forms(value):
@@ -608,8 +713,11 @@ def extract_html_honor(response, pending, author, names, orcid, author_instituti
             announcement_date = date.fromisoformat(value[:10]).isoformat()
         except ValueError:
             pass
-    headings = page.select("h1, h2")
-    is_profile = any(normalized(heading.get_text(" ", strip=True)) in names for heading in headings)
+    headings = page.select("h1, h2, h3")
+    profile_titles = [h for h in headings if profile_heading(h.get_text(" ", strip=True), names)]
+    is_profile = bool(profile_titles) and not page.select("h1 + article, article + article")
+    if not is_profile and not orcid_match and len(source_orcids) > 1:
+        return {"evidence": [], "reason": "identity_unconfirmed"}
     locator = {}
     source_excerpts = []
     identity_seen = orcid_match or is_profile
@@ -635,42 +743,61 @@ def extract_html_honor(response, pending, author, names, orcid, author_instituti
                    "award_label_from_source": fields["honor"]}
         break
     evidence_nodes = [*headings, *page.select("p, li, tr")]
-    for node in ([] if source_excerpts else evidence_nodes):
-        excerpt = node.get_text(" ", strip=True)
-        if len(excerpt) > 400:
-            continue
+    def evidence_sentences():
+        for node in evidence_nodes:
+            text = node.get_text(" ", strip=True)
+            parts = sentences(text) if node.name in {"p", "li"} else [text]
+            for index, part in enumerate(parts):
+                if part and len(part) <= 1800:
+                    yield node, part, biography_anchor(parts, index, names, author_institutions)
+
+    for node, excerpt, anchor in ([] if source_excerpts else evidence_sentences()):
         matches_name = any(has_phrase(excerpt, form) for form in names if form)
         identity_seen |= matches_name
         recipient_affiliation = matches_name and any(has_phrase(excerpt, org) for org in author_institutions if org)
-        if strict_identity and not (orcid_match or recipient_affiliation):
+        fields = re.split(r"\s+[-–—]\s+", excerpt, maxsplit=2)
+        structured_entry = (node.name == "p" and len(fields) == 3 and normalized(fields[0]) in names
+                            and same_institution_line(fields[1], author_institutions)
+                            and fields[2].lower().startswith("for "))
+        if not anchor and not matches_name and not strict_identity and node.name == "p":
+            # A university article may introduce the full name once, then use the surname.
+            scope = node.find_parent(["article", "main"]) or page
+            titles = scope.select("h1")
+            if len(titles) == 1 and honor_phrase(excerpt, honor):
+                headline = titles[0].get_text(" ", strip=True)
+                for name in names:
+                    words = name.split()
+                    if (len(words) > 1 and has_phrase(headline, name) and
+                            normalized(headline).split().count(words[-1]) == 1 and
+                            re.match(re.escape(words[-1]) + r"\s+(?:was|is|has been|received|became)\b",
+                                     fold(excerpt))):
+                        anchor = headline
+                        break
+        if strict_identity and not (orcid_match or recipient_affiliation or anchor or structured_entry):
             continue
         list_entry = False
-        if node.name in {"li", "tr"} and matches_name and (recipient_affiliation or orcid_match):
-            section = node.find_previous(["h2", "h1"])
+        if structured_entry or (node.name in {"li", "tr"} and matches_name and (recipient_affiliation or orcid_match)):
+            section = node.find_previous(["h3", "h2", "h1"])
             if section:
                 title = section.get_text(" ", strip=True)
-                if honor_phrase(title, honor):
+                if (honor_phrase(title, honor) and not NON_AWARD.search(title)
+                        and section.find_parent(["article", "main"]) is node.find_parent(["article", "main"])):
                     excerpt = f"{title} · {excerpt}"
                     list_entry = True
         if not honor_phrase(excerpt, honor):
             continue
-        if not matches_name and not is_profile:
+        if not matches_name and not is_profile and not anchor:
             continue
-        if NON_AWARD.search(excerpt):
+        if NON_AWARD.search(excerpt) or not recipient_scope(
+                excerpt, names, is_profile or bool(anchor), node.name in {"h1", "h2", "h3"}, list_entry, has_phrase):
             continue
-        if node.name not in {"h1", "h2"} and not (is_profile or list_entry) and not re.search(
-            r"\b(named|elected|selected|awarded|received|recipient|inducted|recognized|honou?red)\b",
-            excerpt, re.I,
-        ):
+        actual_year = award_year_for(excerpt, honor, honor_phrase, evidence_year)
+        if year is not None and year != actual_year:
             continue
-        # A supplied year must occur in the award evidence, never only in page metadata.
-        if year is not None and not has_phrase(excerpt, str(year)):
-            continue
-        if year is None:
-            year = evidence_year(excerpt)
-            if year is None and node.name in {"h1", "h2"}:
-                year = evidence_year(excerpt, table=True)
-        source_excerpts = [excerpt]
+        year = actual_year
+        if is_profile and not matches_name:
+            locator["profile_heading"] = profile_titles[0].get_text(" ", strip=True)
+        source_excerpts = [anchor, excerpt] if anchor else [excerpt]
         break
     if not source_excerpts:
         required_affiliations = author_institutions if strict_identity and not orcid_match else ()

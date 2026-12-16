@@ -36,6 +36,9 @@ def summarize_work(record):
         authors.append({
             "id": author.get("id"),
             "name": author.get("display_name"),
+            "author_position": authorship.get("author_position"),
+            "is_corresponding": authorship.get("is_corresponding"),
+            "raw_author_name": authorship.get("raw_author_name"),
             "orcid": author.get("orcid"),
             "institutions": authorship.get("institutions") or [],
         })
@@ -76,10 +79,11 @@ def openalex_json(url, params=None):
         return json.load(response), public_url
 
 
-def rank_candidate_pool(candidates, target_metadata, honors, limit, previous=(), *, honor_weight=HONOR_WEIGHT, scoring=None):
+def rank_candidate_pool(candidates, target_metadata, honors, limit, previous=(), *, honor_weight=HONOR_WEIGHT,
+                        scoring=None, overlapping_ids=()):
     ranked, version_merges, pending_authors = rank_candidates(
         candidates, target_metadata, honors, limit, identifier(target_metadata.get("author_id")),
-        honor_weight=honor_weight, scoring=scoring,
+        honor_weight=honor_weight, scoring=scoring, overlapping_ids=overlapping_ids,
     )
     before = {work["citing_work_id"]: work["screening"] for work in previous}
     changes = []
@@ -131,7 +135,7 @@ def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
         filters.append("type:" + "|".join(work_types))
     params = {
         "filter": ",".join(filters),
-        "per_page": pool_limit,
+        "per_page": min(pool_limit, 100),
         "sort": "cited_by_count:desc",
         "select": ("id,display_name,doi,publication_year,publication_date,cited_by_count,authorships,locations,"
                    "type,abstract_inverted_index,primary_location"),
@@ -140,8 +144,13 @@ def fetch_candidates(target, limit, *, target_metadata=None, pool_limit=40,
     queries = [popularity_url]
     pool = popularity["results"]
     matched = popularity["meta"]["count"]
+    for page in range(2, (min(pool_limit, matched) + 99) // 100 + 1):
+        more, page_url = openalex_json(OPENALEX_WORKS, {**params, "page": page})
+        pool.extend(more["results"])
+        queries.append(page_url)
+    pool = list({row["id"]: row for row in pool}.values())[:pool_limit]
     if matched > pool_limit and pool_limit >= 2:
-        recent_limit = max(1, pool_limit // 3)
+        recent_limit = min(100, max(1, pool_limit // 3))
         recent, recent_url = openalex_json(OPENALEX_WORKS, {
             **params, "per_page": recent_limit, "sort": "publication_date:desc",
         })
