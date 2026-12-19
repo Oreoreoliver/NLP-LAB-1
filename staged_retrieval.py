@@ -316,11 +316,17 @@ class StagedRun:
                 "limit": args.input_data["representative_limit"],
                 "research_focus": args.input_data.get("research_focus", ""),
                 "eligible_count": saved["eligible_count"], "candidate_coverage": saved["coverage"],
+                "selectable_count": self.selectable_count(saved),
                 "candidates": [{"work_id": row["openalex_id"], "title": row["title"], "year": row["year"],
                                 "venue": row["venue"], "cited_by_count": row["cited_by_count"],
                                 "score": row["selection_score"], "reasons": row["selection_reasons"],
                                 "abstract_excerpt": (row["abstract"] or "")[:260]}
                                for row in saved["works"]]}
+
+    @staticmethod
+    def selectable_count(shortlist):
+        checks = shortlist["coverage"]
+        return sum(row["eligible"] for row in checks) if checks else shortlist["eligible_count"]
 
     def select(self, choices):
         state = self.require("representative_choice")
@@ -334,6 +340,7 @@ class StagedRun:
         chosen = [{**by_id[item["work_id"]], "model_selection_reason": item["reason"]} for item in choices]
         self.write(self.result / "04_selected_works.json", {
             "works": chosen, "requested_limit": limit, "eligible_count": shortlist["eligible_count"],
+            "eligible_after_candidate_minimum": self.selectable_count(shortlist),
             "candidate_coverage": shortlist["coverage"],
         })
         self.log(stage="representative_selection", action="select_representatives", outcome="selected",
@@ -473,6 +480,8 @@ class StagedRun:
             ))
             queues.append({"target_work_id": target, "title": row["target_title"],
                            "candidate_count": row.get("returned_count", 0),
+                           "unique_count": row.get("unique_count"),
+                           "pool_count": row.get("pool_count"),
                            "status": row.get("status", "retrieved"),
                            "top_candidates": [{
                                "id": item["citing_work_id"], "title": item["title"],

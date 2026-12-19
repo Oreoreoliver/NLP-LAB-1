@@ -57,7 +57,7 @@ def load_pairs(path):
             raise ValueError(f"{target} 缺少题名，无法匹配参考文献")
         # 正式队列只给 ID 和筛选标志，要回到两个候选列表中查找论文详情。
         records = {}
-        for field in ("candidates", "important_scholar_citations"):
+        for field in ("candidates", "important_scholar_citations", "fulltext_handoff"):
             for item in group.get(field, []):
                 key = work_id(item["citing_work_id"])
                 records.setdefault(key, item)
@@ -74,7 +74,7 @@ def load_pairs(path):
                 "target_title": title,
                 "citing_work_id": citing,
                 "paper": records[citing],
-                "citation_relation": relations.get((target, citing)),
+                "citation_relation": entry.get("citation_relation") or relations.get((target, citing)),
             }
 
 
@@ -84,6 +84,9 @@ def find_pdf(pair, directory):
     named = directory / (short_id(pair["citing_work_id"]) + ".pdf")
     if named.is_file():
         return named
+    nested = directory / short_id(pair["citing_work_id"]) / named.name
+    if nested.is_file():
+        return nested
     for location in pair["paper"].get("locations") or []:
         for field in ("pdf_url", "landing_page_url"):
             url = location.get(field) or ""

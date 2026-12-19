@@ -1,0 +1,5150 @@
+{
+  "model": "qwen3-4b-instruct-2507-q4_k_m",
+  "requests": 204,
+  "locator": {
+    "numeric_only": {
+      "papers": 37,
+      "references": 13,
+      "located": 10,
+      "passages": 37,
+      "matched": 37
+    },
+    "with_author_year": {
+      "papers": 37,
+      "references": 32,
+      "located": 28,
+      "passages": 85,
+      "matched": 85
+    }
+  },
+  "conditions": {
+    "full": {
+      "cases": 51,
+      "quotes": 31,
+      "page_matches": 26,
+      "anchored_cases": 10,
+      "claims": 31,
+      "claims_without_anchor": 21,
+      "copied_reference": 16,
+      "unavailable": 14,
+      "abstained_unavailable": 14,
+      "correct_unavailable_status": 0,
+      "input_tokens": 62159,
+      "output_tokens": 5248,
+      "tool_calls": 66,
+      "followups": 29
+    },
+    "single_pass": {
+      "cases": 51,
+      "quotes": 27,
+      "page_matches": 24,
+      "anchored_cases": 24,
+      "claims": 27,
+      "claims_without_anchor": 3,
+      "copied_reference": 0,
+      "unavailable": 14,
+      "abstained_unavailable": 14,
+      "correct_unavailable_status": 0,
+      "input_tokens": 44840,
+      "output_tokens": 4489,
+      "tool_calls": 0,
+      "followups": 0
+    },
+    "no_evidence_followup": {
+      "cases": 51,
+      "quotes": 31,
+      "page_matches": 26,
+      "anchored_cases": 8,
+      "claims": 31,
+      "claims_without_anchor": 23,
+      "copied_reference": 18,
+      "unavailable": 14,
+      "abstained_unavailable": 14,
+      "correct_unavailable_status": 0,
+      "input_tokens": 51537,
+      "output_tokens": 5408,
+      "tool_calls": 37,
+      "followups": 0
+    },
+    "no_bibliography_text": {
+      "cases": 51,
+      "quotes": 31,
+      "page_matches": 16,
+      "anchored_cases": 15,
+      "claims": 31,
+      "claims_without_anchor": 16,
+      "copied_reference": 0,
+      "unavailable": 14,
+      "abstained_unavailable": 14,
+      "correct_unavailable_status": 0,
+      "input_tokens": 59665,
+      "output_tokens": 4981,
+      "tool_calls": 66,
+      "followups": 29
+    }
+  },
+  "paired_anchor": {
+    "single_pass": {
+      "full_only": [],
+      "baseline_only": [
+        "W3175488485-W3187638065",
+        "W3175488485-W3208581766",
+        "W3175488485-W4226490385",
+        "W3175488485-W4280522036",
+        "W3175488485-W4290927888",
+        "W3175488485-W4380994026",
+        "W3175488485-W4388092728",
+        "W3175488485-W4409601911",
+        "W3175488485-W4413360856",
+        "W3175488485-W4416034261",
+        "W3175488485-W7140105060",
+        "W3175488485-W7171499625",
+        "W3175488485-W7223986537",
+        "W3175488485-W7224535444"
+      ],
+      "both": [
+        "W3175488485-W4221161254",
+        "W3175488485-W4295990229",
+        "W3175488485-W4319982568",
+        "W3175488485-W4361019453",
+        "W3175488485-W4385569961",
+        "W3175488485-W4385573058",
+        "W3175488485-W4385573339",
+        "W3175488485-W4392182010",
+        "W3175488485-W4412944059",
+        "W3175488485-W4417128654"
+      ],
+      "neither": [
+        "W3175488485-W4206710430",
+        "W3175488485-W4225795377",
+        "W3175488485-W4283159195",
+        "W3175488485-W4292949568",
+        "W3175488485-W4296415390",
+        "W3175488485-W4381326864",
+        "W3175488485-W4382202695",
+        "W3175488485-W4385281245",
+        "W3175488485-W4385484873",
+        "W3175488485-W4387346450",
+        "W3175488485-W4391791521",
+        "W3175488485-W4392081538",
+        "W3175488485-W4396625496",
+        "W3175488485-W4399115971",
+        "W3175488485-W4400909496",
+        "W3175488485-W4402043038",
+        "W3175488485-W4403854021",
+        "W3175488485-W4407355756",
+        "W3175488485-W4416037402",
+        "W3175488485-W4417179507",
+        "W3175488485-W4417222331",
+        "W3175488485-W7151321456",
+        "W3175488485-W7160428135",
+        "W3175488485-W7167794249",
+        "W3175488485-W7204590602",
+        "W3175488485-W7223680680",
+        "W3175488485-W7238553233"
+      ]
+    },
+    "no_evidence_followup": {
+      "full_only": [
+        "W3175488485-W4295990229",
+        "W3175488485-W4319982568",
+        "W3175488485-W4417128654"
+      ],
+      "baseline_only": [
+        "W3175488485-W3208581766"
+      ],
+      "both": [
+        "W3175488485-W4221161254",
+        "W3175488485-W4361019453",
+        "W3175488485-W4385569961",
+        "W3175488485-W4385573058",
+        "W3175488485-W4385573339",
+        "W3175488485-W4392182010",
+        "W3175488485-W4412944059"
+      ],
+      "neither": [
+        "W3175488485-W3187638065",
+        "W3175488485-W4206710430",
+        "W3175488485-W4225795377",
+        "W3175488485-W4226490385",
+        "W3175488485-W4280522036",
+        "W3175488485-W4283159195",
+        "W3175488485-W4290927888",
+        "W3175488485-W4292949568",
+        "W3175488485-W4296415390",
+        "W3175488485-W4380994026",
+        "W3175488485-W4381326864",
+        "W3175488485-W4382202695",
+        "W3175488485-W4385281245",
+        "W3175488485-W4385484873",
+        "W3175488485-W4387346450",
+        "W3175488485-W4388092728",
+        "W3175488485-W4391791521",
+        "W3175488485-W4392081538",
+        "W3175488485-W4396625496",
+        "W3175488485-W4399115971",
+        "W3175488485-W4400909496",
+        "W3175488485-W4402043038",
+        "W3175488485-W4403854021",
+        "W3175488485-W4407355756",
+        "W3175488485-W4409601911",
+        "W3175488485-W4413360856",
+        "W3175488485-W4416034261",
+        "W3175488485-W4416037402",
+        "W3175488485-W4417179507",
+        "W3175488485-W4417222331",
+        "W3175488485-W7140105060",
+        "W3175488485-W7151321456",
+        "W3175488485-W7160428135",
+        "W3175488485-W7167794249",
+        "W3175488485-W7171499625",
+        "W3175488485-W7204590602",
+        "W3175488485-W7223680680",
+        "W3175488485-W7223986537",
+        "W3175488485-W7224535444",
+        "W3175488485-W7238553233"
+      ]
+    },
+    "no_bibliography_text": {
+      "full_only": [
+        "W3175488485-W4319982568"
+      ],
+      "baseline_only": [
+        "W3175488485-W3208581766",
+        "W3175488485-W4225795377",
+        "W3175488485-W4226490385",
+        "W3175488485-W4280522036",
+        "W3175488485-W4290927888",
+        "W3175488485-W7223986537"
+      ],
+      "both": [
+        "W3175488485-W4221161254",
+        "W3175488485-W4295990229",
+        "W3175488485-W4361019453",
+        "W3175488485-W4385569961",
+        "W3175488485-W4385573058",
+        "W3175488485-W4385573339",
+        "W3175488485-W4392182010",
+        "W3175488485-W4412944059",
+        "W3175488485-W4417128654"
+      ],
+      "neither": [
+        "W3175488485-W3187638065",
+        "W3175488485-W4206710430",
+        "W3175488485-W4283159195",
+        "W3175488485-W4292949568",
+        "W3175488485-W4296415390",
+        "W3175488485-W4380994026",
+        "W3175488485-W4381326864",
+        "W3175488485-W4382202695",
+        "W3175488485-W4385281245",
+        "W3175488485-W4385484873",
+        "W3175488485-W4387346450",
+        "W3175488485-W4388092728",
+        "W3175488485-W4391791521",
+        "W3175488485-W4392081538",
+        "W3175488485-W4396625496",
+        "W3175488485-W4399115971",
+        "W3175488485-W4400909496",
+        "W3175488485-W4402043038",
+        "W3175488485-W4403854021",
+        "W3175488485-W4407355756",
+        "W3175488485-W4409601911",
+        "W3175488485-W4413360856",
+        "W3175488485-W4416034261",
+        "W3175488485-W4416037402",
+        "W3175488485-W4417179507",
+        "W3175488485-W4417222331",
+        "W3175488485-W7140105060",
+        "W3175488485-W7151321456",
+        "W3175488485-W7160428135",
+        "W3175488485-W7167794249",
+        "W3175488485-W7171499625",
+        "W3175488485-W7204590602",
+        "W3175488485-W7223680680",
+        "W3175488485-W7224535444",
+        "W3175488485-W7238553233"
+      ]
+    }
+  },
+  "details": {
+    "W3175488485-W3187638065": {
+      "title": "Relation Aware Semi-autoregressive Semantic Parsing for NL2SQL",
+      "pdf": "sources/16fc2f7d2674b3590c0fa20d718ace433d034a4b92c532aa4ddb3d8de2520664.pdf",
+      "initial_passages": 2,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 7
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 7,
+              "status": "not_found",
+              "message": "第 7 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) constructs an edge-centric graph to explicitly considers"
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 7
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 7,
+              "status": "not_found",
+              "message": "第 7 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 7
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) constructs an edge-centric graph to explicitly consider the relations between question, column and table."
+            }
+          ],
+          "checks": [
+            {
+              "page": 7,
+              "status": "not_found",
+              "message": "第 7 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W3208581766": {
+      "title": "SADGA: Structure-Aware Dual Graph Aggregation Network for Text-to-SQL",
+      "pdf": "sources/ab42088f93f45bf06bf9bc1df091fbe4f08f5e83442af58bb84b2aa338b878b0.pdf",
+      "initial_passages": 4,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 4,
+          "matched": 4
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 4,
+          "matched": 4
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 11
+              },
+              "excerpt": "LGESQL [6] utilizes the line graph to update the edge features in the heterogeneous graph for Text-to-SQL, which further considers both local and non-local, dynamic and static edge features."
+            }
+          ],
+          "checks": [
+            {
+              "page": 11,
+              "status": "not_found",
+              "message": "第 11 页未匹配到短引",
+              "matching_pages": [
+                10
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 10
+              },
+              "excerpt": "LGESQL [6] utilizes the line graph to update the edge features in the heterogeneous graph for Text-to-SQL, which further considers both local and non-local, dynamic and static edge features."
+            }
+          ],
+          "checks": [
+            {
+              "page": 10,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 10 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 10
+              },
+              "excerpt": "LGESQL [6] utilizes the line graph to update the edge features in the heterogeneous graph for Text-to-SQL, which further considers both local and non-local, dynamic and static edge features."
+            }
+          ],
+          "checks": [
+            {
+              "page": 10,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 10 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 10
+              },
+              "excerpt": "LGESQL [6] utilizes the line graph to update the edge features in the heterogeneous graph for Text-to-SQL, which further considers both local and non-local, dynamic and static edge features."
+            }
+          ],
+          "checks": [
+            {
+              "page": 10,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 10 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4206710430": {
+      "title": "Relation-Aware Graph Transformer for SQL-to-Text Generation",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4221161254": {
+      "title": "S2SQL: Injecting Syntax to Question-Schema Interaction Graph Encoder for Text-to-SQL Parsers",
+      "pdf": "sources/bf254f4a958124014c9f2e7cf1f6881bb5e6cc24d67128602bd10f0489044ccd.pdf",
+      "initial_passages": 6,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 6,
+          "matched": 6
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "resource_reuse"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) a line graph en- Model Dev."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "• LGESQL (Cao et al., 2021) a line graph en- Model Dev."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "resource_reuse"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) a line graph en- Model Dev."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "resource_reuse"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) a line graph en- Model Dev."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4225795377": {
+      "title": "Hierarchical Neural Data Synthesis for Semantic Parsing",
+      "pdf": "sources/5b16a6ff2ad43290e70f6b43f208e70d4879706d9afb81cef03945e4e1363ae5.pdf",
+      "initial_passages": 2,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 8
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 8,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 8 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 5
+              },
+              "excerpt": "Because the Spider test set has only 2147 examples, the gap of 0.1% and 0.2% to Scholak et al. (2021) and Cao et al. (2021) only represent 2 and 4 extra mistakes by our method."
+            }
+          ],
+          "checks": [
+            {
+              "page": 5,
+              "status": "not_found",
+              "message": "第 5 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 8
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 8,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 8 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 5
+              },
+              "excerpt": "Because the Spider test set has only 2147 examples, the gap of 0.1% and .2% to Scholak et al. (2021) and Cao et al. (2021) only represent 2 and 4 extra mistakes by our method."
+            }
+          ],
+          "checks": [
+            {
+              "page": 5,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 5 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4226490385": {
+      "title": "HIE-SQL: History Information Enhanced Network for Context-Dependent Text-to-SQL Semantic Parsing",
+      "pdf": "sources/2a98f31e1f1dca98f715de41e11bf05dc951fc28e981c38d1c391c33a12cdc25.pdf",
+      "initial_passages": 2,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: line graph enhanced text-to- SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Cao et al. (2021) further integrate non-local and local features via taking advantage of both schema-linking graph and its corresponding line graph."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: line graph enhanced text-to- SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Cao et al. (2021) further integrate non-local and local features via taking advantage of both schema-linking graph and its corresponding line graph."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4280522036": {
+      "title": "TIE: Topological Information Enhanced Structural Reading Comprehension on Web Pages",
+      "pdf": "sources/83dc28d79f14ce95858b74421d00e069d3721c7bd7c137972d0dd50c71399c68.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 8
+              },
+              "excerpt": "In addition, Text-to-SQL is another group of methods to tackle Table QA problems and has been widely studied recently (Yu et al., 2018; Bogin et al., 2019; Wang et al., 2020; Cao et al., 2021; Chen et al., 2021d,e; Hui et al., 2022)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 8,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 8 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 8
+              },
+              "excerpt": "In addition, Text-to-SQL is another group of methods to tackle Table QA problems and has been widely studied recently (Yu et al., 2018; Bogin et al., 2019; Wang et al., 2020; Cao et al., 2021; Chen et al., 2021d,e; Hui et al., 2022)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 8,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 8 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4283159195": {
+      "title": "Exploring the Feasibility of Crowd-Powered Decomposition of Complex User Questions in Text-to-SQL Tasks",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4290927888": {
+      "title": "Semantic Enhanced Text-to-SQL Parsing via Iteratively Learning Schema Linking Graph",
+      "pdf": "sources/f1e4d288d740d035aefca2ef9710837f818da4533edf7b0a303e470511a6fa72.pdf",
+      "initial_passages": 8,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 8,
+          "matched": 8
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 8,
+          "matched": 8
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "background_mention",
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. In Proc. of ACL-IJCNLP. 2541–2555."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "resource_reuse",
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "Recently, numerous cross-domain Text-to-SQL methods have been proposed, such as IRNet [17], RAT-SQL [38], LGESQL [4]."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "background_mention",
+            "positive_evaluation"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. In Proc. of ACL-IJCNLP. 2541–2555."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "resource_reuse",
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "Recently, numerous cross-domain Text-to-SQL methods have been proposed, such as IRNet [17], RAT-SQL [38], LGESQL [4]."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4292949568": {
+      "title": "Recent Advances in Text-to-SQL: A Survey of What We Have and What We Expect",
+      "pdf": "sources/f1336a12e3f7e20ef63acdac679ccdf6206c27d26346d825ad4fe01d8e447673.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "140. PMLR. Núria Bertomeu, Hans Uszkoreit, Anette Frank, Hans- Ulrich Krieger, and Brigitte Jörg. 2006. Contextual phenomena and thematic relations in database QA dialogues: results from a Wizard-of-Oz experiment. In Proceedings of the Interactive Question Answering Workshop at HLT-NAACL 2006, pages 1–8, New York, NY, USA. Association for Computational Linguistics. Shikhar Bharadwaj and Shirish Shevade. 2022. Efficient constituency tree based encoding for natural language to bash translation. In Proceedings of the 2022 Conference of the North American Chapter of the Association for Computation"
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "140. PMLR. Núria Bertomeu, Hans Uszkoreit, Anette Frank, Hans- Ulrich Krieger, and Brigitte Jörg. 2006. Contextual phenomena and thematic relations in database QA dialogues: results from a Wizard-of-Oz experiment. In Proceedings of the Interactive Question Answering Workshop at HLT-NAACL 2006, pages 1–8, New York, NY, USA. Association for Computational Linguistics. Shikhar Bharadwaj and Shirish Shevade. 2022. Efficient constituency tree based encoding for natural language to bash translation. In Proceedings of the 2022 Conference of the North American Chapter of the Association for Computation"
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations [140] introduces a novel approach to handle line graph structures by integrating both local and non-local relational information, enhancing the model's ability to interpret complex visual queries."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "not_found",
+              "message": "第 9 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4295990229": {
+      "title": "SUN: Exploring Intrinsic Uncertainties in Text-to-SQL Parsers",
+      "pdf": "sources/24e911e5a422114c99712053e77264c34bc3dd630a7e6e7c78171bfeb5bf26de.pdf",
+      "initial_passages": 7,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 7,
+          "matched": 7
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) further constructed an edge-centric graph to update the edge features and designed graph pruning to determine the golden schema items related to the NL question."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "background_mention",
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) further constructed an edge-centric graph to update the edge features and designed graph pruning to determine the golden schema items related to the NL question."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "resource_reuse",
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "background_mention",
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) further constructed an edge-centric graph to update the edge features and designed graph pruning to determine the golden schema items related to the NL question."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4296415390": {
+      "title": "Answering Numerical Reasoning Questions in Table-Text Hybrid Contents with Graph-based Encoder and Tree-based Decoder",
+      "pdf": "sources/4ee3cabacbf113398ff7eaedd569791429cbb8e0d05bfe428d93c57a8477e296.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "We also consider the work of Cao et al. (2021) on line graph enhanced text-to-SQL, which introduces mixed local and non-local relations to improve reasoning over tabular data."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "not_found",
+              "message": "第 9 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4319982568": {
+      "title": "DIR: A Large-Scale Dialogue Rewrite Dataset for Cross-Domain Conversational Text-to-SQL",
+      "pdf": "sources/ba3053de3fd8f829b067798b8d8ac5e5b3306d473a3472e24780d52062e969c6.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "In encoding method studies, GNN [6] is always used to encode the schema linking [7–12], which enhance the relationship between human language and database schema."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "In encoding method studies, GNN [ 6] is always used to encode the schema linking [7–12], which enhance the relationship between human language and database schema."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 12
+              },
+              "excerpt": "12. Cao, R.; Chen, L.; Chen, Z.; Zhao, Y.; Zhu, S.; Yu, K. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. arXiv 2021, arXiv:2106.01093."
+            }
+          ],
+          "checks": [
+            {
+              "page": 12,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 12 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 12
+              },
+              "excerpt": "In encoding method studies, GNN [6] is always used to encode the schema linking [7–12], which enhance the relationship between human language and database schema."
+            }
+          ],
+          "checks": [
+            {
+              "page": 12,
+              "status": "not_found",
+              "message": "第 12 页未匹配到短引",
+              "matching_pages": [
+                2
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4361019453": {
+      "title": "A comprehensive evaluation of ChatGPT's zero-shot Text-to-SQL capability",
+      "pdf": "sources/db79ddf4411915f6c129f4a707b8476912c1585734698688584ffdac8f64d11d.pdf",
+      "initial_passages": 2,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 3
+              },
+              "excerpt": "Due to our exclusive reliance on execution-based evaluation, we did not employ baselines such as RatSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021), which generate only SQL skeletons without generating values."
+            }
+          ],
+          "checks": [
+            {
+              "page": 3,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 3 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 3
+              },
+              "excerpt": "Due to our exclusive reliance on execution-based evaluation, we did not employ baselines such as RatSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021), which generate only SQL skeletons without generating values."
+            }
+          ],
+          "checks": [
+            {
+              "page": 3,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 3 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 3
+              },
+              "excerpt": "Due to our exclusive reliance on execution-based evaluation, we did not employ baselines such as RatSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021), which generate only SQL skeletons without generating values."
+            }
+          ],
+          "checks": [
+            {
+              "page": 3,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 3 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 3
+              },
+              "excerpt": "Due to our exclusive reliance on execution-based evaluation, we did not employ baselines such as RatSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021), which generate only SQL skeletons without generating values."
+            }
+          ],
+          "checks": [
+            {
+              "page": 3,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 3 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4380994026": {
+      "title": "Interleaving Pre-Trained Language Models and Large Language Models for Zero-Shot NL2SQL Generation",
+      "pdf": "sources/033731bffb3f0b934dc6b42e886462471f2b3a84e022d75f6044046101995f85.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing, ACL/IJCNLP 2021, (Volume 1: Long Papers), Virtual Event, August 1-6, 2021, Chengqing Zong, Fei Xia, Wenjie Li, and Roberto Navigli (Eds.). Association for Computational Linguistics, 2541–2555. https://doi.org/10.18653/v1/2021.acl-long.198"
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 13 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 12
+              },
+              "excerpt": "For Encoder-only PLMs, RATSQL [41] and LGESQL [2] leverage BERT [9] to encode the user question and database schema, and further adopt graph neural network to model the foreign keys and schema links."
+            }
+          ],
+          "checks": [
+            {
+              "page": 12,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 12 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing, ACL/IJCNLP 2021, (Volume 1: Long Papers), Virtual Event, August 1-6, 2021, Chengqing Zong, Fei Xia, Wenjie Li, and Roberto Navigli (Eds.). Association for Computational Linguistics, 2541–2555. https://doi.org/10.18653/v1/2021.acl-long.198"
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 13 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "For Encoder-only PLMs, RATSQL [41] and LGESQL [2] leverage BERT [9] to encode the user question and database schema, and further adopt graph neural network to model the foreign keys and schema links."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": [
+                12
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4381326864": {
+      "title": "Few-shot Text-to-SQL Translation using Structure and Content Prompt Learning",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4382202695": {
+      "title": "Graphix-T5: Mixing Pre-trained Transformers with Graph-Aware Layers for Text-to-SQL Parsing",
+      "pdf": "sources/d41ef23656bb388829ab567ee3bc1b74e75732fda720483d075f23c6406bd084.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 5,
+          "matched": 5
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4385281245": {
+      "title": "A Heterogeneous Graph to Abstract Syntax Tree Framework for Text-to-SQL",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4385484873": {
+      "title": "Multi-hop Relational Graph Attention Network for Text-to-SQL Parsing",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4385569961": {
+      "title": "G3R: A Graph-Guided Generate-and-Rerank Framework for Complex and Cross-domain Text-to-: A Graph-Guided Generate-and-Rerank Framework for Complex and Cross-domain Text-to-SQL Generation",
+      "pdf": "sources/ac5f521db6e74fac937546385a990f700319ad3e99b12a244bc7cee0f9e208f8.pdf",
+      "initial_passages": 6,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 6,
+          "matched": 6
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "resource_reuse"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "We leverage LGESQL (Cao et al., 2021) (Please refer to the Appendix A.1 for further details) encoder to embed the question and database schema items into joint representations W = [w1,..., wn], T = [t1,..., t|T |], C = [c1,..., c|C|] for each question token wi ∈ Q, table ti ∈ T , and column ci ∈C respectively."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "resource_reuse"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "We leverage LGESQL (Cao et al., 2021) (Please refer to the Appendix A.1 for further details) encoder to embed the question and database schema items into joint representations W = [w1,..., wn], T = [ t1,..., t|T |], C = [ c1,..., c|C|] for each question token wi ∈ Q, table ti ∈ T , and column ci∈C respectively."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "background_mention",
+            "positive_evaluation"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "We leverage LGESQL (Cao et al., 2021) (Please refer to the Appendix A.1 for further details) encoder to embed the question and database schema items into joint representations W = [w1,..., wn], T = [ t1,..., t|T |], C = [ c1,..., c|C|] for each question token wi ∈ Q, table ti ∈ T , and column ci∈C respectively."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "resource_reuse"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "We leverage LGESQL (Cao et al., 2021) (Please refer to the Appendix A.1 for further details) encoder to embed the question and database schema items into joint representations W = [w1,..., wn], T = [t1,..., t|T |], C = [c1,..., c|C|] for each question token wi ∈ Q, table ti ∈ T , and column ci ∈ C respectively."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4385573058": {
+      "title": "RASAT: Integrating Relational Structures into Pretrained Seq2Seq Model for Text-to-SQL",
+      "pdf": "sources/724a28f1d394d2a56afb2e5ec89f80ecf1572cf9792088bfcffaa25e98cfd130.pdf",
+      "initial_passages": 5,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 5,
+          "matched": 5
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "For example, Global-GNN (Bogin et al., 2019a) represents the complex database schema as a graph, RAT-SQL (Wang et al., 2020a) introduces schema encoding and linking and assigns every two input items a relation, LGESQL (Cao et al., 2021) further distinguishes local and non-local relations by exploiting a line graph enhanced hidden module, SADGA (Cai et al., 2021) uses contextual structure and dependency structure to encode"
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "LGESQL (Cao et al., 2021) further distinguishes local and non-local relations by exploiting a line graph enhanced hidden module"
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "For example, Global-GNN (Bogin et al., 2019a) represents the complex database schema as a graph, RAT-SQL (Wang et al., 2020a) introduces schema encoding and linking and assigns every two input items a relation, LGESQL (Cao et al., 2021) further distinguishes local and non-local relations by exploiting a line graph enhanced hidden module, SADGA (Cai et al., 2021) uses contextual structure and dependency structure to encode"
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "For example, Global-GNN (Bogin et al., 2019a) represents the complex database schema as a graph, RAT-SQL (Wang et al., 2020a) introduces schema encoding and linking and assigns every two input items a relation, LGESQL (Cao et al., 2021) further distinguishes local and non-local relations by exploiting a line graph enhanced hidden module, SADGA (Cai et al., 2021) uses contextual structure and dependency structure to encode"
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4385573339": {
+      "title": "CQR-SQL: Conversational Question Reformulation Enhanced Context-Dependent Text-to-SQL Parsers",
+      "pdf": "sources/046ef54ee19451a6c2bad5f5b7d7096bfb834f7d4b7d1d82bd22fddaf2ffca45.pdf",
+      "initial_passages": 3,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 3,
+          "matched": 3
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 5
+              },
+              "excerpt": "Following (Cao et al., 2021), we employ RAT-SQL (Wang et al., 2020) architecture and pre-trained ELECTRA (Clark et al., 2020) for all text-to-SQL experiments in this paper."
+            }
+          ],
+          "checks": [
+            {
+              "page": 5,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 5 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 5
+              },
+              "excerpt": "Following (Cao et al., 2021), we employ RAT-SQL (Wang et al., 2020) architecture and pre-trained ELECTRA (Clark et al., 2020) for all text-to-SQL experiments in this paper."
+            }
+          ],
+          "checks": [
+            {
+              "page": 5,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 5 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 5
+              },
+              "excerpt": "Following (Cao et al., 2021), we employ RAT-SQL (Wang et al., 2020) architecture and pre-trained ELECTRA (Clark et al., 2020) for all text-to-SQL experiments in this paper."
+            }
+          ],
+          "checks": [
+            {
+              "page": 5,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 5 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 5
+              },
+              "excerpt": "Following (Cao et al., 2021), we employ RAT-SQL (Wang et al., 2020) architecture and pre-trained ELECTRA (Clark et al., 2020) for all text-to-SQL experiments in this paper."
+            }
+          ],
+          "checks": [
+            {
+              "page": 5,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 5 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4387346450": {
+      "title": "Text-to-ESQ: A Two-Stage Controllable Approach for Efficient Retrieval of Vaccine Adverse Events from NoSQL Database",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4388092728": {
+      "title": "ASTormer: An AST Structure-aware Transformer Decoder for Text-to-SQL",
+      "pdf": "sources/f187828f5b67eca5438c5f7c2af9816876b609a26e360d75ffc9547244646241.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "categories: tokenbased sequence-to-sequence parsers (Lin et al., 2020; Scholak et al., 2021b; Xie et al., 2022) and grammar-based structured parsers (Guo et al., 2019; Wang et al., 2020a; Cao et al., 2021)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "The mainstream of text-to-SQL parsers can be classified into two categories: token-based sequence-to-sequence parsers (Lin et al., 2020; Scholak et al., 2021b; Xie et al., 2022) and grammar-based structured parsers (Guo et al., 2019; Wang et al., 2020a; Cao et al., 2021)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4391791521": {
+      "title": "SE-HCL: Schema Enhanced Hybrid Curriculum Learning for Multi-Turn Text-to-SQL",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4392081538": {
+      "title": "Structure Guided Large Language Model for SQL Generation",
+      "pdf": "sources/a9d74e4e5337e968b41bcc4b02e52dcca2d06e4baeb12f1333620d81ad854b75.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "5. Conclusion Recent advancements in large language models (LLMs) have shown promise in improving the accuracy of text-to-SQL generation. However, existing models typically input queries and database schemas into LLMs to perform semantic-structure matching and generate structured SQL, while often overlook the structural information inherent in user queries and databases, which could significantly enhance the generation of accurate SQL queries. This oversight can result in the production of inaccurate or unexecutable SQL queries. To fully exploit the structure, we propose the structure-to-SQL"
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "5. Conclusion Recent advancements in large language models (LLMs) have shown promise in improving the accuracy of text-to-SQL generation. However, existing models typically input queries and database schemas into LLMs to perform semantic-structure matching and generate structured SQL, while often overlook the structural information inherent in user queries and databases, which could significantly enhance the generation of accurate SQL queries. This oversight can result in the production of inaccurate or unexecutable SQL queries. To fully exploit the structure, we propose the structure-to-SQL"
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "We build upon LGESQL [5], which introduces mixed local and non-local relation modeling for line graph understanding, to further enhance the structural guidance in SQL generation."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "not_found",
+              "message": "第 9 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4392182010": {
+      "title": "Ar-Spider: Text-to-SQL in Arabic",
+      "pdf": "sources/63cbb99277c75f3838722582eeda3ad10c9ec59eb26b9ddc578c9573d11523ca.pdf",
+      "initial_passages": 10,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 10,
+          "matched": 10
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 10,
+          "matched": 10
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "In order to handle these issues and conduct the experiments, we adopt two baseline models LGESQL [4] and S2SQL [12], both of which are tested with two cross-lingual models to alleviate the effects of schema linguistic and SQL structure linking challenges."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "In order to handle these issues and conduct the experiments, we adopt two baseline models LGESQL [4] and S2SQL [12], both of which are tested with two cross-lingual models to alleviate the effects of schema linguistic and SQL structure linking challenges."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "In order to handle these issues and conduct the experiments, we adopt two baseline models LGESQL [4] and S2SQL [12], both of which are tested with two cross-lingual models to alleviate the effects of schema linguistic and SQL structure linking challenges."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "In order to handle these issues and conduct the experiments, we adopt two baseline models LGESQL [4] and S2SQL [12], both of which are tested with two cross-lingual models to alleviate the effects of schema linguistic and SQL structure linking challenges."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4396625496": {
+      "title": "ChatBI: Towards Natural Language to Complex Business Intelligence SQL",
+      "pdf": "sources/6c0effc5b4ab4cbec133d7a5c1360cb43e7303bd9c6455a7c1d4bb9292d5f9e2.pdf",
+      "initial_passages": 2,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 12
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: line graph enhanced text-to-SQL model with mixed local and non-local relations. arXiv preprint arXiv:2106.01093 (2021)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 12,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 12 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "The first category is pre-trained and Supervised Fine-Tuning (SFT) methods [9–11, 15, 17–19, 27, 29, 31, 32], which fine-tune an \"encoder-decoder\" model and use a sequence-to-sequence pattern to convert Natural Language into SQL."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "not_found",
+              "message": "第 2 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 12
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: line graph enhanced text-to-SQL model with mixed local and non-local relations. arXiv preprint arXiv:2106.01093 (2021)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 12,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 12 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 12
+              },
+              "excerpt": "Existing methods can be divided into three categories. The first category is pre-trained and Supervised Fine-Tuning (SFT) methods [9–11, 15, 17–19, 27, 29, 31, 32], which fine-tune an \"encoder-decoder\" model and use a sequence-to-sequence pattern to convert Natural Language into SQL. This was the mainstream approach before the advent of LLMs."
+            }
+          ],
+          "checks": [
+            {
+              "page": 12,
+              "status": "not_found",
+              "message": "第 12 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4399115971": {
+      "title": "CHESS: Contextual Harnessing for Efficient SQL Synthesis",
+      "pdf": "sources/6013e706475b22826b1793e5471fcd5af4c33097f2e885f5e1db38d0300a1a79.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "extension"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 11
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. Lgesql: line graph enhanced text-to-sql model with mixed local and non-local relations. arXiv preprint arXiv:21"
+            }
+          ],
+          "checks": [
+            {
+              "page": 11,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 11 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 11
+              },
+              "excerpt": "18. Bradley Brown, Jordan Juravsky, Ryan Ehrlich, Ronald Clark, Quoc V Le, Christopher R ́e, and Azalia Mirhoseini. Large language monkeys: Scaling inference compute with repeated sampling. arXiv preprint arXiv:2407.21787, 2024. Ruichu Cai, Jinjie Yuan, Boyan Xu, and Zhifeng Hao. Sadga: Structure-aware dual graph aggregation network for text-to-SQL. Advances in Neural Information Processing Systems, 34:7664–7676, 2021. Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. Lgesql: line graph enhanced text-to-SQL model with mixed local and non-local relations. arXiv preprint arXiv:21"
+            }
+          ],
+          "checks": [
+            {
+              "page": 11,
+              "status": "not_found",
+              "message": "第 11 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 11
+              },
+              "excerpt": "SADGA (Cai et al., 2021) and LGESQL (Cao et al., 2021) employed graph neural networks for schema-query relationships."
+            }
+          ],
+          "checks": [
+            {
+              "page": 11,
+              "status": "not_found",
+              "message": "第 11 页未匹配到短引",
+              "matching_pages": [
+                3
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4400909496": {
+      "title": "Metasql: A Generate-Then-Rank Framework for Natural Language to SQL Translation",
+      "pdf": "sources/ee99bf8bb51816f90598918907d8ebe297419b2599711592c490c72a7d738965.pdf",
+      "initial_passages": 6,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 6,
+          "matched": 6
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 6,
+          "matched": 6
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "Finally, METASQL ranks the candidates to identify the best matching one for the given NL query. Extensive experiments are performed to study METASQL on two public NLIDB benchmarks. The results show that the performance of the translation models can be effectively improved using METASQL. In particular, applying METASQL to the published LGESQL model obtains a translation accuracy of 77.4% on the validation set and 72.3% on the test set of the SPIDER benchmark, outperforming the baseline by 2.3% and 0.3%, respectively."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": [
+                1
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 10
+              },
+              "excerpt": "Consider the example in Fig. 1 that shows an NL query with the corresponding translation results of the translation model L GESQL [11]. While L GESQL model using beam search maintains a list of top-K best candidates, these outputs are near-duplicates with minor variations, resulting in ..."
+            }
+          ],
+          "checks": [
+            {
+              "page": 10,
+              "status": "not_found",
+              "message": "第 10 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, \"LGESQL: line graph enhanced text-to-SQL model with mixed local and non-local relations,\" in ACL/IJCNLP, 2021, 2541–2555."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption",
+            "positive_evaluation"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "Finally, METASQL ranks the candidates to identify the best matching one for the given NL query. Extensive experiments are performed to study METASQL on two public NLIDB benchmarks. The results show that the performance of the translation models can be effectively improved using METASQL. In particular, applying METASQL to the published LGESQL model obtains a translation accuracy of 77.4% on the validation set and 72.3% on the test set of the SPIDER benchmark, outperforming the baseline by 2.3% and 0.3%, respectively."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": [
+                1
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4402043038": {
+      "title": "Combining Small Language Models and Large Language Models for Zero-Shot NL2SQL",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4403854021": {
+      "title": "CHASE-SQL: Multi-Path Reasoning and Preference Optimized Candidate Selection in Text-to-SQL",
+      "pdf": "sources/61d1e379e733c38ed68a5a59cf3c96ac13941757957420ebc646883a03357fea.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4407355756": {
+      "title": "SNAILS: Schema Naming Assessments for Improved LLM-Based SQL Inference",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4409601911": {
+      "title": "MageSQL: Enhancing In-context Learning for Text-to-SQL Applications with Large Language Models",
+      "pdf": "sources/695b0a2e8b4c2a254adaa92819752c5c666fdd3b9b751a427ee4e9b9b0f2740a.pdf",
+      "initial_passages": 2,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention",
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, \"LGESQL: line graph enhanced text-to-sql model with mixed local and non-local relations,\" in ACL/IJCNLP, 2021, pp. 2541–2555."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 8
+              },
+              "excerpt": "Besides, we also include the results of earlier representative works, such as PICARD [5], RASAT [7], RY ANSQL [9], LGESQL [40], SmBoP [41] and RESDSQL [8] in the comparison."
+            }
+          ],
+          "checks": [
+            {
+              "page": 8,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 8 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, \"LGESQL: line graph enhanced text-to-sql model with mixed local and non-local relations,\" in ACL/IJCNLP, 2021, pp. 2541–2555."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention",
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "Besides, we also include the results of earlier representative works, such as PICARD [5], RASAT [7], RYANSQL [9], LGESQL [40], SmBoP [41] and RESDSQL [8] in the comparison."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": [
+                8
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4412944059": {
+      "title": "R3: “This is My SQL, Are You With Me?” A Consensus-Based Multi-Agent System for Text-to-SQL Tasks",
+      "pdf": "sources/068a70fa48c586f89064a6fa870ca4bd9a35cf917918a2bb1419910e1a6a5a0c.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Before the advent of LLMs, systems like RATSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021) adapt BERT (Devlin et al., 2018) architecture to acquire better representations, and carefully design their techniques to link schema in the database system."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Before the advent of LLMs, systems like RATSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021) adapt BERT (Devlin et al., 2018) architecture to acquire better representations, and carefully design their techniques to link schema in the database system."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Before the advent of LLMs, systems like RATSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021) adapt BERT (Devlin et al., 2018) architecture to acquire better representations, and carefully design their techniques to link schema in the database system."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Before the advent of LLMs, systems like RATSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021) adapt BERT (Devlin et al., 2018) architecture to acquire better representations, and carefully design their techniques to link schema in the database system."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4413360856": {
+      "title": "Grounding Natural Language to SQL Translation with Data-Based Self-Explanations",
+      "pdf": "sources/67e6899d84d8ae34b3e6c19ff9cf13fe6c3aaa8575a63e85bb26ca5edece4adc.pdf",
+      "initial_passages": 2,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 2,
+          "matched": 2
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "[15] R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, \"LGESQL: line graph enhanced text-to-sql model with mixed local and non-local relations,\" in ACL/IJCNLP, 2021, pp. 2541–2555."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 12
+              },
+              "excerpt": "Many machine learning-based approaches treat the NL2SQL problem as a Seq2seq translation task and leverage the encoder-decoder architecture to do the translation [6], [7], [11]–[15], [17], [67], [73]–[77]."
+            }
+          ],
+          "checks": [
+            {
+              "page": 12,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 12 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "[15] R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, \"LGESQL: line graph enhanced text-to-sql model with mixed local and non-local relations,\" in ACL/IJCNLP, 2021, pp. 2541–2555."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": []
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 13
+              },
+              "excerpt": "Many machine learning-based approaches treat the NL2SQL problem as a Seq2seq translation task and leverage the encoder-decoder architecture to do the translation [6], [7], [11]–[15], [17], [67], [73]–[77]."
+            }
+          ],
+          "checks": [
+            {
+              "page": 13,
+              "status": "not_found",
+              "message": "第 13 页未匹配到短引",
+              "matching_pages": [
+                12
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4416034261": {
+      "title": "Evaluating NL2SQL via SQL2NL",
+      "pdf": "sources/d643e836c63fadc13349b20ede0910e3a827aee0d17d49dda84e7625f567a088.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 1
+              },
+              "excerpt": "Schema linking is widely recognized as pivotal to NL2SQL performance (Guo et al., 2019; Bogin et al., 2019; Wang et al., 2020; Chen et al., 2021; Cao et al., 2021), with improvements directly enhancing parsing accuracy (Lei et al., 2020)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 1,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 1 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Schema linking is widely recognized as pivotal to NL2SQL performance (Guo et al., 2019; Bogin et al., 2019; Wang et al., 2020; Chen et al., 2021; Cao et al., 2021), with improvements directly enhancing parsing accuracy (Lei et al., 2020)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "not_found",
+              "message": "第 9 页未匹配到短引",
+              "matching_pages": [
+                1
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4416037402": {
+      "title": "LinkAlign: Scalable Schema Linking for Real-World Large-Scale Multi-Database Text-to-SQL",
+      "pdf": "sources/f2babce0afa1587864a813459a730a9001622bef438a227205282c1911f3be53.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4417128654": {
+      "title": "SDE-SQL: Enhancing Text-to-SQL Generation in Large Language Models via Self-Driven Exploration with SQL Probes",
+      "pdf": "sources/bc3532fb134e85562c8b2520f580aa6753d243e1da14d057c392f7f5504b479c.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 3
+              },
+              "excerpt": "After that, Cai et al. (2021) and Cao et al. (2021) utilized graph neural networks to encode the relationships between the schema and the query."
+            }
+          ],
+          "checks": [
+            {
+              "page": 3,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 3 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 3
+              },
+              "excerpt": "After that, Cai et al. (2021) and Cao et al. (2021) utilized graph neural networks to encode the relationships between the schema and the query."
+            }
+          ],
+          "checks": [
+            {
+              "page": 3,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 3 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 10
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 10,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 10 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 3
+              },
+              "excerpt": "After that, Cai et al. (2021) and Cao et al. (2021) utilized graph neural networks to encode the relationships between the schema and the query."
+            }
+          ],
+          "checks": [
+            {
+              "page": 3,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 3 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W4417179507": {
+      "title": "Adaptive Contextual-Relational Network for Fine-Grained Gastrointestinal Disease Classification",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W4417222331": {
+      "title": "Reasoning-SQL: Reinforcement Learning with SQL Tailored Partial Rewards for Reasoning-Enhanced Text-to-SQL",
+      "pdf": "sources/d6a990268339a1dd5958d48bb3787c033c8755276c3856ba9c5de3b35fc07a20.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W7140105060": {
+      "title": "SchemaGraphSQL: Efficient Schema Linking with Pathfinding Graph Algorithms for Text-to-SQL on Large-Scale Databases",
+      "pdf": "sources/a7fb0fae95b305b1340447050b6d359fcda0a84fc42015b619758212d398c035.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 8
+              },
+              "excerpt": "RAT-SQL (Wang et al., 2020) introduced relation-aware attention over a joint question–schema graph, inspiring successors such as LGESQL (Cao et al., 2021) and ShadowGNN (Chen et al., 2021)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 8,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 8 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "RAT-SQL (Wang et al., 2020) introduced relation-aware attention over a joint question–schema graph, inspiring successors such as LGESQL (Cao et al., 2021) and ShadowGNN (Chen et al., 2021)."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "not_found",
+              "message": "第 9 页未匹配到短引",
+              "matching_pages": [
+                8
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W7151321456": {
+      "title": "PRISM: Navigating Cost–Accuracy Trade-offs for NL2SQL",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W7160428135": {
+      "title": "MA-SToR-SQL: Memory-Augmented Self-Taught Reasoning for High-Accuracy Text-to-SQL Translation on the Spider Benchmark",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W7167794249": {
+      "title": "What Predicts Correctness in Text-to-SQL? A Selective-Prediction Study",
+      "pdf": "sources/a4a6253f186e1712a6a833fa0f96e6573c9c9ea36929bcc0005895110d8be9f9.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W7171499625": {
+      "title": "CHS-SQL: A Text-to-SQL approach based on Confidence-Guided Heuristic Search Schema Linking process",
+      "pdf": "sources/5272a88751eedf13d3d209dea0199f81e38ff2dd6610de073ccf73d2948c57e3.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 22
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers), pages 2541–2555, 2021."
+            }
+          ],
+          "checks": [
+            {
+              "page": 22,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 22 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 4
+              },
+              "excerpt": "Similar works include LGESQL[2] and SADGA[1] ."
+            }
+          ],
+          "checks": [
+            {
+              "page": 4,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 4 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 22
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers), pages 2541–2555, 2021."
+            }
+          ],
+          "checks": [
+            {
+              "page": 22,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 22 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 22
+              },
+              "excerpt": "Similar works include LGESQL[2] and SADGA[1]."
+            }
+          ],
+          "checks": [
+            {
+              "page": 22,
+              "status": "not_found",
+              "message": "第 22 页未匹配到短引",
+              "matching_pages": [
+                4
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W7204590602": {
+      "title": "DRL: A Deterministic Relational Middleware Layer for Transaction-Safe Enterprise NL2SQL Under Schema-Graph Scaling",
+      "pdf": "sources/1727d9e3b0ffefb5ca0ef4753c53aae3d1e9142629aac3c4942fe0fc8898972d.pdf",
+      "initial_passages": 0,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W7223680680": {
+      "title": "SCORE-SQL: Semantic Alignment and Continuous Relational Reasoning for Text-to-SQL",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W7223986537": {
+      "title": "Schema-Free Text-to-SQL: Learning Enterprise Database Structure from Query Logs",
+      "pdf": "sources/05a8c1279aa1029f7b406e357f1a1329433beef2d81e6462c814b9051e92b711.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 7
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 7,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 7 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": true
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Graph-based methods model structure through relational encodings (Wang et al., 2021; Cao et al., 2021), and Graph RAG (Edge et al., 2025) organizes knowledge into structured graphs, though none leverage query logs."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 7
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 7,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 7 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Graph-based methods model structure through relational encodings (Wang et al., 2021; Cao et al., 2021), and Graph RAG (Edge et al., 2025) organizes knowledge into structured graphs, though none leverage query logs."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": true
+        }
+      }
+    },
+    "W3175488485-W7224535444": {
+      "title": "DSR-SQL: Dual-Schema Reasoning for Text-to-SQL and PI-MCE Optimized Schema Linking",
+      "pdf": "sources/142c9fa5e98da40f517a06bd858c2e53c09e3376d401262f0db601ec2cc0acf7.pdf",
+      "initial_passages": 1,
+      "locator": {
+        "numeric_only": {
+          "papers": 1,
+          "references": 0,
+          "located": 0,
+          "passages": 0,
+          "matched": 0
+        },
+        "with_author_year": {
+          "papers": 1,
+          "references": 1,
+          "located": 1,
+          "passages": 1,
+          "matched": 1
+        }
+      },
+      "runs": {
+        "full": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reviewed",
+          "labels": [
+            "background_mention"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 2
+              },
+              "excerpt": "Graph-based and relation-aware methods, such as SADGA (Cai et al., 2021), LGESQL (Cao et al., 2021), RAT-SQL (Wang et al., 2020), and RASAT (Qi et al., 2022), explicitly model schema structures, foreign-key relations, and questionschema links to improve SQL generation."
+            }
+          ],
+          "checks": [
+            {
+              "page": 2,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 2 页"
+            }
+          ],
+          "anchored": true,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: line graph enhanced text-to-sql model with mixed local and nonlocal relations."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "matched",
+              "message": "短引已匹配 PDF 第 9 页"
+            }
+          ],
+          "anchored": false,
+          "copied_reference": true,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reviewed",
+          "labels": [
+            "method_adoption"
+          ],
+          "known": true,
+          "evidence": [
+            {
+              "locator": {
+                "page": 9
+              },
+              "excerpt": "Graph-based and relation-aware methods, such as SADGA (Cai et al., 2021), LGESQL (Cao et al., 2021), RAT-SQL (Wang et al., 2020), and RASAT (Qi et al., 2022), explicitly model schema structures, foreign-key relations, and question-schema links to improve SQL generation."
+            }
+          ],
+          "checks": [
+            {
+              "page": 9,
+              "status": "not_found",
+              "message": "第 9 页未匹配到短引",
+              "matching_pages": [
+                2
+              ]
+            }
+          ],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    },
+    "W3175488485-W7238553233": {
+      "title": "Graph-Link: Bridging the Semantic-Structural Gap in Text-to-SQL via Constrained Subgraph Induction",
+      "pdf": null,
+      "initial_passages": 0,
+      "locator": {},
+      "runs": {
+        "full": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "single_pass": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_evidence_followup": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        },
+        "no_bibliography_text": {
+          "status": "reference_not_matched",
+          "labels": [],
+          "known": false,
+          "evidence": [],
+          "checks": [],
+          "anchored": false,
+          "copied_reference": false,
+          "expanded": false
+        }
+      }
+    }
+  }
+}

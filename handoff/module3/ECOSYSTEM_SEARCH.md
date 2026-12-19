@@ -44,7 +44,7 @@ python -B handoff/module3/ecosystem_search.py --online --selection $selectionPat
 
 ## 归因与交接
 
-检索阶段只接收公开仓库和文档，不下载权重、数据集或运行项目代码。GitHub 在仓库 README 中搜索，Hugging Face 使用项目搜索后读取 README.md。全称检索可能漏掉以缩写命名的仓库。程序不跟随重定向，不读取本机认证信息或环境代理。单次响应上限 2 MiB。HTTP 403 或 429 触发同一主机本轮停止访问。网络异常、未公开的卡片或超限均记录在错误文件中。
+检索阶段只接收公开仓库和文档，不下载权重、数据集或运行项目代码。GitHub 在仓库 README 中搜索，Hugging Face 使用项目搜索后读取 README.md。全称检索可能漏掉以缩写命名的仓库。程序不跟随重定向，不读取本机认证信息或环境代理。单次响应上限 2 MiB。HTTP 403 或 429 触发同一主机本轮停止访问。若 GitHub 文档接口受限，搜索结果中已提供默认分支的公开仓库可通过 raw.githubusercontent.com 读取 README.md。固定提交的核查始终使用指定版本。请求状态见 requests.jsonl，未解决的错误见 errors.jsonl。
 
 listing 对应 6.1 的文献清单，mention 代表题名匹配。implementation、reuse、application 仅代表题名附近出现相关措辞，仍需人工核实使用者身份、指代关系与实际行为。indirect 表示后续项目的既有短引可定位，但未匹配目标题名。unlinked 表示缺少关联依据，failed 表示未取得文档。全文没有命中题名也不能据此否认使用关系。
 

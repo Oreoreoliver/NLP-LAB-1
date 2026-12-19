@@ -3,3 +3,5 @@ __pycache__/
 runs/
 .env
 .env.*
+worklog/
+evaluation/ablations/*/sources/

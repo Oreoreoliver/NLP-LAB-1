@@ -101,7 +101,52 @@ class Review:
         check(item and item["located"], "请先调用 locate_citation")
         return item
 
-    def tasks(self, offset, limit):
+    def _next_batch(self, limit):
+        # 只在固定交接顺序上计算进度，续跑时由已保存的逐处判读恢复批次。
+        groups = {}
+        for key, pair in self.tools._pairs.items():
+            groups.setdefault(pair["target_work_id"], []).append(key)
+        progress = []
+        tasks = []
+        for target, keys in groups.items():
+            supported = low_yield = start = 0
+            budget = min(len(keys), 100)
+            reason = "queue_exhausted" if budget == len(keys) else "budget_exhausted"
+            while start < budget:
+                end = min(budget, start + (15 if start else 30))
+                gained = 0
+                for key in keys[start:end]:
+                    item = self.items.get(key)
+                    located = bool(item and item["located"])
+                    hits = item["row"]["occurrences"] if located else []
+                    if not located or len(item["submitted"]) < len(hits):
+                        tasks.append({"task_id": key, "located": located,
+                                      "submitted": len(item["submitted"]) if item else 0})
+                    if any(hit.get("classification", {}).get("status") == "accepted" for hit in hits):
+                        gained += 1
+                supported += gained
+                if tasks:
+                    reason = "in_progress"
+                    break
+                start = end
+                low_yield = low_yield + 1 if gained < 2 else 0
+                if supported >= 30:
+                    reason = "evidence_target"
+                    break
+                if low_yield >= 2:
+                    reason = "low_yield"
+                    break
+            progress.append({"target_work_id": target, "queue_size": len(keys), "batch_end": end,
+                             "supported_pairs": supported, "status": reason})
+            if tasks:
+                break
+        return {"total": len(self.tools._pairs), "tasks": tasks[:limit], "progress": progress,
+                "next_offset": None, "retrieval_status": self.stage}
+
+    def tasks(self, offset, limit, adaptive=False):
+        if adaptive:
+            check(offset == 0, "自适应核查从已保存进度续跑，请使用 offset=0")
+            return self._next_batch(limit)
         page = self.tools.list_fulltext_tasks(offset, limit)
         for task in page["tasks"]:
             item = self.items.get(task["task_id"])
@@ -121,7 +166,7 @@ class Review:
             checked_pdf(self.folder, info)
         return {"task_id": task_id, "fulltext": info}
 
-    def locate(self, task_id):
+    def locate(self, task_id, compact=False):
         self.fetch(task_id)
         item = self.items[task_id]
         row = item["row"]
@@ -131,12 +176,20 @@ class Review:
                 check(actual["sha256"] == row["fulltext"]["sha256"], "PDF 指纹不符")
                 locate_in_text(row, pages)
             item["located"] = True
-        return {"task_id": task_id, "fulltext": row["fulltext"], "reference_match": row["reference_match"],
-                "citation_relation": row.get("citation_relation"), "citation_context": row["citation_context"],
-                "occurrences": [{k: hit[k] for k in ("evidence_key", "marker", "locator", "attribution_status")}
-                                for hit in row["occurrences"]]}
+        result = {"task_id": task_id, "citation_context": row["citation_context"],
+                  "occurrences": [{k: hit[k] for k in ("evidence_key", "marker", "locator", "attribution_status")}
+                                  for hit in row["occurrences"]]}
+        if compact:
+            for index, hit in enumerate(result["occurrences"], 1):
+                hit["evidence_key"] = f"E{index:02d}"
+            for field in ("fulltext", "reference_match"):
+                result[field] = {k: v for k, v in row[field].items()
+                                 if k in ("status", "reason", "marker", "locator", "version")}
+            return result
+        return {**result, "fulltext": row["fulltext"], "reference_match": row["reference_match"],
+                "citation_relation": row.get("citation_relation")}
 
-    def review(self, task_id, reason, max_versions):
+    def review(self, task_id, reason, max_versions, compact=False):
         from .decision_trace import follow_up
         item = self._located(task_id)
         check(not item["submitted"], "已提交判读，禁止换版覆盖")
@@ -153,30 +206,44 @@ class Review:
             "policy": "mcp_request", "run_id": self.run.name, "trigger": "调用方请求证据补查",
             "action": "review_citation", "reason": reason, "result": row["followup"]["stop_code"],
             "checked_at": now()})
-        return {**self.locate(task_id), "followup": row["followup"], "decision_trace": row["decision_trace"]}
+        result = self.locate(task_id, compact)
+        if compact:
+            return {**result, "followup": {"stop_code": row["followup"]["stop_code"]}}
+        return {**result, "followup": row["followup"], "decision_trace": row["decision_trace"]}
+
+    def _resolve_key(self, item, evidence_key):
+        for index, hit in enumerate(item["row"]["occurrences"], 1):
+            if evidence_key in (f"E{index:02d}", hit["evidence_key"]):
+                return hit["evidence_key"]
+        raise ValueError("证据编号不属于该论文对")
 
     def _context(self, item, evidence_key, radius):
         row = item["row"]
-        check(any(h["evidence_key"] == evidence_key for h in row["occurrences"]), "证据编号不属于该论文对")
         checked_pdf(self.folder, row["fulltext"])
         verified = verify_source(row, self.folder, radius=radius)
         return next(t for t in verified if t["evidence_key"] == evidence_key)
 
     def read(self, task_id, evidence_key, radius):
         item = self._located(task_id)
-        context = self._context(item, evidence_key, radius)
+        key = self._resolve_key(item, evidence_key)
+        context = self._context(item, key, radius)
         digest = item["row"]["fulltext"]["sha256"]
-        item["reads"][evidence_key] = digest
-        return {"task_id": task_id, "sha256": digest, "radius": radius, **context}
+        item["reads"][key] = digest
+        return {"task_id": task_id, "sha256": digest, "radius": radius, **context, "evidence_key": evidence_key}
 
-    def record(self, task_id, evidence_key, expected_sha256, quote, attribution, labels, reason, needs_followup):
+    def record(self, task_id, evidence_key, expected_sha256, quote, attribution, labels, reason, needs_followup,
+               group_labels=None):
         item = self._located(task_id)
+        submitted_key = evidence_key
+        evidence_key = self._resolve_key(item, evidence_key)
         check(item["reads"].get(evidence_key) == expected_sha256, "请先读取当前版本的引文上下文并核对指纹")
         row = item["row"]
         check(row["fulltext"].get("sha256") == expected_sha256, "版本已变化")
         context = self._context(item, evidence_key, 280)
         reply = dict(evidence_key=evidence_key, quote=quote, attribution=attribution, labels=labels,
                      reason=reason, needs_followup=needs_followup)
+        if group_labels:
+            reply["group_labels"] = group_labels
         answer = validate_reply(context, json.dumps(reply, ensure_ascii=False))
         old = item["submitted"].get(evidence_key)
         check(old is None or old == reply, "同一证据已有不同判读，禁止覆盖")
@@ -185,7 +252,7 @@ class Review:
         item["submitted"][evidence_key] = reply
         if all(h.get("classification", {}).get("status") == "accepted" for h in row["occurrences"]):
             row["citation_context"]["status"] = "reviewed"
-        return {"task_id": task_id, "evidence_key": evidence_key, "labels": answer["labels"],
+        return {"task_id": task_id, "evidence_key": submitted_key, "labels": answer["labels"],
                 "status": answer["classification"]["status"], "duplicate": old is not None}
 
     def finish(self, reason):

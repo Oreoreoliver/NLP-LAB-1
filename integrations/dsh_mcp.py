@@ -58,6 +58,8 @@ def run_summary(run_id):
             "work_id": row["target_work_id"],
             "status": row.get("status", "retrieved"),
             "candidates": row.get("returned_count", 0),
+            "unique_count": row.get("unique_count"),
+            "pool_count": row.get("pool_count"),
             "important_scholar_citations": len(row.get("important_scholar_citations", [])),
             "fulltext_handoff": len(row.get("fulltext_handoff", [])) if "fulltext_handoff" in row else None,
         } for row in queues],

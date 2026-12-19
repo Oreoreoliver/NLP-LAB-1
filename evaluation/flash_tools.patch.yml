@@ -1,0 +1,10 @@
+- insert:
+    - id: flash-evidence
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: evidence
+        transport: stdio
+        command: !!js process.env.NLP_MCP_PYTHON
+        args: ['-B', '-u', '-m', 'evaluation.flash_evidence', !!js process.env.NLP_FLASH_BATCH]
+        cwd: !!js process.cwd()
+        startupTimeoutMs: 20000

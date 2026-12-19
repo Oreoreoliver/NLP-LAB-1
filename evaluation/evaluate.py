@@ -82,6 +82,8 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
     unknown_false_certain = 0
     label_tp = label_fp = label_fn = 0
     label_case_count = 0
+    end_to_end_tp = end_to_end_fp = end_to_end_fn = 0
+    known_gold_count = 0
     errors = []
     costs = {
         field: {"total": 0, "available_cases": 0}
@@ -118,6 +120,14 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
             label_fn += len(gold_labels - predicted_labels)
             label_case_count += 1
 
+        if gold.get("usage_known") is True:
+            gold_labels = set(gold.get("labels", [])) & LABELS
+            predicted_labels = set(prediction.get("labels", [])) & LABELS
+            end_to_end_tp += len(gold_labels & predicted_labels)
+            end_to_end_fp += len(predicted_labels - gold_labels)
+            end_to_end_fn += len(gold_labels - predicted_labels)
+            known_gold_count += 1
+
         differences = {}
         for field in PREDICTION_FIELDS:
             gold_value = gold.get(field)
@@ -144,6 +154,8 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
     label_recall = label_tp / (label_tp + label_fn) if label_tp + label_fn else None
     label_f1_denominator = 2 * label_tp + label_fp + label_fn
     label_f1 = 2 * label_tp / label_f1_denominator if label_f1_denominator else None
+    end_to_end_f1_denominator = 2 * end_to_end_tp + end_to_end_fp + end_to_end_fn
+    end_to_end_f1 = 2 * end_to_end_tp / end_to_end_f1_denominator if end_to_end_f1_denominator else None
     for cost in costs.values():
         if cost["available_cases"] == 0:
             cost["total"] = None
@@ -169,6 +181,13 @@ def _score_condition(cases: list[dict], condition: str) -> dict:
             "precision": label_precision,
             "recall": label_recall,
             "f1": label_f1,
+        },
+        "end_to_end_label_micro": {
+            "eligible_cases": known_gold_count,
+            "tp": end_to_end_tp,
+            "fp": end_to_end_fp,
+            "fn": end_to_end_fn,
+            "f1": end_to_end_f1,
         },
         "unknown_retention": {
             "retained": unknown_retained,
@@ -237,7 +256,7 @@ def _run_prediction(row: dict, name: str, context: str) -> dict:
         raise ValueError(f"{label} 补查来源须为 URL 列表")
     if row["followup_calls"] > row["tool_calls"] or (sources and not row["followup_calls"]):
         raise ValueError(f"{label} 补查记录与调用次数不一致")
-    if name != "full" and row["followup_calls"]:
+    if name not in ("full", "no_bibliography_text") and row["followup_calls"]:
         raise ValueError(f"{label} 含证据触发的补查")
     try:
         answer = json.loads(row.get("raw_output", ""))
@@ -541,9 +560,13 @@ def _render_markdown(result: dict) -> str:
             f"状态准确：{metrics['status_accuracy']['correct']}/{metrics['status_accuracy']['total']}",
             f"模型/提示版本：`{json.dumps(metrics['versions_used'], ensure_ascii=False)}`",
             f"状态混淆计数：`{json.dumps(metrics['status_confusion'], ensure_ascii=False)}`",
-            f"标签 micro P/R/F1：{micro['precision']} / {micro['recall']} / {micro['f1']}，"
+            f"已作答案例标签 micro P/R/F1：{micro['precision']} / {micro['recall']} / {micro['f1']}，"
             f"判断正确 {micro['correct_judgments']}/{micro['total_judgments']}（准确率 {micro['accuracy']}），"
             f"TP/FP/FN={micro['tp']}/{micro['fp']}/{micro['fn']}，可评案例={micro['eligible_cases']}",
+            f"端到端标签 micro F1（弃答计漏判）：{metrics['end_to_end_label_micro']['f1']}，"
+            f"TP/FP/FN={metrics['end_to_end_label_micro']['tp']}/"
+            f"{metrics['end_to_end_label_micro']['fp']}/{metrics['end_to_end_label_micro']['fn']}，"
+            f"仲裁已知案例={metrics['end_to_end_label_micro']['eligible_cases']}",
             f"未知保留：{unknown['retained']}/{unknown['total']}，错误确定={unknown['false_certain']}，错误确定率={unknown['false_certain_rate']}",
             f"定位正确：{metrics['locator_accuracy']['correct']}/{metrics['locator_accuracy']['total']}",
             "成本：",
@@ -683,18 +706,20 @@ def _render_html(result: dict, source_dir: str) -> str:
         status = metrics["status_accuracy"]
         locator = metrics["locator_accuracy"]
         labels = metrics["label_micro"]
+        end_to_end = metrics["end_to_end_label_micro"]
         unknown = metrics["unknown_retention"]
         exact = metrics["exact_match"]
         known = metrics["known_coverage"]
         quotes = metrics["pdf_quotes"]
         f1 = "—" if labels["f1"] is None else f'{labels["f1"]:.1%}'
+        end_to_end_f1 = "—" if end_to_end["f1"] is None else f'{end_to_end["f1"]:.1%}'
         match = ratio(quotes["matched"], quotes["checked"])
         name = CONDITION_NAMES[condition]
         rows.append(
             f'<tr><th><a href="#{condition}">{name}</a></th>'
             f'<td><b>{ratio(exact["correct"], exact["total"])}</b></td>'
             f'<td>{ratio(status["correct"], status["total"])}</td>'
-            f'<td>{ratio(known["identified"], known["total"])}</td><td>{f1}</td>'
+            f'<td>{ratio(known["identified"], known["total"])}</td><td>{f1}</td><td>{end_to_end_f1}</td>'
             f'<td>{ratio(unknown["retained"], unknown["total"])}</td>'
             f'<td>{ratio(locator["correct"], locator["total"])}</td><td>{match}</td></tr>'
         )
@@ -768,9 +793,9 @@ blockquote,pre{{white-space:pre-wrap;padding:1rem;margin:8px 0}}blockquote{{bord
 <p>纳入 {result["case_count"]} 例 · 排除练习样例 {result["pilot_cases_excluded"]} 例 · <a href="#review">逐例回查</a></p>
 <p>{_audit_summary(result)}</p>{run_links}
 <div class="scroll"><table><thead><tr><th>实验条件</th><th>整例一致</th><th>状态正确</th>
-<th>已知用途覆盖</th><th>微平均 F1</th><th>保留未知</th><th>定位判断一致</th><th>PDF 短引匹配</th></tr></thead>
+<th>已知用途覆盖</th><th>已作答案例 F1</th><th>端到端 F1</th><th>保留未知</th><th>定位判断一致</th><th>PDF 短引匹配</th></tr></thead>
 <tbody>{"".join(rows)}</tbody></table></div>
-<p class="muted">整例一致要求状态、用途判断、标签集合和可评分的定位判断均与仲裁相符。已知用途覆盖显示仲裁已知的案例中有多少得到明确预测。F1 仅计算这些有明确预测的案例。</p>
+<p class="muted">整例一致要求状态、用途判断、标签集合和可评分的定位判断均与仲裁相符。已知用途覆盖显示仲裁已知的案例中有多少得到明确预测。“已作答案例 F1”只计算明确作答的案例，“端到端 F1”将已知用途上的弃答计为漏判。</p>
 <p class="muted">PDF 匹配独立核对提交的原文与页码。缺少可核对材料时显示“—”。</p>
 <section id="comparison"><h2>逐例对照</h2>
 <p class="muted">按同一案例的整例判断与人工仲裁比对。{"括号内为完整流程的补查次数。" if run_links else ""}</p>

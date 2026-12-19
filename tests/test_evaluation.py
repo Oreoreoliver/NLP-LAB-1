@@ -6,6 +6,7 @@ from pathlib import Path
 
 from evaluation.evaluate import CONDITIONS, build, evaluate
 from evaluation.prepare import compare, freeze
+from evaluation.score_ablation import covers_marker
 from handoff.module4.build_report import build as build_report
 
 
@@ -45,6 +46,29 @@ def case(case_id, *, gold_status="reviewed", gold_labels=None, gold_known=True,
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_flash_short_ids_bind_to_the_batch_and_keep_raw_reply(self):
+        from evaluation.flash_experiment import predict, request, view
+
+        task = dict(evidence_key="W1-W2-001", page=1, marker="[1, 2]", grouped=True,
+                    excerpt="Models [1, 2].", context="Models [1, 2].")
+        supplement = dict(task, evidence_key="W1-W2-NAME-001", named_mention=True,
+                          grouped=False, marker="ABC", excerpt="We adopt ABC.")
+        case = {"initial": {"tasks": [task]}, "supplement": [supplement]}
+        self.assertEqual(view(case, "B")["tasks"], [task])
+        self.assertEqual(view(case, "D")["tasks"], [task, supplement])
+        prompt, material, ids = request(["W2"], {"W2": case}, "D")
+        self.assertEqual(ids, {"E01": "W1-W2-001", "E02": "W1-W2-NAME-001"})
+        self.assertEqual(material["followup"][0]["id"], "E02")
+        self.assertNotIn("W1-W2", json.dumps(material))
+        raw = json.dumps([{"id": "E01"}, {"id": "E02"}, {"id": "E99"}])
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            attempt = {"reason": {"kind": "completed"}, "calls": ["initial", "followup"], "raw": raw}
+            (folder / "01.attempt-1.json").write_text(json.dumps(attempt), encoding="utf-8")
+            result = predict(folder, 1, prompt, material, ids)
+        self.assertEqual(result["raw"], raw)
+        self.assertEqual([a["id"] for a in result["answers"]], ["W1-W2-001", "W1-W2-NAME-001", None])
+
     def test_module3_freeze_joins_passages_and_keeps_cases_without_text_blind(self):
         tasks = [{"evidence_key": str(page), "page": page, "marker": "[5]", "excerpt": "See [5].",
                   "context": f"Page {page}. See [5].", "labels": ["extension"]} for page in (2, 3)]
@@ -298,6 +322,8 @@ class EvaluationTests(unittest.TestCase):
         metrics = evaluate([first, second])["conditions"]
         for condition in ("full", "single_pass"):
             self.assertEqual(metrics[condition]["label_micro"]["f1"], 1.0)
+        self.assertEqual(metrics["full"]["end_to_end_label_micro"]["f1"], 1.0)
+        self.assertEqual(metrics["single_pass"]["end_to_end_label_micro"]["f1"], 2 / 3)
         self.assertEqual(metrics["single_pass"]["known_coverage"], {"identified": 1, "total": 2})
         self.assertEqual(metrics["single_pass"]["exact_match"], {"correct": 1, "total": 2})
         self.assertEqual(metrics["full"]["exact_match"], {"correct": 2, "total": 2})
@@ -525,6 +551,7 @@ class EvaluationTests(unittest.TestCase):
             source.write_text("".join(json.dumps(row) + "\n" for row in (formal, pilot)), encoding="utf-8")
             result = build(source, root / "out")
             report = json.loads((root / "out" / "evaluation.json").read_text(encoding="utf-8"))
+            page = (root / "out" / "evaluation.html").read_text(encoding="utf-8")
 
             self.assertEqual(result["case_count"], 1)
             self.assertEqual(result["pilot_cases_excluded"], 1)
@@ -532,11 +559,22 @@ class EvaluationTests(unittest.TestCase):
             self.assertTrue((root / "out" / "evaluation.md").exists())
             self.assertTrue((root / "out" / "evaluation.html").exists())
             self.assertEqual(report["conditions"]["full"]["label_micro"]["f1"], 1.0)
+            self.assertEqual(report["conditions"]["full"]["end_to_end_label_micro"]["f1"], 1.0)
+            self.assertIn("端到端 F1", page)
             self.assertEqual(report["conditions"]["full"]["versions_used"], [{
                 "model_version": "model-x",
                 "prompt_version": "prompt-1",
                 "case_count": 1,
             }])
+
+
+class BodyMarkerTests(unittest.TestCase):
+    def test_same_page_bibliography_and_partial_marker_do_not_count_as_body_evidence(self):
+        pages = ["We use [4, 5].\nReferences\n[4, 5] A. Name"]
+        hits = [{"marker": "[4, 5]", "locator": {"page": 1, "offset": 7}}]
+        for excerpt, expected in (("We use [4,5].", True), ("We use [4", False), ("[4, 5] A. Name", False)):
+            item = {"locator": {"page": 1}, "excerpt": excerpt}
+            self.assertEqual(covers_marker(item, pages, hits), expected)
 
 
 if __name__ == "__main__":

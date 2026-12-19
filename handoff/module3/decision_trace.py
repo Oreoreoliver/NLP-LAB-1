@@ -6,7 +6,7 @@ from itertools import islice
 from pathlib import Path
 import re
 
-from .citation_locator import HEADING, title_key
+from .citation_locator import HEADING, locate, title_key
 from .classifier import verify_source
 from .downloader import PdfDownloader, candidates
 from .input_loader import short_id
@@ -181,13 +181,28 @@ def follow_up(pair, initial, folder, pdf_dir, downloader=None, *, max_versions=2
                     break
 
     grouped = [h for h in row["occurrences"] if h["attribution_status"] == GROUPED]
+    named = []
     if grouped:
-        base = {t["evidence_key"]: t for t in verify_source(row, folder, radius=BASE_RADIUS)}
+        pages, actual = parse_pdf(folder / row["fulltext"]["local_file"])
+        if actual["sha256"] != row["fulltext"]["sha256"]:
+            raise ValueError("补查前 PDF 指纹发生变化")
+        pair_key = short_id(row["target_work_id"]) + "-" + short_id(row["citing_work_id"])
+        _, hits, _ = locate(pages, row["target_title"], pair_key, include_named=True)
+        named = [hit for hit in hits if hit.get("named_mention")]
+        if named:
+            row["occurrences"].extend(named)
+            row["citation_context"]["status"] = "not_checked"
+            record("named_mentions", "原合引无法拆分", "查找正文中独立指名的完整句",
+                   "按题名中的专名检索，排除文末条目与含正式引文的句子",
+                   f"新增 {len(named)} 条待判读证据，保留原合引",
+                   evidence_keys=[hit["evidence_key"] for hit in named])
         wide = {t["evidence_key"]: t for t in verify_source(row, folder, radius=EXPANDED_RADIUS)}
         for hit in grouped:
             key = hit["evidence_key"]
-            before, after = base[key], wide[key]
-            increase = len(after["context"]) - len(before["context"])
+            after = wide[key]
+            left = after["excerpt_offset"]
+            right = len(after["context"]) - left - len(after["excerpt"])
+            increase = max(0, left - BASE_RADIUS) + max(0, right - BASE_RADIUS)
             contexts.append({**after, **identity, "radius": EXPANDED_RADIUS,
                              "sha256": row["fulltext"]["sha256"], "added_chars": increase})
             record("expand_context", f"第 {after['page']} 页 {after['marker']} 为合引",
@@ -203,6 +218,8 @@ def follow_up(pair, initial, folder, pdf_dir, downloader=None, *, max_versions=2
         else:
             reason = "已达备选版本上限" if checked >= max_versions else "没有更多可核查的备选版本"
         result = "证据不足，转人工复核"
+    elif named:
+        stop, reason, result = "named_review", "已找到独立指名的候选句", "逐句判读，合引仍待复核"
     elif grouped:
         stop, reason, result = "grouped_review", "已完成一次同页扩读，规则无法确认单独归因", "保留合引，转人工复核"
     else:

@@ -27,9 +27,17 @@ SYSTEM = """你在核验一篇后续论文对指定目标论文的引用。输�
 可归因时 attribution 为 supported，无法判断为 uncertain，此时 labels 必须为空。
 不能把同时引用多篇文献的整组贡献归给目标论文。若不能区分，保留 uncertain，
 needs_followup 为 true。仅使用数据集不代表采用方法，普通提及不代表正向评价。
-quote 必须逐字复制给出的 excerpt 中包含完整 marker 的连续片段，不要加省略号或改写。
+只有原文明确表示使用、实现或复现目标论文的方法、算法或模型时，才标 method_adoption。
+仅沿用评价指标、数据切分、任务设定或比较协议不属于方法采用。例如
+“Following prior work, we adopt exact match accuracy as the evaluation metric”
+只说明沿用了评价指标，不能据此标 method_adoption。
+仅当 grouped 为 true 且原文明确说明整组工作的作用时，将整组性质填入 group_labels，
+使用相同的六种标签，reason 说明原文依据及归因范围。其余情况 group_labels 为空数组。
+named_mention 为 true 时须逐字引用完整 excerpt，核实指名的主语和作用，不能从别处借用结论。
+其他 quote 必须逐字复制 excerpt 中包含完整 marker 的连续片段。若评价依据紧随其后，
+可从完整 excerpt 起连续引用同页 context 中的后文（最多追加 280 字符），不要加省略号或改写。
 reason 用简短中文说明依据。evidence_key 原样返回。格式示例：
-{"evidence_key":"示例编号","attribution":"uncertain","labels":[],"quote":"原文 [1], [2].",
+{"evidence_key":"示例编号","attribution":"uncertain","labels":[],"group_labels":[],"quote":"原文 [1], [2].",
 "reason":"两篇共同引用，无法单独归因。","needs_followup":true}"""
 
 
@@ -49,7 +57,8 @@ def verify_source(row, pdf_dir, *, radius=280):
     pages, actual = parse_pdf(path)
     check(info["sha256"] == actual["sha256"], "PDF 指纹变化，请重跑 main.py")
     key = short_id(row["target_work_id"]) + "-" + short_id(row["citing_work_id"])
-    ref, fresh, _ = locate(pages, row["target_title"], key)
+    include_named = any(hit.get("named_mention") for hit in row["occurrences"])
+    ref, fresh, _ = locate(pages, row["target_title"], key, include_named=include_named)
     check(ref["status"] == "matched" and ref == row["reference_match"], "参考文献不匹配")
     hits = row["occurrences"]
     check(len(fresh) == len(hits), "引用数量发生变化")
@@ -67,6 +76,8 @@ def verify_source(row, pdf_dir, *, radius=280):
             "target_marker": ref["marker"], "evidence_key": hit["evidence_key"],
             "page": page, "marker": hit["marker"], "excerpt": hit["excerpt"],
             "grouped": original["attribution_status"] == "grouped_attribution_ambiguous",
+            **({"named_mention": True} if original.get("named_mention") else {}),
+            "excerpt_offset": min(start, radius),
             "context": text[max(0, start-radius):start+len(hit["excerpt"])+radius],
         })
     return tasks
@@ -91,17 +102,27 @@ def validate_reply(task, raw):
     check(obj.get("evidence_key") == task["evidence_key"], "证据编号不匹配")
     quote, reason = obj.get("quote"), obj.get("reason")
     check(isinstance(quote, str) and task["marker"] in quote and
-          quote in task["excerpt"] and len(quote.strip()) > len(task["marker"]) + 3,
+          len(quote.strip()) > len(task["marker"]) + 3,
           "模型短引不在原文中或缺少引文标记")
+    excerpt = task["excerpt"]
+    if task.get("named_mention"):
+        check(quote == excerpt, "独立指名证据须逐字引用完整候选句")
+    if quote not in excerpt:
+        check(quote.startswith(excerpt) and len(quote) <= len(excerpt) + 280
+              and "excerpt_offset" in task and task["context"].startswith(quote, task["excerpt_offset"]),
+              "扩展短引必须从当前引文开始，逐字匹配同页后文")
     check(isinstance(reason, str) and reason.strip(), "缺少判断理由")
     labels, follow = obj.get("labels"), obj.get("needs_followup")
-    check(isinstance(labels, list) and all(isinstance(x, str) and x in LABELS for x in labels)
-          and len(set(labels)) == len(labels), "标签非法或重复")
+    group_labels = obj.get("group_labels", [])
+    for values in (labels, group_labels):
+        check(isinstance(values, list) and all(isinstance(x, str) and x in LABELS for x in values)
+              and len(set(values)) == len(values), "标签非法或重复")
     check(isinstance(follow, bool), "缺少布尔补查标记")
     status = obj.get("attribution")
     check(status in ("supported", "uncertain"), "缺少归因状态")
     check((status == "supported") == bool(labels), "归因状态和标签矛盾")
     grouped = task.get("grouped") or len(numbers(task["marker"])) > 1
+    check(not group_labels or grouped, "仅合引可记录整组性质")
     pending = grouped or follow or status == "uncertain"
     if grouped:
         attribution = "grouped_attribution_ambiguous"
@@ -113,7 +134,7 @@ def validate_reply(task, raw):
         "reason": "成组引文，暂不单独归因，待补查。" if grouped else reason,
         "classification": {
             "status": "needs_review" if pending else "accepted",
-            "proposed_labels": labels, "model_reason": reason,
+            "proposed_labels": labels, "group_labels": group_labels, "model_reason": reason,
             "quote": quote, "needs_followup": pending,
         },
     }

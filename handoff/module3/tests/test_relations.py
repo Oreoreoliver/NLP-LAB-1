@@ -82,6 +82,6 @@ class TestRelations(unittest.TestCase):
         row = json.loads((report / "ledger.jsonl").read_text(encoding="utf-8"))
         self.assertEqual(row["overlap_labels"], ["原作合作者"])
         self.assertEqual(row["citation_relations"][0]["shared_author_identifiers"], ["a9"])
-        self.assertIn("版本疑点", (report / "report.html").read_text(encoding="utf-8"))
+        self.assertIn("有疑似版本关联待复核", (report / "report.html").read_text(encoding="utf-8"))
         dashboard = report / "dashboard/data/dashboard-data.js"
         self.assertIn("原作合作者", dashboard.read_text(encoding="utf-8"))

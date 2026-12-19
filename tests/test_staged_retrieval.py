@@ -66,6 +66,20 @@ class StagedRetrievalTests(unittest.TestCase):
         self.assertEqual(query.call_args.args[1:], ("W10", "One", "Graph dialogue", "A1"))
         self.assertEqual(result["stage"], "citation_review")
 
+    def test_verified_and_selectable_counts_survive_reloading_a_shortlist(self):
+        self.run.transition(self.state, "representative_choice")
+        write_json(self.run.result / "representative_candidates.json", {
+            "eligible_count": 3,
+            "coverage": [{"eligible": True}, {"eligible": False}, {"eligible": False}],
+            "works": [{"openalex_id": "W10", "title": "One", "abstract": "", "year": 2021, "venue": "ACL",
+                       "selection_score": 1, "selection_reasons": [], "cited_by_count": 100}],
+        })
+        result = self.run.list_representative_candidates()
+        self.assertEqual((result["eligible_count"], result["selectable_count"]), (3, 1))
+        self.run.select([{"work_id": "W10", "reason": "meets the minimum"}])
+        saved = json.loads((self.run.result / "04_selected_works.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["eligible_after_candidate_minimum"], 1)
+
     def test_honor_source_options_require_matching_institution_and_respect_budget(self):
         self.run.transition(self.state, "citation_review")
         target = "https://openalex.org/W10"

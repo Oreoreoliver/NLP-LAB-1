@@ -13,9 +13,9 @@
     "orcid": "0000-0001-8687-4806"
   },
   "representative_limit": 10,
-  "citation_limit": 10,
+  "citation_limit": 100,
   "citation_screening": {
-    "pool_limit": 40,
+    "pool_limit": 100,
     "discovery_limit": 200,
     "honor_verification_limit": 40
   },

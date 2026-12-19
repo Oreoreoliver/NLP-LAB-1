@@ -1,0 +1,89 @@
+{
+  "experiment_id": "lu-chen-lgesql-b089-preflight",
+  "status": "completed_automatic_evaluation",
+  "target_work_id": "https://openalex.org/W3175488485",
+  "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations",
+  "source_runs": [
+    {
+      "run_id": "a227abd3bbb4496fa33bb8f0885daf17",
+      "citation_limit": 10,
+      "pool_limit": 40,
+      "matched_count": 265,
+      "unique_count": 199,
+      "discovery_limit": 200
+    },
+    {
+      "run_id": "b0898971337140cb8ebf9eb00b169ed5",
+      "citation_limit": 50,
+      "pool_limit": 60,
+      "matched_count": 266,
+      "unique_count": 199,
+      "discovery_limit": 200
+    }
+  ],
+  "frozen_source_run_id": "b0898971337140cb8ebf9eb00b169ed5",
+  "frozen_queue": "latest DSH run preflight queue, 50 relevance slots plus 7 verified-honor citations, deduplicated by target/citing pair",
+  "preflight": {
+    "candidate_pool": 199,
+    "priority_limit": 50,
+    "handoff_pairs": 51,
+    "readable_fulltext": 37,
+    "reference_matched": 31,
+    "body_citations_located": 27,
+    "grouped_attribution_pairs": 19
+  },
+  "files": {
+    "cases.jsonl": {
+      "sha256": "45addfa81b7f742290d4f9559e50cb5c878cb2d9898ab486d072fd377bfdcc59",
+      "records": 51
+    },
+    "model_runs/inputs.jsonl": {
+      "sha256": "63f2074e703c3fb43c3ed8d4ea92d0cd3207cf8912b2326e4c8fd927f00cf97f",
+      "records": 51
+    },
+    "model_runs/full.jsonl": {
+      "records": 51,
+      "sha256": "f6686eeb966aabdc6e9d9c08bfc7348bc186c761bd06b8344c9ab9232248bd1f"
+    },
+    "model_runs/no_bibliography_text.jsonl": {
+      "records": 51,
+      "sha256": "312eeeb00c86fd8b8b59c36a4294ae00f2871570a1c0bd679e6391bd7aaf9173"
+    },
+    "model_runs/no_evidence_followup.jsonl": {
+      "records": 51,
+      "sha256": "89d0eb55639ca4e1e55f3f415b71978dbdb5bea3dcc53c6e12b738b3617bed66"
+    },
+    "model_runs/single_pass.jsonl": {
+      "records": 51,
+      "sha256": "37e1a699012a8aa152be5a05d37af725cc7757309bd8565363c304b77983f479"
+    }
+  },
+  "conditions": {
+    "single_pass": "initial input only",
+    "no_evidence_followup": "initial input + local reference and body location check",
+    "full": "same checks + local expansion triggered by grouped or absent body citations",
+    "no_bibliography_text": "post-hoc diagnostic: full minus verification.reference.excerpt"
+  },
+  "controls": [
+    "same case IDs and byte-identical initial_context per condition",
+    "same model version and label schema",
+    "record prompt version, calls and available input/output token counts",
+    "preserve raw model output and follow-up sources",
+    "do not treat the two source DSH runs as an ablation because retrieval budgets differ"
+  ],
+  "evaluation": "label-free PDF evidence audit, paired locator ablation and controlled model comparisons",
+  "model": {
+    "name": "Qwen3-4B-Instruct-2507-Q4_K_M",
+    "url": "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "engine": "llama.cpp b13435 Windows Vulkan x64",
+    "temperature": 0,
+    "seed": 42,
+    "max_tokens": 384,
+    "prompt_version": "frozen-pdf-v1"
+  },
+  "locator_conditions": [
+    "numeric_only",
+    "with_author_year"
+  ]
+}

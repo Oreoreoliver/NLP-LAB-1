@@ -28,6 +28,7 @@ HOSTS = {
     "openreview.net", "proceedings.mlr.press", "papers.nips.cc",
     "papers.neurips.cc", "proceedings.neurips.cc", "openaccess.thecvf.com",
     "www.jmlr.org", "jmlr.org", "pmc.ncbi.nlm.nih.gov",
+    "www.mdpi.com", "mdpi-res.com", "www.vldb.org",
 }
 
 
@@ -57,6 +58,17 @@ def public_url(raw, *, redirect=False):
             return "https://openreview.net/pdf?id=" + paper_id
         return None
     path = url.path
+    if host == "www.mdpi.com":
+        # Applied Sciences 的出版页使用 ISSN，静态 PDF 按卷号和文章号存放。
+        article = re.fullmatch(r"/2076-3417/(\d+)/\d+/(\d+)(?:/pdf)?/?", path)
+        if not article:
+            return None
+        name = f"applsci-{article[1]}-{article[2].zfill(5)}"
+        return f"https://mdpi-res.com/d_attachment/applsci/{name}/article_deploy/{name}.pdf"
+    if host == "mdpi-res.com" and not path.startswith("/d_attachment/"):
+        return None
+    if host == "www.vldb.org" and not path.startswith("/pvldb/"):
+        return None
     if host == "aclanthology.org" and re.fullmatch(r"/[\w.-]+/?", path) and not path.endswith(".pdf"):
         path = path.rstrip("/") + ".pdf"
     if not path.lower().endswith(".pdf") or not path.startswith("/") or ".." in path.split("/"):

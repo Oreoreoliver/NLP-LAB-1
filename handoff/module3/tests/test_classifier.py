@@ -42,6 +42,16 @@ class ClassificationTest(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 validate_reply(self.single, raw)
 
+    def test_evaluation_can_extend_only_the_current_passage(self):
+        line = self.single["excerpt"]
+        quote = line + " This speeds up training."
+        context = line + " Some other claim. " + quote
+        task = dict(self.single, context=context, excerpt_offset=context.rindex(line))
+        answer = reply(task, ["positive_evaluation"], quote=quote)
+        self.assertEqual(validate_reply(task, answer)["classification"]["quote"], quote)
+        with self.assertRaisesRegex(ValueError, "扩展短引"):
+            validate_reply(dict(task, excerpt_offset=0), answer)
+
     def test_uncertainty_is_not_background(self):
         data = validate_reply(self.single, reply(self.single, []))
         self.assertTrue(data["classification"]["needs_followup"])
@@ -54,6 +64,13 @@ class ClassificationTest(unittest.TestCase):
         self.assertEqual(data["attribution_status"], "grouped_attribution_ambiguous")
         self.assertEqual(data["labels"], [])
         self.assertEqual(data["classification"]["proposed_labels"], ["method_adoption"])
+        self.assertEqual(data["classification"]["group_labels"], [])
+        collective = validate_reply(task, reply(task, [], group_labels=["method_adoption"]))
+        self.assertEqual(collective["classification"]["group_labels"], ["method_adoption"])
+        self.assertEqual(collective["labels"], [])
+        self.assertTrue(collective["classification"]["needs_followup"])
+        with self.assertRaisesRegex(ValueError, "仅合引"):
+            validate_reply(self.single, reply(self.single, [], group_labels=["method_adoption"]))
 
     def test_tampering_fails_before_call(self):
         row = analyze(next(load_pairs(PILOT)), PILOT.parent, None, True)
@@ -76,7 +93,9 @@ class ClassificationTest(unittest.TestCase):
             data = json.loads(request.content)
             task = json.loads(data["messages"][1]["content"])
             self.assertEqual(data["response_format"]["type"], "json_object")
-            self.assertEqual(task, tasks[task["evidence_key"]])
+            self.assertIn(task["evidence_key"], ("E01", "E02"))
+            original = list(tasks.values())[int(task["evidence_key"][1:]) - 1]
+            self.assertEqual(task, dict(original, evidence_key=task["evidence_key"]))
             # 故意给出过强的归因，验证该标签不会进入正式结果。
             content = reply(task, ["positive_evaluation"])
             return httpx.Response(200, json={

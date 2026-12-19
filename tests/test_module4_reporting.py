@@ -25,11 +25,49 @@ def record(citing_id, *, fulltext="parsed", context="reviewed", occurrences=None
 
 
 class ModuleFourReportingTests(unittest.TestCase):
+    def test_report_counts_preflight_deferred_pairs_separately_from_review_queue(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            evidence = root / "citation_evidence.jsonl"
+            evidence.write_text("", encoding="utf-8")
+            retrieval = root / "05_citing_candidates.json"
+            retrieval.write_text(json.dumps([{
+                "target_work_id": "W1", "target_title": "Target",
+                "candidates": [{"citing_work_id": f"W{i}"} for i in range(1, 4)],
+                "fulltext_handoff": [{"citing_work_id": "W1"}],
+                "preflight_deferred_handoff": [{"citing_work_id": key} for key in ("W2", "W3", "W3")],
+            }]), encoding="utf-8")
+            coverage = build(evidence, root / "out", retrieval_input=retrieval)
+            report = (root / "out/report.html").read_text(encoding="utf-8")
+
+        self.assertEqual(coverage["explicit_queue_size"], 1)
+        self.assertEqual(coverage["preflight_deferred"], {"count": 2, "denominator": 3})
+        self.assertIn("预检暂缓 / 主队列与暂缓合计", report)
+
+    def test_suspected_versions_are_flagged_without_merging_paper_records(self):
+        rows = [
+            {**record("W-preprint"), "citation_relation": {
+                "needs_version_check": True, "possible_other_versions": ["W-published"]}},
+            {**record("W-published"), "citation_relation": {
+                "needs_version_check": True, "possible_other_versions": ["W-preprint"]}},
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "citation_evidence.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            build(source, root / "out")
+            report = (root / "out/report.html").read_text(encoding="utf-8")
+            ledger = json.loads((root / "out/evidence.json").read_text(encoding="utf-8"))["papers"]
+        self.assertEqual(len(ledger), 2)
+        self.assertIn("W-published", report)
+        self.assertIn("W-preprint", report)
+        self.assertIn("未自动合并", report)
+
     def test_module3_classifications_are_counted_per_passage_without_completing_a_pending_pair(self):
         accepted = {
             "evidence_key": "a", "marker": "[4]", "locator": {"page": 2},
             "excerpt": "We use [4].", "attribution_status": "supported", "labels": ["method_adoption"],
-            "classification": {"status": "accepted", "quote": "We use [4].", "needs_followup": False},
+            "classification": {"status": "accepted", "quote": "We use [4]. It is efficient.", "needs_followup": False},
         }
         pending = {
             "evidence_key": "b", "marker": "[4,5]", "locator": {"page": 3},
@@ -55,7 +93,11 @@ class ModuleFourReportingTests(unittest.TestCase):
         self.assertEqual(ledger["W1"]["outcome"], "positive")
         self.assertEqual(ledger["W2"]["citation_context"]["status"], "not_checked")
         self.assertEqual(ledger["W4"]["outcome"], "unknown")
+        self.assertEqual(ledger["W4"]["unknown_reason"], "部分已核查")
+        self.assertEqual(coverage["unknown_reasons"]["部分已核查"], 1)
+        self.assertEqual(coverage["supported_pairs"], {"count": 3, "denominator": len(rows)})
         first, second = ledger["W2"]["occurrences"]
+        self.assertEqual(first["excerpt"], "We use [4]. It is efficient.")
         self.assertEqual(first["confirmed_labels"], ["method_adoption"])
         self.assertEqual(second["confirmed_labels"], [])
         self.assertEqual(second["classification"], pending["classification"])
@@ -168,6 +210,14 @@ class ModuleFourReportingTests(unittest.TestCase):
             self.assertEqual(final["entered_review_queue"]["count"], 1)
             self.assertEqual(final["handoff_by_work"]["W10"]["pending"], [])
             self.assertNotIn("检索预览", (output / "report.html").read_text(encoding="utf-8"))
+            write(source, {**review, "fulltext": {"status": "unavailable"}, "citation_context": {"status": "not_checked"}})
+            replayed = build(source, output, dsh_run=run.directory, with_dashboard=True, replay=True)
+            self.assertEqual(replayed["preflight_deferred"], {"count": 1, "denominator": 1})
+            self.assertEqual(replayed["handoff_by_work"]["W10"]["deferred"], {"W100": "全文不可得"})
+            self.assertEqual(replayed["explicit_queue_size"], 0)
+            self.assertIn("全文不可得", (output / "report.html").read_text(encoding="utf-8"))
+            self.assertEqual(len(json.loads((run.result / "05_citing_candidates.json").read_text(encoding="utf-8"))[0]["fulltext_handoff"]), 1)
+            write(source, review)
             trace = root / "decisions.jsonl"
             write(trace, {"target_work_id": "W10", "citing_work_id": "W100", "run_id": "other"})
             with self.assertRaisesRegex(ValueError, "example-run"):
@@ -302,10 +352,20 @@ class ModuleFourReportingTests(unittest.TestCase):
         rows = [
             record("W-unlocated", fulltext="parsed", context="citation_not_located"),
             record("W-ambiguous", context="grouped_attribution_ambiguous", occurrences=[
-                {"evidence_key": "grouped", "marker": "[12-15]", "excerpt": "grouped citation", "labels": []},
+                {"evidence_key": "grouped", "marker": "[12-15]", "excerpt": "These methods [12-15] are effective.",
+                 "locator": {"page": 2}, "attribution_status": "grouped_attribution_ambiguous", "labels": [],
+                 "classification": {"status": "needs_review", "group_labels": ["positive_evaluation"],
+                                    "model_reason": "同时肯定四项工作。"}},
             ]),
             record("W-background", occurrences=[
                 {"evidence_key": "background", "excerpt": "background", "locator": {"page": 3}, "labels": ["background_mention"]},
+            ]),
+            record("W-mixed", occurrences=[
+                {"evidence_key": "grouped-mixed", "marker": "[12, 15]", "excerpt": "These methods [12, 15] are effective.",
+                 "locator": {"page": 2}, "attribution_status": "grouped_attribution_ambiguous", "labels": []},
+                {"evidence_key": "individual", "marker": "[12]", "excerpt": "We adopt [12].",
+                 "locator": {"page": 4}, "attribution_status": "supported", "labels": ["method_adoption"],
+                 "classification": {"status": "accepted", "needs_followup": False}},
             ]),
         ]
         with tempfile.TemporaryDirectory() as temp:
@@ -314,9 +374,16 @@ class ModuleFourReportingTests(unittest.TestCase):
             source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             coverage = build(source, root / "out")
 
-            self.assertEqual(coverage["body_context_located"], {"count": 2, "denominator": 3})
-            self.assertEqual(coverage["grouped_attribution_ambiguous"], {"count": 1, "denominator": 2})
-            self.assertEqual(coverage["usage_unknown"], {"count": 2, "denominator": 3})
+            self.assertEqual(coverage["body_context_located"], {"count": 3, "denominator": 4})
+            self.assertEqual(coverage["grouped_attribution_ambiguous"], {"count": 2, "denominator": 4})
+            self.assertEqual(coverage["grouped_only"], {"count": 1, "denominator": 4})
+            self.assertEqual(coverage["grouped_with_individual"], {"count": 1, "denominator": 4})
+            self.assertEqual(coverage["usage_unknown"], {"count": 2, "denominator": 4})
+            self.assertEqual(coverage["unknown_reasons"], {"正文引用未定位": 1, "仅合引，归因不明": 1})
+            self.assertEqual(coverage["confirmed_labels"]["positive_evaluation"]["count"], 0)
+            report = (root / "out/report.html").read_text(encoding="utf-8")
+            self.assertIn("共同归因 · 明确正面评价（仅限整组）", report)
+            self.assertIn("同时肯定四项工作。", report)
 
     def test_pilot_is_rendered_but_excluded_from_formal_coverage(self):
         pilot_path = Path(__file__).parents[1] / "handoff" / "pilot" / "citation_context_pilot.json"

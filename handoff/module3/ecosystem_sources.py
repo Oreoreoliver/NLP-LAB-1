@@ -12,6 +12,7 @@ from .classifier import check
 from .mcp_review import now
 
 GH = "https://api.github.com"
+GH_RAW = "https://raw.githubusercontent.com"
 HF = "https://huggingface.co"
 PROVIDERS = ("github", "models", "datasets")
 MAX_BYTES = 2 * 1024 * 1024
@@ -46,7 +47,7 @@ def seed_project(row):
 
 
 def get_bytes(url):
-    check(url.startswith((GH + "/", HF + "/")), "不支持的请求域名")
+    check(url.startswith((GH + "/", GH_RAW + "/", HF + "/")), "不支持的请求域名")
     # 不使用本机 .netrc 或环境代理中的认证信息，不跟随重定向。
     with requests.Session() as client:
         client.trust_env = False
@@ -117,6 +118,8 @@ class Sources:
                 continue
             name = item.get("full_name") if provider == "github" else item.get("id") or item.get("modelId")
             entry = {"provider": provider, "name": slug(name, provider)}
+            if provider == "github" and item.get("default_branch"):
+                entry["default_branch"] = item["default_branch"]
             if provider != "github" and re.fullmatch(r"[a-f0-9]{40}", str(item.get("sha"))):
                 entry["revision"] = item["sha"]
             found.append(entry)
@@ -137,17 +140,28 @@ class Sources:
                 url = base + "/contents/" + path + "?" + urlencode({"ref": rev})
             else:
                 url = base + "/readme"
-            obj = json.loads(self.request(url, "github_readme"))
-            check(isinstance(obj, dict) and obj.get("encoding") == "base64"
-                  and isinstance(obj.get("content"), str), "README 内容不可用")
-            raw = base64.b64decode("".join(obj["content"].split()), validate=True)
-            if path:
-                check(obj.get("path") == path, "README 路径不符")
-                link = home + "/blob/" + rev + "/" + path
+            try:
+                response = self.request(url, "github_readme")
+            except ValueError:
+                # 搜索与内容 API 的额度独立。仅对搜索返回的公开默认分支读取原文。
+                branch = project.get("default_branch")
+                if path or not branch or "api.github.com" not in self.blocked:
+                    raise
+                check(re.fullmatch(r"[\w.-]+", branch, re.ASCII) and branch not in (".", ".."), "分支无效")
+                raw = self.request(f"{GH_RAW}/{name}/{branch}/README.md", "github_raw_readme")
+                link = f"{home}/blob/{branch}/README.md"
             else:
-                link = obj.get("html_url")
-                check(isinstance(link, str) and link.casefold().startswith(home.casefold() + "/blob/")
-                      and not any(c.isspace() for c in link), "README 来源不符")
+                obj = json.loads(response)
+                check(isinstance(obj, dict) and obj.get("encoding") == "base64"
+                      and isinstance(obj.get("content"), str), "README 内容不可用")
+                raw = base64.b64decode("".join(obj["content"].split()), validate=True)
+                if path:
+                    check(obj.get("path") == path, "README 路径不符")
+                    link = home + "/blob/" + rev + "/" + path
+                else:
+                    link = obj.get("html_url")
+                    check(isinstance(link, str) and link.casefold().startswith(home.casefold() + "/blob/")
+                          and not any(c.isspace() for c in link), "README 来源不符")
         else:
             raw = self.request(home + "/raw/" + rev + "/README.md", provider + "_card")
             link = home + "/blob/" + rev + "/README.md"

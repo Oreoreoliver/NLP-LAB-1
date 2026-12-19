@@ -36,10 +36,10 @@ def prepare(rows, pdf_dir):
 
 def classify_row(row, tasks, client, model, log):
     result = deepcopy(row)
-    for hit in result["occurrences"]:
+    for index, hit in enumerate(result["occurrences"], 1):
         key = hit["evidence_key"]
-        task = tasks[key]
-        event = {"evidence_key": key, "model": model, "page": task["page"],
+        task = dict(tasks[key], evidence_key=f"E{index:02d}")
+        event = {"evidence_key": key, "model_key": task["evidence_key"], "model": model, "page": task["page"],
                  "started_at": datetime.now(timezone.utc).isoformat()}
         try:
             response = request_model(client, model, task)

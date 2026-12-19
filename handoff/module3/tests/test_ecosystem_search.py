@@ -104,6 +104,20 @@ class TestSearch(unittest.TestCase):
         self.assertEqual(result["signals"], {"implementation": 1})
         self.assertIn("skipped", (self.out / "requests.jsonl").read_text(encoding="utf-8"))
 
+    def test_public_readme_when_content_api_is_limited(self):
+        def limited(url):
+            if "/search/repositories" in url:
+                return encoded({"items": [{"full_name": "team/graph", "default_branch": "master"}]})
+            if url.endswith("/repos/team/graph/readme"):
+                raise ValueError("HTTP 403")
+            if url == "https://raw.githubusercontent.com/team/graph/master/README.md":
+                return TITLE.encode()
+            return fake(url)
+        self.assertEqual(self.scan(limited)["errors"], 0)
+        row = next(iter(app.eco.rows(self.out / "candidates.jsonl")))
+        self.assertEqual(row["source_url"], "https://github.com/team/graph/blob/master/README.md#L1")
+        self.assertEqual(row["evidence_excerpt"], TITLE)
+
     def test_failure_is_not_no_results(self):
         result = self.scan(lambda url: b"not JSON")
         self.assertEqual((result["status"], result["errors"]), ("failed", 3))

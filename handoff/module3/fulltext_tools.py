@@ -9,7 +9,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from handoff.module3.classifier import verify_source
-from handoff.module3.input_loader import load_pairs, short_id
+from handoff.module3.input_loader import find_pdf, load_pairs, short_id
 from handoff.module3.main import PILOT, ROOT, load_fulltext, locate_in_text, pilot_scholar_id
 
 
@@ -23,7 +23,8 @@ def _acquire(pair, pdf_dir, scholar_id, pilot, downloader=None):
     local = row["fulltext"]
     if local["status"] == "parsed":
         local["source"] = "local"
-        return row, pages, pdf_dir
+        path = find_pdf(pair, pdf_dir)
+        return row, pages, path.parent if path else pdf_dir
     if downloader is None:
         return row, pages, pdf_dir
 

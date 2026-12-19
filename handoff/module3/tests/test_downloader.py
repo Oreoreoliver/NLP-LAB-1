@@ -70,6 +70,14 @@ class TestDownloader(unittest.TestCase):
                          [ARXIV, "https://openreview.net/pdf?id=abc-7"])
         self.assertEqual(downloader.public_url(ACL[:-4] + "/"), ACL)
 
+    def test_publisher_pdf_links(self):
+        pdf = "https://mdpi-res.com/d_attachment/applsci/applsci-12-00369/article_deploy/applsci-12-00369.pdf"
+        self.assertEqual(downloader.public_url("https://www.mdpi.com/2076-3417/12/1/369/pdf?version=1"), pdf)
+        self.assertEqual(downloader.public_url(pdf), pdf)
+        self.assertIsNone(downloader.public_url("https://www.mdpi.com/1234-5678/12/1/369/pdf"))
+        vldb = "https://www.vldb.org/pvldb/vol17/p2750-fan.pdf"
+        self.assertEqual(downloader.public_url(vldb), vldb)
+
     def test_unsupported_links_do_not_send_requests(self):
         self.pair["paper"]["locations"] = [
             {"pdf_url": url} for url in ["file:///bad.pdf", "https://arxiv.org.example.org/a.pdf",

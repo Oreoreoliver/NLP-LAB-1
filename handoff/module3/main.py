@@ -74,7 +74,8 @@ def locate_in_text(row, pages):
     if row["fulltext"]["status"] != "parsed":
         return row
     key = short_id(row["target_work_id"]) + "-" + short_id(row["citing_work_id"])
-    reference, hits, status = locate(pages, row["target_title"], key)
+    include_named = any(hit.get("named_mention") for hit in row["occurrences"])
+    reference, hits, status = locate(pages, row["target_title"], key, include_named=include_named)
     row["reference_match"] = reference
     if reference["status"] == "matched" and not reference["marker"].startswith("["):
         row["decision_trace"].append({

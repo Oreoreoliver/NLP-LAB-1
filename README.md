@@ -22,7 +22,20 @@ python -B handoff/module3/pipeline.py --input runs/demo/05_citing_candidates.jso
 
 标准输入 `05_citing_candidates.json` 与同轮 `11_citation_relations.json` 放在同一目录时，模块三按代表作和引用论文的 ID 关联署名关系及版本线索。缺少关系文件时仍可读取旧样例。报告与星图区分目标学者本人和原作合作者。未发现重合不能证明引用独立。
 
-离线流程核对原文和位置，保留缺全文的论文对。引用性质待判读，合引归属不清时保留待复核状态。在线分类、已判读证据回填及双人标注分别见[模块三](handoff/module3/README.md)、[模块四](handoff/module4/README.md)和[评测协议](evaluation/PROTOCOL.md)。[并行开发资料包](handoff/PARALLEL_DEV_GUIDE.md)
+如果候选较多且希望先核查已有全文，可以在模块三前运行本地预检。它只把已取得全文、匹配参考文献并定位到正文的引用放入主核查队列。合引仍可进入队列，但保留归因歧义。全文不可得、参考文献未匹配或正文未定位的记录放在 `preflight_deferred_handoff`，不占主队列名额。该步骤不联网、不调用模型，也不把“已定位”判作正面影响。`--pdf-dir` 可放置 `W数字.pdf`，也可包含以论文 W ID 命名的子目录。
+
+```powershell
+$runDir = 'runs/dsh/<run_id>'
+$preflightDir = "$runDir/preflight/evidence-gated"
+python -B handoff/module3/preflight.py --dsh-run $runDir --pdf-dir "$runDir/module3_mcp" --output-dir $preflightDir
+python -B handoff/module3/pipeline.py --input "$preflightDir/05_citing_candidates.json" --pdf-dir "$runDir/module3_mcp" --selected-input "$runDir/result/04_selected_works.json"
+```
+
+预检会把原始候选和排名留在输入文件中，将未达到主队列证据门槛的已选论文及知名学者引用单列到 `preflight_deferred_handoff`，注明缺口。模块三只处理 `fulltext_handoff` 主队列。完整候选范围仍以原始 DSH 产物为准。
+
+离线流程核对原文和位置，保留缺全文的论文对。引用性质待判读，合引归属不清时保留待复核状态。在线分类和证据回填分别见[模块三](handoff/module3/README.md)和[模块四](handoff/module4/README.md)。[并行开发资料包](handoff/PARALLEL_DEV_GUIDE.md)
+
+加分项三通过 DSH 和 JinmaoAPI 运行 DeepSeek Flash 四组对照，自动核对短引、归因、覆盖和 Token 用量。[运行与复算步骤](evaluation/README.md)
 
 **首次使用**请看[安装与最小联调](#2-单仓库安装与启动)。仅需本仓库和公开软件包。
 
@@ -143,7 +156,9 @@ $inputFile = 'runs/smoke.json'
 
 真实运行需要联网、Node.js 24.9+、npm 和 DeepSeek API 密钥。未配置时可在 PowerShell 7 运行 `$env:DEEPSEEK_API_KEY = Read-Host 'DeepSeek API Key' -MaskInput`，仅在当前终端设置。OpenAlex 密钥通过 `OPENALEX_API_KEY` 提供。DSH 的 MCP 服务也可从仓库根目录的本地 `.env` 读取该变量，重启服务后生效，已有环境变量优先。密钥不写进输入、补丁或 Git。
 
-**陈露 10×10** 使用下面这行。要运行上一节的 1×1 时，保留 `$inputFile = 'runs/smoke.json'`，跳过这行。
+**Lu Chen 正式调研**最多选 10 篇代表作，每篇交接优先排名前 100 的候选，另补入已核实的知名学者引用并去重。单篇演示时，在 `resolve_identity` 中指定 `representative_limit=1`。运行上一节的 1×1 时，保留 `$inputFile = 'runs/smoke.json'`，跳过下面这行。
+
+常规正文核查反复调用 `list_fulltext_tasks(adaptive=true, limit=30)`，处理完返回的任务后从相同参数续跑，直至任务为空。每篇代表作首批 30 篇，后续每批 15 篇。批末累计 30 篇有单篇采信证据、连续两批各新增不足 2 篇、核查满 100 篇或队列用尽时停止。全量任务按原分页接口执行。星图默认显示通过模块四复核的单篇证据，核查详情保留缺口，全部候选包含未处理论文。
 
 ```powershell
 $inputFile = 'lu_chen_independent.json'
@@ -165,7 +180,7 @@ npm exec --yes --package=@deepseek-ai/dsh@0.2.2-rc.5 -- dsh headless --patch ./i
 | --- | --- |
 | `representative_limit`、`citation_limit` | 代表作数和每篇优先候选的上限 |
 | `min_citation_candidates` | 选篇前检查版本合并后至少有多少条候选，不能大于 `citation_limit` |
-| `citation_screening.pool_limit`、`discovery_limit` | 初检上限和选篇后扩展检索上限。本例为 40 和 200 |
+| `citation_screening.pool_limit`、`discovery_limit` | 初检上限和选篇后扩展检索上限。本例为 100 和 200 |
 | `citation_screening.honor_verification_limit` | 不同来源网址的预算，访问失败也占用，同一网址多项主张只计一次。本例为 40，不限制作者人数 |
 | `publication_sources` | 本例用 `acl_anthology` 补查论文首页与机构信息 |
 
@@ -271,6 +286,22 @@ if pairs:
 ```
 
 ### 核查正文并回填
+
+要让 DSH 接着核查正文，使用[联合补丁](integrations/dsh_fulltext.patch.yml)替换第 2 节启动命令中的 `./integrations/dsh.patch.yml`，并在提示中指定「检索收尾后用 citation-fulltext-review 核查同一 run_id 的全文队列，允许获取公开 PDF，逐处判读并返回 finish_fulltext_review 的 evidence_path」。[联合 MCP 说明](integrations/FULLTEXT_MCP.md)
+
+在项目根目录填写本轮运行目录和导出的证据路径，生成报告与星图。已核实的 `ecosystem_evidence.jsonl` 可以放在正文证据同目录，或用 `--ecosystem-input` 指定。
+
+```powershell
+$runDir = 'runs/dsh/<run_id>'
+$evidencePath = "$runDir/module3_mcp/exports/<快照编号>/citation_evidence.jsonl"
+& $env:NLP_MCP_PYTHON -B handoff/module4/build_report.py --dsh-run $runDir --input $evidencePath --include-pdfs --output-dir "$runDir/report"
+```
+
+已有 MCP 快照时，可用当前定位器离线重放。程序核对运行编号和原始 PDF 指纹，只沿用标记、页码、偏移、原文和合引状态一致的片段判读。新增片段保留待核查状态。报告将已处理但未定位的论文单列为预检暂缓，尚未处理的任务仍计入待回传。展开“全文交接”可查看原因并跳转星图。
+
+```powershell
+python -B handoff/module4/build_report.py --dsh-run $runDir --input $evidencePath --replay --include-pdfs --brief --output-dir "$runDir/report-replay"
+```
 
 1. 用 `locations` 的开放 PDF 或落地页、DOI、`version_work_ids` 找可读版本，记录实际使用的 URL 和版本。
 2. 在引用论文的参考文献里用代表作 DOI 或题名确认条目，再定位对应的正文引文标记。以 `(target_work_id, citing_work_id)` 关联，一对可保存多处原文。

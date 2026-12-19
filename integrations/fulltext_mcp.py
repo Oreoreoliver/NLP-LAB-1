@@ -26,9 +26,11 @@ def register(server, runs):
 
     @server.tool()
     async def list_fulltext_tasks(run_id: str, offset: Annotated[int, Field(ge=0)] = 0,
-                                  limit: Annotated[int, Field(ge=1, le=100)] = 20) -> dict:
-        """List pairs from a finished retrieval run. Follow next_offset. No PDF or network access."""
-        return await call(run_id, "tasks", offset=offset, limit=limit)
+                                  limit: Annotated[int, Field(ge=1, le=100)] = 20,
+                                  adaptive: bool = False) -> dict:
+        """For adaptive review repeat adaptive=true, offset=0 after each batch until tasks is empty.
+        For exhaustive review follow next_offset with adaptive=false. No PDF or network access."""
+        return await call(run_id, "tasks", offset=offset, limit=limit, adaptive=adaptive)
 
     @server.tool()
     async def fetch_fulltext(run_id: str, task_id: str, download: bool = False) -> dict:
@@ -36,18 +38,18 @@ def register(server, runs):
         return await call(run_id, "fetch", task_id=task_id, download=download)
 
     @server.tool()
-    async def locate_citation(run_id: str, task_id: str, download: bool = False) -> dict:
-        """Locate references and occurrences. Use returned evidence_key values without guessing IDs."""
-        return await call(run_id, "locate", task_id=task_id, download=download)
+    async def locate_citation(run_id: str, task_id: str, download: bool = False, compact: bool = False) -> dict:
+        """Fetch and locate in one step. Compact results use short evidence keys scoped to task_id."""
+        return await call(run_id, "locate", task_id=task_id, download=download, compact=compact)
 
     @server.tool()
     async def review_citation(run_id: str, task_id: str, reason: str,
                               max_versions: Annotated[int, Field(ge=0, le=4)] = 2,
-                              download: bool = False) -> dict:
+                              download: bool = False, compact: bool = False) -> dict:
         """After locating, request one bounded follow-up for missing or ambiguous evidence.
-        Give a concrete reason. Before recording labels, reread the selected version's contexts."""
+        Use compact=true to omit the full trace. Reread contexts before recording labels."""
         return await call(run_id, "review", task_id=task_id, reason=reason,
-                          max_versions=max_versions, download=download)
+                          max_versions=max_versions, download=download, compact=compact)
 
     @server.tool()
     async def read_citation_context(run_id: str, task_id: str, evidence_key: str,
@@ -61,13 +63,16 @@ def register(server, runs):
         expected_sha256: Annotated[str, Field(pattern="^[a-f0-9]{64}$")],
         quote: Annotated[str, Field(min_length=1, max_length=2000)],
         attribution: Literal["supported", "uncertain"], labels: list[WorkflowLabel],
-        reason: str, needs_followup: bool,
+        reason: str, needs_followup: bool, group_labels: list[WorkflowLabel] | None = None,
     ) -> dict:
-        """Submit a verbatim quote from excerpt containing the entire marker. Use uncertain and []
-        when unsupported. Grouped citations remain needs_review. Do not alter an existing submission."""
+        """Quote the entire marker within excerpt. For named_mention quote the complete sentence.
+        For adjacent evidence, quote the full excerpt
+        followed by up to 280 contiguous characters from the same page. Use uncertain and []
+        when unsupported. For grouped passages, record explicitly supported collective roles in
+        group_labels only. Individual attribution remains needs_review. Do not alter an existing submission."""
         return await call(run_id, "record", task_id=task_id, evidence_key=evidence_key,
                           expected_sha256=expected_sha256, quote=quote, attribution=attribution,
-                          labels=labels, reason=reason, needs_followup=needs_followup)
+                          labels=labels, reason=reason, needs_followup=needs_followup, group_labels=group_labels)
 
     @server.tool()
     async def finish_fulltext_review(run_id: str, reason: str) -> dict:

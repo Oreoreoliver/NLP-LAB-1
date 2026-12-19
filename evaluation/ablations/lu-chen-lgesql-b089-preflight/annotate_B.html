@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>引文核查</title>
+<style>
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0; color: #181715; font: 15px/1.65 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: linear-gradient(#70674e09 1px, transparent 1px), linear-gradient(90deg, #70674e09 1px, transparent 1px), #faf9f6;
+  background-size: 54px 54px;
+}
+header { background: #faf9f6; border-bottom: 2px solid }
+nav, main { width: min(1150px, 92%); margin: auto }
+nav, .row, #sources { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
+nav { padding: 15px 0 }
+nav strong { font-size: 19px }
+nav span { color: #625f56; margin-right: auto; font-variant-numeric: tabular-nums }
+main { padding: 28px 0 }
+button, select, textarea, input { font: inherit; color: inherit; background: white; border: 1px solid #aaa69a; border-radius: 0; padding: 8px 12px }
+button, select, label { cursor: pointer }
+button { font-weight: 600; border-color: #181715 }
+button:hover:not(:disabled), button.primary, #export { background: #181715; color: white }
+select:hover, textarea:hover, input:hover { border-color: #181715 }
+button:disabled { opacity: .45; cursor: default }
+:focus-visible { outline: 2px solid #076951; outline-offset: 3px }
+input[type=checkbox] { accent-color: #076951; width: 16px; height: 16px; vertical-align: middle; margin: 0 6px 2px 0 }
+textarea { width: 100%; resize: vertical; display: block }
+select, input { min-width: 0; max-width: 100% }
+#jump { flex: 1 }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 36px; margin-top: 32px }
+aside, article, section { min-width: 0; overflow-wrap: anywhere }
+aside { padding: 12px 0 }
+h1, h2, h3, p { margin: 0 }
+h1, aside h2 { font-family: "Noto Serif SC", "Songti SC", SimSun, serif; font-weight: 900 }
+h1 { font-size: clamp(21px, 2vw, 29px); line-height: 1.35; margin-bottom: 16px }
+h2 { font-size: 17px; line-height: 1.5 }
+h3, .caption, small { font-size: 14px; color: #625f56; font-weight: 500 }
+aside h3 { margin: 0 0 6px }
+aside h2 { margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid #aaa69a }
+a { color: inherit; text-underline-offset: 4px }
+a:hover { color: #076951 }
+#sources { margin: 8px 0 }
+#sources a:first-child { font-weight: 600 }
+article { padding: clamp(16px, 2.4vw, 30px); background: white; border: 1px solid }
+.fields, #answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
+.fields select { display: block; margin-top: 6px; width: 100% }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 8px }
+.choices label { padding: 7px 10px; background: #f5f3ed }
+.choices label:has(:checked) { color: #075b47; background: #e0f1ea }
+section:not([hidden]) + section, #tags, #quotes, #decision { margin-top: 22px }
+#differences { font-weight: 600; margin-bottom: 10px }
+#answers > div { min-width: 0; border-top: 2px solid; padding: 12px 0 }
+#answers .check { font-size: 14px; color: #076951 }
+#answers .check a { white-space: nowrap }
+#answers .review, #differences.review { color: #924a0c }
+#answers p { margin: 6px 0 }
+blockquote { margin: 10px 0; padding: 10px 12px; border-left: 2px solid #181715; background: #f5f3ed; white-space: pre-wrap }
+.passage { margin-top: 10px; padding: 12px; background: #f5f3ed }
+.passage .row { margin-top: 8px }
+.passage input { flex: 1; width: 110px }
+.passage button { padding: 5px; background: none; border: none }
+#add { margin-left: auto; padding: 5px 10px }
+#reason { margin: 6px 0 14px }
+footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid #ddd9cf }
+#notice { color: #924a0c; margin-bottom: 8px }
+#save { flex: 1; font-size: 13px; color: #625f56 }
+@media(max-width: 780px) {
+  main { padding: 16px 0 }
+  .grid { grid-template-columns: 1fr; gap: 12px; margin-top: 12px }
+  aside h2 { padding: 0; border: 0; margin-bottom: 12px }
+  h1 { font-size: 19px; margin-bottom: 8px }
+  nav strong { font-size: 16px }
+  button, select { padding: 7px 9px }
+}
+@media(max-width: 480px) {
+  #answers, .fields { grid-template-columns: 1fr }
+  #save { flex-basis: 100% }
+  nav { gap: 7px; font-size: 14px }
+}
+</style>
+<header><nav>
+  <strong id="heading">引文核查</strong><span id="progress"></span>
+  <button id="export">导出结果 ↓</button>
+</nav></header>
+<main>
+  <div class="row">
+    <button id="prev">← 上一篇</button>
+    <select id="jump" aria-label="选择论文对"></select>
+    <button id="next">下一篇 →</button>
+  </div>
+  <div class="grid">
+    <aside>
+      <h3>目标代表作</h3><h2 id="target"></h2>
+      <h3>引用论文</h3><h1 id="citing"></h1>
+      <p class="caption" id="version"></p>
+      <div id="sources"></div>
+    </aside>
+    <article>
+      <section id="comparison" hidden>
+        <p id="differences"></p>
+        <div id="answers"></div>
+      </section>
+      <section class="fields">
+        <label>正文核查<select id="status"><option value="">选择状态</option></select></label>
+        <label>位置核验<select id="verified">
+          <option value="null">无法判断</option><option value="true">定位正确</option><option value="false">定位有误</option>
+        </select></label>
+      </section>
+      <div id="tags" hidden>
+        <h2>引用用途 <small>可多选，用途未知时留空</small></h2>
+        <div class="choices" id="labels"></div>
+      </div>
+      <div id="quotes">
+        <div class="row"><h2>原文证据</h2><button id="add">＋ 添加短引</button></div>
+        <div id="passages"></div>
+      </div>
+      <div id="decision" hidden>
+        <label>仲裁理由<textarea id="reason" rows="2" placeholder="有分歧时，说明原文如何支持最终判断"></textarea></label>
+        <label><input id="confirm" type="checkbox">已核对本篇，确认仲裁结果</label>
+      </div>
+      <footer>
+        <p id="notice" role="alert"></p>
+        <div class="row"><span id="save"></span><button class="primary" id="advance">下一篇待完成 →</button></div>
+      </footer>
+    </article>
+  </div>
+</main>
+<template id="passage">
+  <div class="passage">
+    <textarea rows="3" aria-label="原文短引" placeholder="粘贴含引用标记的原文"></textarea>
+    <div class="row">
+      <input aria-label="页码或章节" placeholder="PDF 页码或章节">
+      <a target="_blank" rel="noopener">看原文 ↗</a>
+      <button>移除</button>
+    </div>
+  </div>
+</template>
+<script id="data" type="application/json">{"person": "B", "cases": [{"case_id": "W3175488485-W3187638065", "target_work_id": "W3175488485", "citing_work_id": "W3187638065", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Relation Aware Semi-autoregressive Semantic Parsing for NL2SQL", "citing_doi": "https://doi.org/10.48550/arxiv.2108.00804", "fulltext": {"version": "arXiv:2108.00804v1", "url": "https://arxiv.org/pdf/2108.00804v1", "sha256": "16fc2f7d2674b3590c0fa20d718ace433d034a4b92c532aa4ddb3d8de2520664", "local_file": "sources/16fc2f7d2674b3590c0fa20d718ace433d034a4b92c532aa4ddb3d8de2520664.pdf"}, "initial_context_sha256": "180927bee32861c21168e9add143abb3bf5e58fabd512e8354e87792f410b9a3"}, {"case_id": "W3175488485-W3208581766", "target_work_id": "W3175488485", "citing_work_id": "W3208581766", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "SADGA: Structure-Aware Dual Graph Aggregation Network for Text-to-SQL", "citing_doi": "https://doi.org/10.48550/arxiv.2111.00653", "fulltext": {"version": "local", "sha256": "ab42088f93f45bf06bf9bc1df091fbe4f08f5e83442af58bb84b2aa338b878b0", "local_file": "sources/ab42088f93f45bf06bf9bc1df091fbe4f08f5e83442af58bb84b2aa338b878b0.pdf"}, "initial_context_sha256": "de2295917f98e96103c4b91666a8aeb24509f4123fe53eea4cdb12202afbaf0e"}, {"case_id": "W3175488485-W4206710430", "target_work_id": "W3175488485", "citing_work_id": "W4206710430", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Relation-Aware Graph Transformer for SQL-to-Text Generation", "citing_doi": "https://doi.org/10.3390/app12010369", "fulltext": {}, "initial_context_sha256": "7bc6bd4ae8f0a1b9ad46c01f4b071c0032db5e8da0fe56899e77f2b8870056b9"}, {"case_id": "W3175488485-W4221161254", "target_work_id": "W3175488485", "citing_work_id": "W4221161254", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "S2SQL: Injecting Syntax to Question-Schema Interaction Graph Encoder for Text-to-SQL Parsers", "citing_doi": "https://doi.org/10.18653/v1/2022.findings-acl.99", "fulltext": {"version": "local", "sha256": "bf254f4a958124014c9f2e7cf1f6881bb5e6cc24d67128602bd10f0489044ccd", "local_file": "sources/bf254f4a958124014c9f2e7cf1f6881bb5e6cc24d67128602bd10f0489044ccd.pdf"}, "initial_context_sha256": "0e0a7cde84c96cd015725f681e48d9812f95fcd26962273769046b2015c39a50"}, {"case_id": "W3175488485-W4225795377", "target_work_id": "W3175488485", "citing_work_id": "W4225795377", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Hierarchical Neural Data Synthesis for Semantic Parsing", "citing_doi": "https://doi.org/10.48550/arxiv.2112.02212", "fulltext": {"version": "arXiv:2112.02212v1", "url": "https://arxiv.org/pdf/2112.02212v1", "sha256": "5b16a6ff2ad43290e70f6b43f208e70d4879706d9afb81cef03945e4e1363ae5", "local_file": "sources/5b16a6ff2ad43290e70f6b43f208e70d4879706d9afb81cef03945e4e1363ae5.pdf"}, "initial_context_sha256": "bc674124b652843fe0c92673bdd4c181f42412cdb791f2d791b48c7a5900f360"}, {"case_id": "W3175488485-W4226490385", "target_work_id": "W3175488485", "citing_work_id": "W4226490385", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "HIE-SQL: History Information Enhanced Network for Context-Dependent Text-to-SQL Semantic Parsing", "citing_doi": "https://doi.org/10.18653/v1/2022.findings-acl.236", "fulltext": {"version": "local", "sha256": "2a98f31e1f1dca98f715de41e11bf05dc951fc28e981c38d1c391c33a12cdc25", "local_file": "sources/2a98f31e1f1dca98f715de41e11bf05dc951fc28e981c38d1c391c33a12cdc25.pdf"}, "initial_context_sha256": "d9d7da24e897417fa2e316625f25cf3a1cb0c31e8496ff31dc93b5a0dffc4ddc"}, {"case_id": "W3175488485-W4280522036", "target_work_id": "W3175488485", "citing_work_id": "W4280522036", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "TIE: Topological Information Enhanced Structural Reading Comprehension on Web Pages", "citing_doi": "https://doi.org/10.18653/v1/2022.naacl-main.132", "fulltext": {"version": "local", "sha256": "83dc28d79f14ce95858b74421d00e069d3721c7bd7c137972d0dd50c71399c68", "local_file": "sources/83dc28d79f14ce95858b74421d00e069d3721c7bd7c137972d0dd50c71399c68.pdf"}, "initial_context_sha256": "73e83100467b5b3e716153bc3520dfbfb80bab2d398a73a6ae4efdd154979e93"}, {"case_id": "W3175488485-W4283159195", "target_work_id": "W3175488485", "citing_work_id": "W4283159195", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Exploring the Feasibility of Crowd-Powered Decomposition of Complex User Questions in Text-to-SQL Tasks", "citing_doi": "https://doi.org/10.1145/3511095.3531282", "fulltext": {}, "initial_context_sha256": "eff7afee3d3fbc020e2bf3121cfa0c17cab2337573f43998af66acfd3e73a3c2"}, {"case_id": "W3175488485-W4290927888", "target_work_id": "W3175488485", "citing_work_id": "W4290927888", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Semantic Enhanced Text-to-SQL Parsing via Iteratively Learning Schema Linking Graph", "citing_doi": "https://doi.org/10.1145/3534678.3539294", "fulltext": {"version": "arXiv:2208.03903v1", "url": "https://arxiv.org/pdf/2208.03903v1", "sha256": "f1e4d288d740d035aefca2ef9710837f818da4533edf7b0a303e470511a6fa72", "local_file": "sources/f1e4d288d740d035aefca2ef9710837f818da4533edf7b0a303e470511a6fa72.pdf"}, "initial_context_sha256": "713e6dff0bad7008433ed5657d558e5f230e740eac1a6349e0db0bb87f5f188e"}, {"case_id": "W3175488485-W4292949568", "target_work_id": "W3175488485", "citing_work_id": "W4292949568", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Recent Advances in Text-to-SQL: A Survey of What We Have and What We Expect", "citing_doi": "https://doi.org/10.48550/arxiv.2208.10099", "fulltext": {"version": "arXiv:2208.10099v1", "url": "https://arxiv.org/pdf/2208.10099v1", "sha256": "f1336a12e3f7e20ef63acdac679ccdf6206c27d26346d825ad4fe01d8e447673", "local_file": "sources/f1336a12e3f7e20ef63acdac679ccdf6206c27d26346d825ad4fe01d8e447673.pdf"}, "initial_context_sha256": "57c1126de444cff7f353479ebb3326e6fad7a6ffa9524983aec7f46d1aa19247"}, {"case_id": "W3175488485-W4295990229", "target_work_id": "W3175488485", "citing_work_id": "W4295990229", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "SUN: Exploring Intrinsic Uncertainties in Text-to-SQL Parsers", "citing_doi": "https://doi.org/10.48550/arxiv.2209.06442", "fulltext": {"version": "arXiv:2209.06442v2", "url": "https://arxiv.org/pdf/2209.06442v2", "sha256": "24e911e5a422114c99712053e77264c34bc3dd630a7e6e7c78171bfeb5bf26de", "local_file": "sources/24e911e5a422114c99712053e77264c34bc3dd630a7e6e7c78171bfeb5bf26de.pdf"}, "initial_context_sha256": "faa1372e1481d40662193e4c70fd2f51a373d5057ce11ec8432744cbff024986"}, {"case_id": "W3175488485-W4296415390", "target_work_id": "W3175488485", "citing_work_id": "W4296415390", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Answering Numerical Reasoning Questions in Table-Text Hybrid Contents with Graph-based Encoder and Tree-based Decoder", "citing_doi": "https://doi.org/10.48550/arxiv.2209.07692", "fulltext": {"version": "arXiv:2209.07692v2", "url": "https://arxiv.org/pdf/2209.07692v2", "sha256": "4ee3cabacbf113398ff7eaedd569791429cbb8e0d05bfe428d93c57a8477e296", "local_file": "sources/4ee3cabacbf113398ff7eaedd569791429cbb8e0d05bfe428d93c57a8477e296.pdf"}, "initial_context_sha256": "edbcb516f18d8ac99133714de11aa17b4b647f7a7ea44afc5d681a28feb22613"}, {"case_id": "W3175488485-W4319982568", "target_work_id": "W3175488485", "citing_work_id": "W4319982568", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "DIR: A Large-Scale Dialogue Rewrite Dataset for Cross-Domain Conversational Text-to-SQL", "citing_doi": "https://doi.org/10.3390/app13042262", "fulltext": {"version": "local", "sha256": "ba3053de3fd8f829b067798b8d8ac5e5b3306d473a3472e24780d52062e969c6", "local_file": "sources/ba3053de3fd8f829b067798b8d8ac5e5b3306d473a3472e24780d52062e969c6.pdf"}, "initial_context_sha256": "3e2bbae3c3f0bb454d62957c0eb09c93fefd9d25dd0dd19d48a36c5d03ee5a23"}, {"case_id": "W3175488485-W4361019453", "target_work_id": "W3175488485", "citing_work_id": "W4361019453", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "A comprehensive evaluation of ChatGPT's zero-shot Text-to-SQL capability", "citing_doi": "https://doi.org/10.48550/arxiv.2303.13547", "fulltext": {"version": "arXiv:2303.13547v1", "url": "https://arxiv.org/pdf/2303.13547v1", "sha256": "db79ddf4411915f6c129f4a707b8476912c1585734698688584ffdac8f64d11d", "local_file": "sources/db79ddf4411915f6c129f4a707b8476912c1585734698688584ffdac8f64d11d.pdf"}, "initial_context_sha256": "27ec75fbfc5474d8475242d857b5d8d322c804b9118871cac12d59d70b8abd85"}, {"case_id": "W3175488485-W4380994026", "target_work_id": "W3175488485", "citing_work_id": "W4380994026", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Interleaving Pre-Trained Language Models and Large Language Models for Zero-Shot NL2SQL Generation", "citing_doi": "https://doi.org/10.48550/arxiv.2306.08891", "fulltext": {"version": "arXiv:2306.08891v1", "url": "https://arxiv.org/pdf/2306.08891v1", "sha256": "033731bffb3f0b934dc6b42e886462471f2b3a84e022d75f6044046101995f85", "local_file": "sources/033731bffb3f0b934dc6b42e886462471f2b3a84e022d75f6044046101995f85.pdf"}, "initial_context_sha256": "4da3344bf6ca9fcf8699306f119ec98c13315d0a7ce450b54ad699fafa5f7803"}, {"case_id": "W3175488485-W4381326864", "target_work_id": "W3175488485", "citing_work_id": "W4381326864", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Few-shot Text-to-SQL Translation using Structure and Content Prompt Learning", "citing_doi": "https://doi.org/10.1145/3589292", "fulltext": {}, "initial_context_sha256": "550cbe2b6d73eda5c7b03ab55b5af54ac11b2fa8364b4e7e056e58808fd624cb"}, {"case_id": "W3175488485-W4382202695", "target_work_id": "W3175488485", "citing_work_id": "W4382202695", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Graphix-T5: Mixing Pre-trained Transformers with Graph-Aware Layers for Text-to-SQL Parsing", "citing_doi": "https://doi.org/10.1609/aaai.v37i11.26536", "fulltext": {"version": "arXiv:2301.07507v1", "url": "https://arxiv.org/pdf/2301.07507v1", "sha256": "d41ef23656bb388829ab567ee3bc1b74e75732fda720483d075f23c6406bd084", "local_file": "sources/d41ef23656bb388829ab567ee3bc1b74e75732fda720483d075f23c6406bd084.pdf"}, "initial_context_sha256": "9887b7460d0866c7b6c7f080537b933acf9084200d99dfcd75181d6dd3d409ae"}, {"case_id": "W3175488485-W4385281245", "target_work_id": "W3175488485", "citing_work_id": "W4385281245", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "A Heterogeneous Graph to Abstract Syntax Tree Framework for Text-to-SQL", "citing_doi": "https://doi.org/10.1109/tpami.2023.3298895", "fulltext": {}, "initial_context_sha256": "aac4fc06978cc0505d96736075352dfde7bcc1fbf95cc2bfc2c005d81be4f947"}, {"case_id": "W3175488485-W4385484873", "target_work_id": "W3175488485", "citing_work_id": "W4385484873", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Multi-hop Relational Graph Attention Network for Text-to-SQL Parsing", "citing_doi": "https://doi.org/10.1109/ijcnn54540.2023.10191914", "fulltext": {}, "initial_context_sha256": "edc08cd38ef0cff828a84fc77e09b943813248cd9a79b4facdaf2c23bff534c8"}, {"case_id": "W3175488485-W4385569961", "target_work_id": "W3175488485", "citing_work_id": "W4385569961", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "G3R: A Graph-Guided Generate-and-Rerank Framework for Complex and Cross-domain Text-to-: A Graph-Guided Generate-and-Rerank Framework for Complex and Cross-domain Text-to-SQL Generation", "citing_doi": "https://doi.org/10.18653/v1/2023.findings-acl.23", "fulltext": {"version": "local", "sha256": "ac5f521db6e74fac937546385a990f700319ad3e99b12a244bc7cee0f9e208f8", "local_file": "sources/ac5f521db6e74fac937546385a990f700319ad3e99b12a244bc7cee0f9e208f8.pdf"}, "initial_context_sha256": "5c838e55f5e10b3a14f3a635dab45b0c5fb529ccc078aafbabe2e0bba8caf0f4"}, {"case_id": "W3175488485-W4385573058", "target_work_id": "W3175488485", "citing_work_id": "W4385573058", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "RASAT: Integrating Relational Structures into Pretrained Seq2Seq Model for Text-to-SQL", "citing_doi": "https://doi.org/10.18653/v1/2022.emnlp-main.211", "fulltext": {"version": "local", "sha256": "724a28f1d394d2a56afb2e5ec89f80ecf1572cf9792088bfcffaa25e98cfd130", "local_file": "sources/724a28f1d394d2a56afb2e5ec89f80ecf1572cf9792088bfcffaa25e98cfd130.pdf"}, "initial_context_sha256": "0dd1d7103298f9c0825986c84512e84b924fc19c8ffdc86ddcaf88d328ad2f92"}, {"case_id": "W3175488485-W4385573339", "target_work_id": "W3175488485", "citing_work_id": "W4385573339", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "CQR-SQL: Conversational Question Reformulation Enhanced Context-Dependent Text-to-SQL Parsers", "citing_doi": "https://doi.org/10.18653/v1/2022.findings-emnlp.150", "fulltext": {"version": "local", "sha256": "046ef54ee19451a6c2bad5f5b7d7096bfb834f7d4b7d1d82bd22fddaf2ffca45", "local_file": "sources/046ef54ee19451a6c2bad5f5b7d7096bfb834f7d4b7d1d82bd22fddaf2ffca45.pdf"}, "initial_context_sha256": "12ca3996581f6b5b05c4937bce53948f97462cb67b5f61ed9d8dc9d832142ec7"}, {"case_id": "W3175488485-W4387346450", "target_work_id": "W3175488485", "citing_work_id": "W4387346450", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Text-to-ESQ: A Two-Stage Controllable Approach for Efficient Retrieval of Vaccine Adverse Events from NoSQL Database", "citing_doi": "https://doi.org/10.1145/3584371.3613008", "fulltext": {}, "initial_context_sha256": "43ca71dc6141a4961b0293873f3bca9262a4c9815d2b15c112eb5d1149bf0074"}, {"case_id": "W3175488485-W4388092728", "target_work_id": "W3175488485", "citing_work_id": "W4388092728", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "ASTormer: An AST Structure-aware Transformer Decoder for Text-to-SQL", "citing_doi": "https://doi.org/10.48550/arxiv.2310.18662", "fulltext": {"version": "arXiv:2310.18662v1", "url": "https://arxiv.org/pdf/2310.18662v1", "sha256": "f187828f5b67eca5438c5f7c2af9816876b609a26e360d75ffc9547244646241", "local_file": "sources/f187828f5b67eca5438c5f7c2af9816876b609a26e360d75ffc9547244646241.pdf"}, "initial_context_sha256": "0ecac51865c4f61c1198b8fe01753071aa8ed9d933b6ab41220d5645fefd5f4e"}, {"case_id": "W3175488485-W4391791521", "target_work_id": "W3175488485", "citing_work_id": "W4391791521", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "SE-HCL: Schema Enhanced Hybrid Curriculum Learning for Multi-Turn Text-to-SQL", "citing_doi": "https://doi.org/10.1109/access.2024.3365522", "fulltext": {}, "initial_context_sha256": "5ac6879123fc9bbfbe7cfefdc0463c03eec48136aa8aa79d0efa56d3dfcd9072"}, {"case_id": "W3175488485-W4392081538", "target_work_id": "W3175488485", "citing_work_id": "W4392081538", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Structure Guided Large Language Model for SQL Generation", "citing_doi": "https://doi.org/10.48550/arxiv.2402.13284", "fulltext": {"version": "arXiv:2402.13284v4", "url": "https://arxiv.org/pdf/2402.13284v4", "sha256": "a9d74e4e5337e968b41bcc4b02e52dcca2d06e4baeb12f1333620d81ad854b75", "local_file": "sources/a9d74e4e5337e968b41bcc4b02e52dcca2d06e4baeb12f1333620d81ad854b75.pdf"}, "initial_context_sha256": "a42247d122108ded55bc3744473b8514aa032d459af8396ec68aa57101216bfc"}, {"case_id": "W3175488485-W4392182010", "target_work_id": "W3175488485", "citing_work_id": "W4392182010", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Ar-Spider: Text-to-SQL in Arabic", "citing_doi": "https://doi.org/10.1145/3605098.3636065", "fulltext": {"version": "arXiv:2402.15012v1", "url": "https://arxiv.org/pdf/2402.15012v1", "sha256": "63cbb99277c75f3838722582eeda3ad10c9ec59eb26b9ddc578c9573d11523ca", "local_file": "sources/63cbb99277c75f3838722582eeda3ad10c9ec59eb26b9ddc578c9573d11523ca.pdf"}, "initial_context_sha256": "8a7d23c59fdc406b4ceb216bc80e88f858fb6b4bf6d705774a2e957c325927f9"}, {"case_id": "W3175488485-W4396625496", "target_work_id": "W3175488485", "citing_work_id": "W4396625496", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "ChatBI: Towards Natural Language to Complex Business Intelligence SQL", "citing_doi": "https://doi.org/10.48550/arxiv.2405.00527", "fulltext": {"version": "arXiv:2405.00527v1", "url": "https://arxiv.org/pdf/2405.00527v1", "sha256": "6c0effc5b4ab4cbec133d7a5c1360cb43e7303bd9c6455a7c1d4bb9292d5f9e2", "local_file": "sources/6c0effc5b4ab4cbec133d7a5c1360cb43e7303bd9c6455a7c1d4bb9292d5f9e2.pdf"}, "initial_context_sha256": "1027ac63030e980657d36806b2ea85cdb9df04cca5fe13c2c85d368013f2597c"}, {"case_id": "W3175488485-W4399115971", "target_work_id": "W3175488485", "citing_work_id": "W4399115971", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "CHESS: Contextual Harnessing for Efficient SQL Synthesis", "citing_doi": "https://doi.org/10.48550/arxiv.2405.16755", "fulltext": {"version": "arXiv:2405.16755v3", "url": "https://arxiv.org/pdf/2405.16755v3", "sha256": "6013e706475b22826b1793e5471fcd5af4c33097f2e885f5e1db38d0300a1a79", "local_file": "sources/6013e706475b22826b1793e5471fcd5af4c33097f2e885f5e1db38d0300a1a79.pdf"}, "initial_context_sha256": "809c526992ca175acadba5dd3414c7688984563e137df088bbd8ef16baf89cdb"}, {"case_id": "W3175488485-W4400909496", "target_work_id": "W3175488485", "citing_work_id": "W4400909496", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Metasql: A Generate-Then-Rank Framework for Natural Language to SQL Translation", "citing_doi": "https://doi.org/10.1109/icde60146.2024.00143", "fulltext": {"version": "arXiv:2402.17144v1", "url": "https://arxiv.org/pdf/2402.17144v1", "sha256": "ee99bf8bb51816f90598918907d8ebe297419b2599711592c490c72a7d738965", "local_file": "sources/ee99bf8bb51816f90598918907d8ebe297419b2599711592c490c72a7d738965.pdf"}, "initial_context_sha256": "1d0d4734941f60cc541bc1009d03ad7485501fe45423c9f138d3fe6aaa611f3b"}, {"case_id": "W3175488485-W4402043038", "target_work_id": "W3175488485", "citing_work_id": "W4402043038", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Combining Small Language Models and Large Language Models for Zero-Shot NL2SQL", "citing_doi": "https://doi.org/10.14778/3681954.3681960", "fulltext": {}, "initial_context_sha256": "805fead5e92c008055c838c15c5485439d054f90d97d6efcad27b852fb77d1ae"}, {"case_id": "W3175488485-W4403854021", "target_work_id": "W3175488485", "citing_work_id": "W4403854021", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "CHASE-SQL: Multi-Path Reasoning and Preference Optimized Candidate Selection in Text-to-SQL", "citing_doi": "https://doi.org/10.48550/arxiv.2410.01943", "fulltext": {"version": "arXiv:2410.01943v1", "url": "https://arxiv.org/pdf/2410.01943v1", "sha256": "61d1e379e733c38ed68a5a59cf3c96ac13941757957420ebc646883a03357fea", "local_file": "sources/61d1e379e733c38ed68a5a59cf3c96ac13941757957420ebc646883a03357fea.pdf"}, "initial_context_sha256": "99f4a701032a329bdf3ec2195b9c78cc828d3959b7ce54a46697ec1c6f2bd343"}, {"case_id": "W3175488485-W4407355756", "target_work_id": "W3175488485", "citing_work_id": "W4407355756", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "SNAILS: Schema Naming Assessments for Improved LLM-Based SQL Inference", "citing_doi": "https://doi.org/10.1145/3709727", "fulltext": {}, "initial_context_sha256": "c9b71d306b35db0be3e6102d53385774e99fa1447839b74d89eb24f0acf970f1"}, {"case_id": "W3175488485-W4409601911", "target_work_id": "W3175488485", "citing_work_id": "W4409601911", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "MageSQL: Enhancing In-context Learning for Text-to-SQL Applications with Large Language Models", "citing_doi": "https://doi.org/10.48550/arxiv.2504.02055", "fulltext": {"version": "arXiv:2504.02055v1", "url": "https://arxiv.org/pdf/2504.02055v1", "sha256": "695b0a2e8b4c2a254adaa92819752c5c666fdd3b9b751a427ee4e9b9b0f2740a", "local_file": "sources/695b0a2e8b4c2a254adaa92819752c5c666fdd3b9b751a427ee4e9b9b0f2740a.pdf"}, "initial_context_sha256": "cc8a7af8604cafe4b482f46899db50e8ee8069e8e9c840edee88527d8099ed89"}, {"case_id": "W3175488485-W4412944059", "target_work_id": "W3175488485", "citing_work_id": "W4412944059", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "R3: “This is My SQL, Are You With Me?” A Consensus-Based Multi-Agent System for Text-to-SQL Tasks", "citing_doi": "https://doi.org/10.18653/v1/2025.trl-1.4", "fulltext": {"version": "local", "sha256": "068a70fa48c586f89064a6fa870ca4bd9a35cf917918a2bb1419910e1a6a5a0c", "local_file": "sources/068a70fa48c586f89064a6fa870ca4bd9a35cf917918a2bb1419910e1a6a5a0c.pdf"}, "initial_context_sha256": "4e17e0638d7e2dfc47e1c1f47bf95bf511736943f731db897f5f7d0309f673f3"}, {"case_id": "W3175488485-W4413360856", "target_work_id": "W3175488485", "citing_work_id": "W4413360856", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Grounding Natural Language to SQL Translation with Data-Based Self-Explanations", "citing_doi": "https://doi.org/10.1109/icde65448.2025.00010", "fulltext": {"version": "arXiv:2411.02948v2", "url": "https://arxiv.org/pdf/2411.02948v2", "sha256": "67e6899d84d8ae34b3e6c19ff9cf13fe6c3aaa8575a63e85bb26ca5edece4adc", "local_file": "sources/67e6899d84d8ae34b3e6c19ff9cf13fe6c3aaa8575a63e85bb26ca5edece4adc.pdf"}, "initial_context_sha256": "5fe43595ea8fd472671df2895cb968b73075a3535cd204a18249c9221516c4fa"}, {"case_id": "W3175488485-W4416034261", "target_work_id": "W3175488485", "citing_work_id": "W4416034261", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Evaluating NL2SQL via SQL2NL", "citing_doi": "https://doi.org/10.18653/v1/2025.findings-emnlp.1031", "fulltext": {"version": "local", "sha256": "d643e836c63fadc13349b20ede0910e3a827aee0d17d49dda84e7625f567a088", "local_file": "sources/d643e836c63fadc13349b20ede0910e3a827aee0d17d49dda84e7625f567a088.pdf"}, "initial_context_sha256": "9fb93c6c6b04d4e6f351d8468c02687f50d77a46d5deb77655a18e6fb2d9acbd"}, {"case_id": "W3175488485-W4416037402", "target_work_id": "W3175488485", "citing_work_id": "W4416037402", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "LinkAlign: Scalable Schema Linking for Real-World Large-Scale Multi-Database Text-to-SQL", "citing_doi": "https://doi.org/10.18653/v1/2025.emnlp-main.51", "fulltext": {"version": "local", "sha256": "f2babce0afa1587864a813459a730a9001622bef438a227205282c1911f3be53", "local_file": "sources/f2babce0afa1587864a813459a730a9001622bef438a227205282c1911f3be53.pdf"}, "initial_context_sha256": "d4da011c31f3ca875112152f7144c1d2675b45396a1bcd9b08b415f0e2a9fdfe"}, {"case_id": "W3175488485-W4417128654", "target_work_id": "W3175488485", "citing_work_id": "W4417128654", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "SDE-SQL: Enhancing Text-to-SQL Generation in Large Language Models via Self-Driven Exploration with SQL Probes", "citing_doi": "https://doi.org/10.18653/v1/2026.acl-long.116", "fulltext": {"version": "local", "sha256": "bc3532fb134e85562c8b2520f580aa6753d243e1da14d057c392f7f5504b479c", "local_file": "sources/bc3532fb134e85562c8b2520f580aa6753d243e1da14d057c392f7f5504b479c.pdf"}, "initial_context_sha256": "85abb59bd26020cba9094504a4a316c90ba581c2e643b8fc19bd96d74dcd3a48"}, {"case_id": "W3175488485-W4417179507", "target_work_id": "W3175488485", "citing_work_id": "W4417179507", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Adaptive Contextual-Relational Network for Fine-Grained Gastrointestinal Disease Classification", "citing_doi": "https://doi.org/10.20944/preprints202512.0679.v1", "fulltext": {}, "initial_context_sha256": "a8fc7def50345f71e1b111e1b1900486567c77c363f86ea62ae532be7ab59135"}, {"case_id": "W3175488485-W4417222331", "target_work_id": "W3175488485", "citing_work_id": "W4417222331", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Reasoning-SQL: Reinforcement Learning with SQL Tailored Partial Rewards for Reasoning-Enhanced Text-to-SQL", "citing_doi": "https://doi.org/10.52202/087201-0358", "fulltext": {"version": "arXiv:2503.23157v2", "url": "https://arxiv.org/pdf/2503.23157v2", "sha256": "d6a990268339a1dd5958d48bb3787c033c8755276c3856ba9c5de3b35fc07a20", "local_file": "sources/d6a990268339a1dd5958d48bb3787c033c8755276c3856ba9c5de3b35fc07a20.pdf"}, "initial_context_sha256": "25f34c2ce59128d8d09e09a97bad5a9222799863c8f90f3592a84c93c7ea1215"}, {"case_id": "W3175488485-W7140105060", "target_work_id": "W3175488485", "citing_work_id": "W7140105060", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "SchemaGraphSQL: Efficient Schema Linking with Pathfinding Graph Algorithms for Text-to-SQL on Large-Scale Databases", "citing_doi": "https://doi.org/10.18653/v1/2026.findings-eacl.134", "fulltext": {"version": "local", "sha256": "a7fb0fae95b305b1340447050b6d359fcda0a84fc42015b619758212d398c035", "local_file": "sources/a7fb0fae95b305b1340447050b6d359fcda0a84fc42015b619758212d398c035.pdf"}, "initial_context_sha256": "44a292f553803e7a39ac6df77b0efa51bbb144e9689d8fe2a5f114c5ffaa582a"}, {"case_id": "W3175488485-W7151321456", "target_work_id": "W3175488485", "citing_work_id": "W7151321456", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "PRISM: Navigating Cost–Accuracy Trade-offs for NL2SQL", "citing_doi": "https://doi.org/10.1145/3786679", "fulltext": {}, "initial_context_sha256": "f3cc87596a6ec2aa1b3c03da0837cabf2dbfc53a62baf0d6ce2ffd94d1eac1cc"}, {"case_id": "W3175488485-W7160428135", "target_work_id": "W3175488485", "citing_work_id": "W7160428135", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "MA-SToR-SQL: Memory-Augmented Self-Taught Reasoning for High-Accuracy Text-to-SQL Translation on the Spider Benchmark", "citing_doi": "https://doi.org/10.55248/gengpi.07.0426.d1010", "fulltext": {}, "initial_context_sha256": "00f57dfa3a3045fab5710fa3bef732a56c8fab5b4cf86989e74cd470308e4d37"}, {"case_id": "W3175488485-W7167794249", "target_work_id": "W3175488485", "citing_work_id": "W7167794249", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "What Predicts Correctness in Text-to-SQL? A Selective-Prediction Study", "citing_doi": "https://doi.org/10.48550/arxiv.2607.06799", "fulltext": {"version": "arXiv:2607.06799v1", "url": "https://arxiv.org/pdf/2607.06799v1", "sha256": "a4a6253f186e1712a6a833fa0f96e6573c9c9ea36929bcc0005895110d8be9f9", "local_file": "sources/a4a6253f186e1712a6a833fa0f96e6573c9c9ea36929bcc0005895110d8be9f9.pdf"}, "initial_context_sha256": "c7d8a0c44328a34817ee1305da1695cf9345268fd422eb2f68761efa27017034"}, {"case_id": "W3175488485-W7171499625", "target_work_id": "W3175488485", "citing_work_id": "W7171499625", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "CHS-SQL: A Text-to-SQL approach based on Confidence-Guided Heuristic Search Schema Linking process", "citing_doi": "https://doi.org/10.48550/arxiv.2607.22624", "fulltext": {"version": "arXiv:2607.22624v1", "url": "https://arxiv.org/pdf/2607.22624v1", "sha256": "5272a88751eedf13d3d209dea0199f81e38ff2dd6610de073ccf73d2948c57e3", "local_file": "sources/5272a88751eedf13d3d209dea0199f81e38ff2dd6610de073ccf73d2948c57e3.pdf"}, "initial_context_sha256": "a364a190a4ed32547364301d22f3fed0f5636022c97999cbd304dfca92d0461e"}, {"case_id": "W3175488485-W7204590602", "target_work_id": "W3175488485", "citing_work_id": "W7204590602", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "DRL: A Deterministic Relational Middleware Layer for Transaction-Safe Enterprise NL2SQL Under Schema-Graph Scaling", "citing_doi": "https://doi.org/10.48550/arxiv.2608.26172", "fulltext": {"version": "arXiv:2608.26172v1", "url": "https://arxiv.org/pdf/2608.26172v1", "sha256": "1727d9e3b0ffefb5ca0ef4753c53aae3d1e9142629aac3c4942fe0fc8898972d", "local_file": "sources/1727d9e3b0ffefb5ca0ef4753c53aae3d1e9142629aac3c4942fe0fc8898972d.pdf"}, "initial_context_sha256": "ea2b2d8e4642eff2a2501e540c6885be4ecee65f1ca89bb77deb52176af37e85"}, {"case_id": "W3175488485-W7223680680", "target_work_id": "W3175488485", "citing_work_id": "W7223680680", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "SCORE-SQL: Semantic Alignment and Continuous Relational Reasoning for Text-to-SQL", "citing_doi": "https://doi.org/10.1145/3847445.3847476", "fulltext": {}, "initial_context_sha256": "70c58c44e10efb84ad74299b6496b1cb270877bebaa17dad0cc5a7105d3290f3"}, {"case_id": "W3175488485-W7223986537", "target_work_id": "W3175488485", "citing_work_id": "W7223986537", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Schema-Free Text-to-SQL: Learning Enterprise Database Structure from Query Logs", "citing_doi": "https://doi.org/10.48550/arxiv.2610.33946", "fulltext": {"version": "arXiv:2610.33946v1", "url": "https://arxiv.org/pdf/2610.33946v1", "sha256": "05a8c1279aa1029f7b406e357f1a1329433beef2d81e6462c814b9051e92b711", "local_file": "sources/05a8c1279aa1029f7b406e357f1a1329433beef2d81e6462c814b9051e92b711.pdf"}, "initial_context_sha256": "1154b58b92b664ae1e4c17459a5d38f4e8aca0be498dba25883e2ff5bbe93734"}, {"case_id": "W3175488485-W7224535444", "target_work_id": "W3175488485", "citing_work_id": "W7224535444", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "DSR-SQL: Dual-Schema Reasoning for Text-to-SQL and PI-MCE Optimized Schema Linking", "citing_doi": "https://doi.org/10.18653/2026.emnlp-main.1688", "fulltext": {"version": "local", "sha256": "142c9fa5e98da40f517a06bd858c2e53c09e3376d401262f0db601ec2cc0acf7", "local_file": "sources/142c9fa5e98da40f517a06bd858c2e53c09e3376d401262f0db601ec2cc0acf7.pdf"}, "initial_context_sha256": "611e061c28dbb0763792e939483022e599daaea1453c2b27513ae0c2592f1cff"}, {"case_id": "W3175488485-W7238553233", "target_work_id": "W3175488485", "citing_work_id": "W7238553233", "target_title": "LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations", "citing_title": "Graph-Link: Bridging the Semantic-Structural Gap in Text-to-SQL via Constrained Subgraph Induction", "citing_doi": null, "fulltext": {}, "initial_context_sha256": "48847ca7b72c25082dd8316d79cc5d79f20a514ddcc281818971640ef45f9e9d"}], "labels": {"method_adoption": "方法采用", "resource_reuse": "资源复用", "extension": "原作扩展", "positive_evaluation": "正面评价", "background_mention": "背景提及", "limitation_criticism": "局限讨论"}, "statuses": {"reviewed": "已核查", "grouped_attribution_ambiguous": "合引归因不明", "citation_not_located": "正文未定位", "reference_not_matched": "参考文献未匹配", "not_checked": "未核查"}}</script>
+<script>
+const el = id => document.getElementById(id);
+const {person, cases, labels, statuses, checks = {}} = JSON.parse(el("data").textContent);
+const arbitration = person === null;
+const key = "citation-review:245a558ae70e1739e8d2f073c79bbad35173b93f3af7b12ce01999a099522bd8";
+const fieldNames = {citation_context_status:"核查状态", usage_known:"用途是否已知", labels:"引用用途", locator_verified:"定位判断", evidence:"原文证据"};
+const verification = {true:"定位正确", false:"定位有误", null:"无法判断"};
+let index = 0;
+let drafts = cases.map(item => ({
+  answer: structuredClone(item.gold) || {citation_context_status:"", labels:[], usage_known:false, locator_verified:null, evidence:[]},
+  reason:"", confirmed:false
+}));
+try {
+  const saved = localStorage.getItem(key);
+  if (saved) drafts = JSON.parse(saved);
+} catch {
+  el("save").textContent = "无法读取本地草稿，请在本页完成并导出";
+}
+
+function node(tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+function needsQuote(status) {
+  return status === "reviewed" || status === "grouped_attribution_ambiguous";
+}
+
+function issue(draft, i) {
+  const answer = draft.answer;
+  if (!answer.citation_context_status) return "请选择正文核查状态";
+  if (needsQuote(answer.citation_context_status) && !answer.evidence.length) return "请添加原文短引和位置";
+  if (answer.evidence.some(item => !item.excerpt.trim() || !item.locator)) return "请补全短引和位置，或移除空白片段";
+  if (arbitration && cases[i].disagreements.length && !draft.reason.trim()) return "请填写仲裁理由";
+  if (arbitration && !draft.confirmed) return "请确认本篇仲裁结果";
+  return "";
+}
+
+function progress() {
+  let count = 0;
+  drafts.forEach((draft, i) => {
+    const done = !issue(draft, i);
+    if (done) count++;
+    const item = cases[i];
+    el("jump").options[i].text = (done ? "✓ " : "") + (i + 1) + " · " + (item.citing_title || item.case_id);
+  });
+  el("progress").textContent = count + " / " + cases.length + " 已完成";
+  el("advance").hidden = count === cases.length;
+}
+
+function changed(confirm = false) {
+  el("notice").textContent = "";
+  drafts[index].confirmed = el("confirm").checked = confirm;
+  progress();
+  try {
+    localStorage.setItem(key, JSON.stringify(drafts));
+    el("save").textContent = "草稿已暂存到本机浏览器";
+  } catch {
+    el("save").textContent = "无法暂存，请在关闭页面前完成并导出";
+  }
+}
+
+function locationText(locator) {
+  if (!locator) return "";
+  if (typeof locator !== "object") return String(locator);
+  return Object.entries(locator).map(([name, value]) => name === "page" ? "第 " + value + " 页" : value).join(" · ");
+}
+
+function renderPassages() {
+  const evidence = drafts[index].answer.evidence;
+  const file = cases[index].fulltext.local_file;
+  el("passages").replaceChildren();
+  evidence.forEach((item, i) => {
+    const box = el("passage").content.firstElementChild.cloneNode(true);
+    const quote = box.querySelector("textarea");
+    const location = box.querySelector("input");
+    const link = box.querySelector("a");
+    function pageLink() {
+      const page = item.locator?.page;
+      link.hidden = !file || !page;
+      if (!link.hidden) link.href = file + "#page=" + encodeURIComponent(page);
+    }
+    quote.value = item.excerpt;
+    location.value = item.locator?.page ?? locationText(item.locator);
+    quote.oninput = () => { item.excerpt = quote.value; changed(); };
+    location.oninput = () => {
+      const value = location.value.trim();
+      item.locator = null;
+      if (value) item.locator = /^[1-9]\d*$/.test(value) ? {page:Number(value)} : {section:value};
+      pageLink();
+      changed();
+    };
+    box.querySelector("button").onclick = () => {
+      evidence.splice(i, 1);
+      renderPassages();
+      changed();
+    };
+    pageLink();
+    el("passages").append(box);
+  });
+}
+
+function pdfNote(file, check) {
+  function pageLink(page, text) {
+    const link = node("a", text + " ↗");
+    link.href = file + "#page=" + page;
+    link.target = "_blank";
+    link.rel = "noopener";
+    return link;
+  }
+  const note = node("p", "PDF 核对 · ");
+  note.className = "check";
+  if (check.status === "matched") {
+    note.append(pageLink(check.page, check.message));
+  } else {
+    note.classList.add("review");
+    note.append(check.message);
+    check.matching_pages?.forEach((page, i) => {
+      note.append(i ? "、" : " · 见", pageLink(page, "第 " + page + " 页"));
+    });
+  }
+  return note;
+}
+
+function compare(item) {
+  const audit = checks[item.case_id];
+  el("differences").textContent = item.disagreements.length
+    ? "分歧涉及" + item.disagreements.map(field => fieldNames[field]).join("、") : "两份判断一致";
+  const needsReview = audit && Object.values(audit).some(list => list.some(check => check.status !== "matched"));
+  el("differences").classList.toggle("review", Boolean(needsReview));
+  if (needsReview) el("differences").append(" · PDF 定位待复核");
+  el("answers").replaceChildren();
+  for (const [name, answer] of Object.entries(item.annotations)) {
+    const box = document.createElement("div");
+    box.append(node("strong", name + " · " + statuses[answer.citation_context_status]),
+      node("p", answer.labels.map(key => labels[key]).join("、") || "用途未知"),
+      node("small", "人工判断 · " + verification[answer.locator_verified]));
+    for (const [i, evidence] of answer.evidence.entries()) {
+      box.append(node("blockquote", evidence.excerpt));
+      const check = audit?.[name][i];
+      const location = locationText(evidence.locator);
+      if (location && !check?.message.includes(location)) box.append(node("p", location));
+      if (check) box.append(pdfNote(item.fulltext.local_file, check));
+    }
+    const use = node("button", "采用 " + name);
+    use.onclick = () => {
+      drafts[index].answer = structuredClone(answer);
+      changed();
+      render(index);
+    };
+    box.append(use);
+    el("answers").append(box);
+  }
+}
+
+function render(i) {
+  index = i;
+  const item = cases[i];
+  const {answer, reason, confirmed} = drafts[i];
+  el("jump").selectedIndex = i;
+  el("prev").disabled = i === 0;
+  el("next").disabled = i === cases.length - 1;
+  el("target").textContent = item.target_title || item.target_work_id;
+  el("citing").textContent = item.citing_title || item.citing_work_id;
+  const source = item.fulltext;
+  el("version").textContent = [item.case_id, source.version].filter(Boolean).join(" · ");
+  const links = el("sources");
+  links.replaceChildren();
+  for (const [name, url] of [["冻结 PDF", source.local_file], ["来源", source.final_url || source.url], ["DOI", item.citing_doi]]) {
+    if (!url || !/^(https?:\/\/|sources\/[0-9a-f]{64}\.pdf$)/i.test(url)) continue;
+    const link = node("a", name + " ↗");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    links.append(link);
+  }
+  if (!links.childElementCount) links.textContent = "未提供原文链接";
+  if (arbitration) compare(item);
+  el("status").value = answer.citation_context_status;
+  el("verified").value = String(answer.locator_verified);
+  el("tags").hidden = answer.citation_context_status !== "reviewed";
+  for (const box of el("labels").querySelectorAll("input")) box.checked = answer.labels.includes(box.value);
+  renderPassages();
+  el("reason").value = reason;
+  el("confirm").checked = confirmed;
+  el("notice").textContent = "";
+}
+
+el("heading").textContent = document.title = arbitration ? "引文仲裁" : "独立标注 · " + person;
+el("comparison").hidden = el("decision").hidden = !arbitration;
+cases.forEach(() => el("jump").add(new Option()));
+for (const [value, label] of Object.entries(statuses)) el("status").add(new Option(label, value));
+for (const [value, name] of Object.entries(labels)) {
+  const label = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.value = value;
+  label.append(box, name);
+  el("labels").append(label);
+}
+el("labels").onchange = () => {
+  const answer = drafts[index].answer;
+  answer.labels = Array.from(el("labels").querySelectorAll(":checked"), box => box.value);
+  answer.usage_known = answer.labels.length > 0;
+  changed();
+};
+el("add").onclick = () => {
+  drafts[index].answer.evidence.push({excerpt:"", locator:null});
+  renderPassages();
+  changed();
+  el("passages").lastElementChild.querySelector("textarea").focus();
+};
+el("status").onchange = () => {
+  const answer = drafts[index].answer;
+  answer.citation_context_status = el("status").value;
+  if (answer.citation_context_status !== "reviewed") {
+    answer.labels = [];
+    answer.usage_known = false;
+  }
+  if (needsQuote(answer.citation_context_status)) {
+    if (!answer.evidence.length) answer.evidence.push({excerpt:"", locator:null});
+  } else {
+    answer.evidence = answer.evidence.filter(item => item.excerpt || item.locator);
+  }
+  changed();
+  render(index);
+};
+el("verified").onchange = () => {
+  drafts[index].answer.locator_verified = JSON.parse(el("verified").value);
+  changed();
+};
+el("reason").oninput = () => { drafts[index].reason = el("reason").value; changed(); };
+el("confirm").onchange = () => changed(el("confirm").checked);
+el("prev").onclick = () => render(index - 1);
+el("next").onclick = () => render(index + 1);
+el("jump").onchange = () => render(el("jump").selectedIndex);
+function showIssue(i) {
+  render(i);
+  el("notice").textContent = issue(drafts[i], i);
+  el("notice").scrollIntoView({block:"nearest"});
+}
+el("advance").onclick = () => {
+  if (issue(drafts[index], index)) return showIssue(index);
+  const next = drafts.findIndex((draft, i) => i > index && issue(draft, i));
+  render(next < 0 ? drafts.findIndex(issue) : next);
+  el("jump").scrollIntoView({block:"nearest"});
+};
+el("export").onclick = () => {
+  const incomplete = drafts.findIndex(issue);
+  if (incomplete !== -1) return showIssue(incomplete);
+  const rows = cases.map((item, i) => {
+    const {answer, reason} = drafts[i];
+    if (!arbitration) return {case_id:item.case_id, ...answer};
+    return {...item, gold:answer, adjudication:{status:"confirmed", reason}};
+  });
+  const file = new Blob(rows.map(row => JSON.stringify(row) + "\n"), {type:"application/x-ndjson"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = arbitration ? "adjudicated.jsonl" : "annotations_" + person + ".jsonl";
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+progress();
+render(0);
+</script>
+</html>

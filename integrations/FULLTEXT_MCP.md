@@ -37,7 +37,7 @@
 
 | 工具 | 工作 |
 | --- | --- |
-| list_fulltext_tasks | 分页列出当前队列和已处理情况。 |
+| list_fulltext_tasks | 默认按 `next_offset` 分页。常规调研使用 `adaptive=true, limit=30, offset=0`，每批完成后重复调用，直至 `tasks` 为空。各代表作的停止原因见 `progress`。 |
 | fetch_fulltext | 读取本地 PDF 或按授权下载公开全文，归档后复用。 |
 | locate_citation | 定位文末条目与正文引文，返回 evidence_key 和页码。 |
 | review_citation | 在提交前有理由地发起一轮规则补查，可指定备选版本上限。 |

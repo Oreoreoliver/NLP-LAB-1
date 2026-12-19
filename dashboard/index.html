@@ -47,20 +47,33 @@
         <div class="overview-footer">
           <p id="overview-scope"><strong id="overview-result"></strong><span id="overview-located"></span></p>
           <div class="overview-actions">
-            <a href="#analysis" data-outcome="all" data-source="all">探索星图　→</a>
+            <a id="overview-explore" href="#analysis" data-outcome="all" data-source="all">探索星图 →</a>
             <a id="overview-ecosystem" data-open="ecosystem" hidden></a>
-            <a id="overview-report" hidden>阅读报告　↗</a>
+            <a id="overview-report" hidden>阅读报告 ↗</a>
           </div>
         </div>
       </div>
-      <div class="overview-flow" id="overview-flow">
-        <div id="overview-origin">
-          <b id="overview-total"></b>
-          <span id="overview-unit"></span>
+      <div id="overview-distribution" role="group" aria-label="引用分布">
+        <div class="overview-orbit">
+          <svg viewBox="-160 -160 320 320" fill="none" aria-hidden="true">
+            <circle r="96" stroke="#d4ddd6"/>
+            <circle r="143" stroke="#d1d9d2"/>
+            <circle r="145.5" stroke="#afbcb5" stroke-width="5" pathLength="100" stroke-dasharray=".1 .9"/>
+            <circle r="148" stroke="#72847b" stroke-width="10" pathLength="100" stroke-dasharray=".14 9.86"/>
+            <g id="overview-arcs"></g>
+            <circle id="orbit-marker" cx="143" r="4" stroke-width="3" fill="var(--shell)"/>
+          </svg>
+          <div id="overview-origin">
+            <b id="overview-total"></b>
+            <span id="overview-unit"></span>
+          </div>
         </div>
-        <svg id="overview-streams" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true"></svg>
         <div id="overview-rows"></div>
       </div>
+      <details id="review-gaps" hidden>
+        <summary></summary>
+        <div><span></span> <a href="#analysis" data-outcome="gaps">查看论文 →</a></div>
+      </details>
     </div>
   </section>
 
@@ -89,28 +102,26 @@
 
     <div class="card ws-graph" id="pane-graph">
       <div class="outcome-bar" role="group" aria-label="按核查结论筛选">
-        <button type="button" data-facet="outcome" data-value="all">全部 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="supported">有单篇证据 <b></b></button>
         <button type="button" data-facet="outcome" data-value="positive">正向影响 <b></b></button>
-        <button type="button" data-facet="outcome" data-value="filtered" title="仅有局限讨论或背景提及，已从正向影响中过滤">背景或局限 <b></b></button>
-        <button type="button" data-facet="outcome" data-value="unknown">用途未知 <b></b></button>
-        <button type="button" data-facet="outcome" data-value="pending">待核查 <b></b></button>
-        <button type="button" data-facet="outcome" data-value="honor_positive"
-                title="只看有已核验头衔的作者参与，且正文有正向影响证据的论文">知名学者参与的正向引用 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="gaps" title="已有核查记录，暂缺可单独归因的证据">待核实 <b></b></button>
+        <button type="button" data-facet="outcome" data-value="all">全部候选 <b></b></button>
       </div>
+      <div id="plot-groups" role="group" aria-label="按图中类别筛选" hidden></div>
 
       <div id="legend-panel" class="legend-panel" hidden>
         <ul class="legend-list">
-          <li><span class="mark mark-confirmed" aria-hidden="true"></span>正向影响</li>
-          <li><span class="mark mark-filtered" aria-hidden="true"></span>已过滤，只有背景提及或局限讨论</li>
-          <li><span class="mark mark-unconfirmed" aria-hidden="true"></span>引用性质待确认</li>
-          <li><span class="mark mark-pending" aria-hidden="true"></span>尚无正文核查记录</li>
-          <li><span class="mark mark-ambiguous" aria-hidden="true"></span>合引归因不明</li>
-          <li><span class="mark mark-core" aria-hidden="true"></span>中心节点：目标代表作</li>
-          <li><span class="mark mark-honor" aria-hidden="true"></span>外环：带来源链接的已核验荣誉</li>
+          <li><span class="mark mark-positive" aria-hidden="true"></span>正向影响，可单独归因到代表作</li>
+          <li><span class="mark mark-context" aria-hidden="true"></span>背景或局限，单独提及代表作的研究或局限</li>
+          <li><span class="mark mark-partial" aria-hidden="true"></span>部分核实，已有单篇证据，仍有片段待判定</li>
+          <li><span class="mark mark-collective" aria-hidden="true"></span>仅有合引，已核实的内容只适用于整组论文</li>
+          <li><span class="mark mark-insufficient" aria-hidden="true"></span>证据不足，尚无可判定的片段</li>
+          <li><span class="mark mark-unreviewed" aria-hidden="true"></span>尚未核查，仅有候选记录</li>
+          <li><span class="mark mark-honor" aria-hidden="true"></span>金环表示有已核验头衔的作者参与</li>
           <li><span class="mark mark-pilot" aria-hidden="true"></span>混合数据中，虚线圈为练习样例</li>
           <li><span class="mark mark-unknown" aria-hidden="true"></span>虚线轨道：分值未知</li>
         </ul>
-        <p class="legend-note">连线只表示“该论文引用了目标代表作”。节点之间没有连线，本图不表示论文之间的相似性。半径只由检索分值决定，分值不代表引用性质或荣誉等级。</p>
+        <p class="legend-note"></p>
       </div>
 
       <div id="atlas-canvas" class="plot">
@@ -133,6 +144,11 @@
       </div>
 
       <div class="plot-tools">
+        <div id="plot-pages" hidden>
+          <button type="button" id="plot-prev" aria-label="上一页星图">←</button>
+          <span id="plot-range" aria-live="polite"></span>
+          <button type="button" id="plot-next" aria-label="下一页星图">→</button>
+        </div>
         <p class="plot-foot"></p>
         <button type="button" id="plot-reset" hidden>重置筛选</button>
         <button type="button" id="legend-toggle" aria-expanded="false" aria-controls="legend-panel">
@@ -171,7 +187,7 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M4 5h16l-6.3 7.4v5.6l-3.4 1.9v-7.5z"/>
-            </svg>筛选
+            </svg><span>筛选</span>
           </button>
         </div>
 
@@ -182,6 +198,11 @@
         <fieldset class="filter-group">
           <legend>引用性质</legend>
           <div class="facet-chips" id="facet-nature-chips" role="group" aria-label="引用性质"></div>
+        </fieldset>
+
+        <fieldset class="filter-group">
+          <legend>归因范围</legend>
+          <div class="facet-chips" id="facet-attribution-chips" role="group" aria-label="归因范围"></div>
         </fieldset>
 
         <fieldset class="filter-group">

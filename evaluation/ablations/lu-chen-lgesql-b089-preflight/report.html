@@ -1,0 +1,467 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LGESQL 引用证据消融实验</title>
+<style>
+body{max-width:960px;margin:auto;padding:4vw;color:#182b3c;font:16px/1.7 system-ui,sans-serif}
+h1,h2{line-height:1.3}h2{margin-top:2em}a,strong{color:#00665c}small{color:#536879}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right}th,td{padding:.6em}
+th:first-child,td:first-child{text-align:left}th{background:#edf4f3}td,details{border-bottom:1px solid #dbe3e8}
+summary{cursor:pointer;padding:1em 0}blockquote{margin:.5em 0 1em;border-left:3px solid #90b7b2;padding-left:1em}
+details p{margin-bottom:0}div{overflow:auto}
+</style><body><small>系统评测与对照实验　/　51 对引用　/　204 次独立判读</small>
+<h1>LGESQL 的引用证据能否回到原文？</h1>
+<p>在同一批 37 篇可读论文中，加入作者与年份识别后，能定位正文引用的论文从
+<strong>10 篇增至 28 篇</strong>。匹配的文末条目从 13 篇增至
+32 篇。定位器提取的 85 条短引中，85 条可在指定页回查。</p>
+<h2>模型交回的证据</h2>
+<p>各组使用同一份冻结输入和 Qwen3-4B-Instruct-2507。先按页核对模型提交的文字，再检查短引是否完整覆盖正文中指向 LGESQL 的引用标记。合引也可通过位置核验，贡献归属仍需另行判定。</p>
+<div><table><tr><th>实验条件</th><th>指定页匹配 / 提交</th><th>覆盖正文标记 / 全部</th>
+<th>扩读次数</th><th>总 token</th></tr>
+<tr><td>单轮阅读</td><td>24 / 27</td><td>24 / 51</td><td>0</td><td>49,329</td></tr>
+<tr><td>核对定位</td><td>26 / 31</td><td>8 / 51</td><td>0</td><td>56,945</td></tr>
+<tr><td>核对并扩读</td><td>26 / 31</td><td>10 / 51</td><td>29</td><td>67,407</td></tr>
+<tr><td>扩读并隐藏文末原文¹</td><td>16 / 31</td><td>15 / 51</td><td>29</td><td>64,646</td></tr>
+</table></div><p><small>¹ 观察前三组结果后追加的诊断组。只移除工具返回的参考文献原文。
+本实验采用自动核验，没有人工标签，未计算引用意图准确率或 F1。</small></p>
+<p><a href="README.md">实验方法与结论</a>　<a href="results.json">逐例数据</a></p>
+<h2>逐篇回查</h2><p>展开论文查看模型输出。页码链接指向冻结 PDF。</p>
+<details><summary>Relation Aware Semi-autoregressive Semantic Parsing for NL2SQL <small>W3187638065</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/16fc2f7d2674b3590c0fa20d718ace433d034a4b92c532aa4ddb3d8de2520664.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>LGESQL (Cao et al., 2021) constructs an edge-centric graph to explicitly considers</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/16fc2f7d2674b3590c0fa20d718ace433d034a4b92c532aa4ddb3d8de2520664.pdf#page=7">第 7 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/16fc2f7d2674b3590c0fa20d718ace433d034a4b92c532aa4ddb3d8de2520664.pdf#page=7">第 7 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/16fc2f7d2674b3590c0fa20d718ace433d034a4b92c532aa4ddb3d8de2520664.pdf#page=7">第 7 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>LGESQL (Cao et al., 2021) constructs an edge-centric graph to explicitly consider the relations between question, column and table.</blockquote>
+</details>
+<details><summary>SADGA: Structure-Aware Dual Graph Aggregation Network for Text-to-SQL <small>W3208581766</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/ab42088f93f45bf06bf9bc1df091fbe4f08f5e83442af58bb84b2aa338b878b0.pdf#page=10">短引已匹配 PDF 第 10 页</a> · 覆盖正文标记</small><blockquote>LGESQL [6] utilizes the line graph to update the edge features in the heterogeneous graph for Text-to-SQL, which further considers both local and non-local, dynamic and static edge features.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/ab42088f93f45bf06bf9bc1df091fbe4f08f5e83442af58bb84b2aa338b878b0.pdf#page=10">短引已匹配 PDF 第 10 页</a> · 覆盖正文标记</small><blockquote>LGESQL [6] utilizes the line graph to update the edge features in the heterogeneous graph for Text-to-SQL, which further considers both local and non-local, dynamic and static edge features.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/ab42088f93f45bf06bf9bc1df091fbe4f08f5e83442af58bb84b2aa338b878b0.pdf#page=11">第 11 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>LGESQL [6] utilizes the line graph to update the edge features in the heterogeneous graph for Text-to-SQL, which further considers both local and non-local, dynamic and static edge features.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/ab42088f93f45bf06bf9bc1df091fbe4f08f5e83442af58bb84b2aa338b878b0.pdf#page=10">短引已匹配 PDF 第 10 页</a> · 覆盖正文标记</small><blockquote>LGESQL [6] utilizes the line graph to update the edge features in the heterogeneous graph for Text-to-SQL, which further considers both local and non-local, dynamic and static edge features.</blockquote>
+</details>
+<details><summary>Relation-Aware Graph Transformer for SQL-to-Text Generation <small>W4206710430</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>S2SQL: Injecting Syntax to Question-Schema Interaction Graph Encoder for Text-to-SQL Parsers <small>W4221161254</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/bf254f4a958124014c9f2e7cf1f6881bb5e6cc24d67128602bd10f0489044ccd.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>• LGESQL (Cao et al., 2021) a line graph en- Model Dev.</blockquote>
+<p><b>核对定位</b> · 已核查　资源复用</p>
+<small><a href="sources/bf254f4a958124014c9f2e7cf1f6881bb5e6cc24d67128602bd10f0489044ccd.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>LGESQL (Cao et al., 2021) a line graph en- Model Dev.</blockquote>
+<p><b>核对并扩读</b> · 已核查　资源复用</p>
+<small><a href="sources/bf254f4a958124014c9f2e7cf1f6881bb5e6cc24d67128602bd10f0489044ccd.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>LGESQL (Cao et al., 2021) a line graph en- Model Dev.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用、资源复用</p>
+<small><a href="sources/bf254f4a958124014c9f2e7cf1f6881bb5e6cc24d67128602bd10f0489044ccd.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>LGESQL (Cao et al., 2021) a line graph en- Model Dev.</blockquote>
+</details>
+<details><summary>Hierarchical Neural Data Synthesis for Semantic Parsing <small>W4225795377</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/5b16a6ff2ad43290e70f6b43f208e70d4879706d9afb81cef03945e4e1363ae5.pdf#page=5">第 5 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Because the Spider test set has only 2147 examples, the gap of 0.1% and 0.2% to Scholak et al. (2021) and Cao et al. (2021) only represent 2 and 4 extra mistakes by our method.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/5b16a6ff2ad43290e70f6b43f208e70d4879706d9afb81cef03945e4e1363ae5.pdf#page=8">短引已匹配 PDF 第 8 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/5b16a6ff2ad43290e70f6b43f208e70d4879706d9afb81cef03945e4e1363ae5.pdf#page=8">短引已匹配 PDF 第 8 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/5b16a6ff2ad43290e70f6b43f208e70d4879706d9afb81cef03945e4e1363ae5.pdf#page=5">短引已匹配 PDF 第 5 页</a> · 覆盖正文标记</small><blockquote>Because the Spider test set has only 2147 examples, the gap of 0.1% and .2% to Scholak et al. (2021) and Cao et al. (2021) only represent 2 and 4 extra mistakes by our method.</blockquote>
+</details>
+<details><summary>HIE-SQL: History Information Enhanced Network for Context-Dependent Text-to-SQL Semantic Parsing <small>W4226490385</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/2a98f31e1f1dca98f715de41e11bf05dc951fc28e981c38d1c391c33a12cdc25.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Cao et al. (2021) further integrate non-local and local features via taking advantage of both schema-linking graph and its corresponding line graph.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/2a98f31e1f1dca98f715de41e11bf05dc951fc28e981c38d1c391c33a12cdc25.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: line graph enhanced text-to- SQL model with mixed local and non-local relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/2a98f31e1f1dca98f715de41e11bf05dc951fc28e981c38d1c391c33a12cdc25.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: line graph enhanced text-to- SQL model with mixed local and non-local relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/2a98f31e1f1dca98f715de41e11bf05dc951fc28e981c38d1c391c33a12cdc25.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Cao et al. (2021) further integrate non-local and local features via taking advantage of both schema-linking graph and its corresponding line graph.</blockquote>
+</details>
+<details><summary>TIE: Topological Information Enhanced Structural Reading Comprehension on Web Pages <small>W4280522036</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/83dc28d79f14ce95858b74421d00e069d3721c7bd7c137972d0dd50c71399c68.pdf#page=8">短引已匹配 PDF 第 8 页</a> · 覆盖正文标记</small><blockquote>In addition, Text-to-SQL is another group of methods to tackle Table QA problems and has been widely studied recently (Yu et al., 2018; Bogin et al., 2019; Wang et al., 2020; Cao et al., 2021; Chen et al., 2021d,e; Hui et al., 2022).</blockquote>
+<p><b>核对定位</b> · 已核查　背景提及</p>
+<small><a href="sources/83dc28d79f14ce95858b74421d00e069d3721c7bd7c137972d0dd50c71399c68.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　背景提及</p>
+<small><a href="sources/83dc28d79f14ce95858b74421d00e069d3721c7bd7c137972d0dd50c71399c68.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/83dc28d79f14ce95858b74421d00e069d3721c7bd7c137972d0dd50c71399c68.pdf#page=8">短引已匹配 PDF 第 8 页</a> · 覆盖正文标记</small><blockquote>In addition, Text-to-SQL is another group of methods to tackle Table QA problems and has been widely studied recently (Yu et al., 2018; Bogin et al., 2019; Wang et al., 2020; Cao et al., 2021; Chen et al., 2021d,e; Hui et al., 2022).</blockquote>
+</details>
+<details><summary>Exploring the Feasibility of Crowd-Powered Decomposition of Complex User Questions in Text-to-SQL Tasks <small>W4283159195</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>Semantic Enhanced Text-to-SQL Parsing via Iteratively Learning Schema Linking Graph <small>W4290927888</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用、资源复用、背景提及</p>
+<small><a href="sources/f1e4d288d740d035aefca2ef9710837f818da4533edf7b0a303e470511a6fa72.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 覆盖正文标记</small><blockquote>Recently, numerous cross-domain Text-to-SQL methods have been proposed, such as IRNet [17], RAT-SQL [38], LGESQL [4].</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用、背景提及、正面评价</p>
+<small><a href="sources/f1e4d288d740d035aefca2ef9710837f818da4533edf7b0a303e470511a6fa72.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. In Proc. of ACL-IJCNLP. 2541–2555.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用、背景提及、原作扩展</p>
+<small><a href="sources/f1e4d288d740d035aefca2ef9710837f818da4533edf7b0a303e470511a6fa72.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. In Proc. of ACL-IJCNLP. 2541–2555.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用、资源复用、背景提及</p>
+<small><a href="sources/f1e4d288d740d035aefca2ef9710837f818da4533edf7b0a303e470511a6fa72.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 覆盖正文标记</small><blockquote>Recently, numerous cross-domain Text-to-SQL methods have been proposed, such as IRNet [17], RAT-SQL [38], LGESQL [4].</blockquote>
+</details>
+<details><summary>Recent Advances in Text-to-SQL: A Survey of What We Have and What We Expect <small>W4292949568</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 已核查　背景提及</p>
+<small><a href="sources/f1336a12e3f7e20ef63acdac679ccdf6206c27d26346d825ad4fe01d8e447673.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>140. PMLR. Núria Bertomeu, Hans Uszkoreit, Anette Frank, Hans- Ulrich Krieger, and Brigitte Jörg. 2006. Contextual phenomena and thematic relations in database QA dialogues: results from a Wizard-of-Oz experiment. In Proceedings of the Interactive Question Answering Workshop at HLT-NAACL 2006, pages 1–8, New York, NY, USA. Association for Computational Linguistics. Shikhar Bharadwaj and Shirish Shevade. 2022. Efficient constituency tree based encoding for natural language to bash translation. In Proceedings of the 2022 Conference of the North American Chapter of the Association for Computation</blockquote>
+<p><b>核对并扩读</b> · 已核查　背景提及</p>
+<small><a href="sources/f1336a12e3f7e20ef63acdac679ccdf6206c27d26346d825ad4fe01d8e447673.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>140. PMLR. Núria Bertomeu, Hans Uszkoreit, Anette Frank, Hans- Ulrich Krieger, and Brigitte Jörg. 2006. Contextual phenomena and thematic relations in database QA dialogues: results from a Wizard-of-Oz experiment. In Proceedings of the Interactive Question Answering Workshop at HLT-NAACL 2006, pages 1–8, New York, NY, USA. Association for Computational Linguistics. Shikhar Bharadwaj and Shirish Shevade. 2022. Efficient constituency tree based encoding for natural language to bash translation. In Proceedings of the 2022 Conference of the North American Chapter of the Association for Computation</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　原作扩展</p>
+<small><a href="sources/f1336a12e3f7e20ef63acdac679ccdf6206c27d26346d825ad4fe01d8e447673.pdf#page=9">第 9 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations [140] introduces a novel approach to handle line graph structures by integrating both local and non-local relational information, enhancing the model&#x27;s ability to interpret complex visual queries.</blockquote>
+</details>
+<details><summary>SUN: Exploring Intrinsic Uncertainties in Text-to-SQL Parsers <small>W4295990229</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用、背景提及、原作扩展</p>
+<small><a href="sources/24e911e5a422114c99712053e77264c34bc3dd630a7e6e7c78171bfeb5bf26de.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>LGESQL (Cao et al., 2021) further constructed an edge-centric graph to update the edge features and designed graph pruning to determine the golden schema items related to the NL question.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用、资源复用、原作扩展</p>
+<small><a href="sources/24e911e5a422114c99712053e77264c34bc3dd630a7e6e7c78171bfeb5bf26de.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　原作扩展</p>
+<small><a href="sources/24e911e5a422114c99712053e77264c34bc3dd630a7e6e7c78171bfeb5bf26de.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>LGESQL (Cao et al., 2021) further constructed an edge-centric graph to update the edge features and designed graph pruning to determine the golden schema items related to the NL question.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用、背景提及、原作扩展</p>
+<small><a href="sources/24e911e5a422114c99712053e77264c34bc3dd630a7e6e7c78171bfeb5bf26de.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>LGESQL (Cao et al., 2021) further constructed an edge-centric graph to update the edge features and designed graph pruning to determine the golden schema items related to the NL question.</blockquote>
+</details>
+<details><summary>Answering Numerical Reasoning Questions in Table-Text Hybrid Contents with Graph-based Encoder and Tree-based Decoder <small>W4296415390</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/4ee3cabacbf113398ff7eaedd569791429cbb8e0d05bfe428d93c57a8477e296.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/4ee3cabacbf113398ff7eaedd569791429cbb8e0d05bfe428d93c57a8477e296.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/4ee3cabacbf113398ff7eaedd569791429cbb8e0d05bfe428d93c57a8477e296.pdf#page=9">第 9 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>We also consider the work of Cao et al. (2021) on line graph enhanced text-to-SQL, which introduces mixed local and non-local relations to improve reasoning over tabular data.</blockquote>
+</details>
+<details><summary>DIR: A Large-Scale Dialogue Rewrite Dataset for Cross-Domain Conversational Text-to-SQL <small>W4319982568</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/ba3053de3fd8f829b067798b8d8ac5e5b3306d473a3472e24780d52062e969c6.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>In encoding method studies, GNN [ 6] is always used to encode the schema linking [7–12], which enhance the relationship between human language and database schema.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/ba3053de3fd8f829b067798b8d8ac5e5b3306d473a3472e24780d52062e969c6.pdf#page=12">短引已匹配 PDF 第 12 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>12. Cao, R.; Chen, L.; Chen, Z.; Zhao, Y.; Zhu, S.; Yu, K. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. arXiv 2021, arXiv:2106.01093.</blockquote>
+<p><b>核对并扩读</b> · 已核查　背景提及</p>
+<small><a href="sources/ba3053de3fd8f829b067798b8d8ac5e5b3306d473a3472e24780d52062e969c6.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>In encoding method studies, GNN [6] is always used to encode the schema linking [7–12], which enhance the relationship between human language and database schema.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/ba3053de3fd8f829b067798b8d8ac5e5b3306d473a3472e24780d52062e969c6.pdf#page=12">第 12 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>In encoding method studies, GNN [6] is always used to encode the schema linking [7–12], which enhance the relationship between human language and database schema.</blockquote>
+</details>
+<details><summary>A comprehensive evaluation of ChatGPT&#x27;s zero-shot Text-to-SQL capability <small>W4361019453</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/db79ddf4411915f6c129f4a707b8476912c1585734698688584ffdac8f64d11d.pdf#page=3">短引已匹配 PDF 第 3 页</a> · 覆盖正文标记</small><blockquote>Due to our exclusive reliance on execution-based evaluation, we did not employ baselines such as RatSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021), which generate only SQL skeletons without generating values.</blockquote>
+<p><b>核对定位</b> · 已核查　背景提及</p>
+<small><a href="sources/db79ddf4411915f6c129f4a707b8476912c1585734698688584ffdac8f64d11d.pdf#page=3">短引已匹配 PDF 第 3 页</a> · 覆盖正文标记</small><blockquote>Due to our exclusive reliance on execution-based evaluation, we did not employ baselines such as RatSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021), which generate only SQL skeletons without generating values.</blockquote>
+<p><b>核对并扩读</b> · 已核查　背景提及</p>
+<small><a href="sources/db79ddf4411915f6c129f4a707b8476912c1585734698688584ffdac8f64d11d.pdf#page=3">短引已匹配 PDF 第 3 页</a> · 覆盖正文标记</small><blockquote>Due to our exclusive reliance on execution-based evaluation, we did not employ baselines such as RatSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021), which generate only SQL skeletons without generating values.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/db79ddf4411915f6c129f4a707b8476912c1585734698688584ffdac8f64d11d.pdf#page=3">短引已匹配 PDF 第 3 页</a> · 覆盖正文标记</small><blockquote>Due to our exclusive reliance on execution-based evaluation, we did not employ baselines such as RatSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021), which generate only SQL skeletons without generating values.</blockquote>
+</details>
+<details><summary>Interleaving Pre-Trained Language Models and Large Language Models for Zero-Shot NL2SQL Generation <small>W4380994026</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/033731bffb3f0b934dc6b42e886462471f2b3a84e022d75f6044046101995f85.pdf#page=12">短引已匹配 PDF 第 12 页</a> · 覆盖正文标记</small><blockquote>For Encoder-only PLMs, RATSQL [41] and LGESQL [2] leverage BERT [9] to encode the user question and database schema, and further adopt graph neural network to model the foreign keys and schema links.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/033731bffb3f0b934dc6b42e886462471f2b3a84e022d75f6044046101995f85.pdf#page=13">短引已匹配 PDF 第 13 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing, ACL/IJCNLP 2021, (Volume 1: Long Papers), Virtual Event, August 1-6, 2021, Chengqing Zong, Fei Xia, Wenjie Li, and Roberto Navigli (Eds.). Association for Computational Linguistics, 2541–2555. https://doi.org/10.18653/v1/2021.acl-long.198</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/033731bffb3f0b934dc6b42e886462471f2b3a84e022d75f6044046101995f85.pdf#page=13">短引已匹配 PDF 第 13 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line Graph Enhanced Text-to-SQL Model with Mixed Local and Non-Local Relations. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing, ACL/IJCNLP 2021, (Volume 1: Long Papers), Virtual Event, August 1-6, 2021, Chengqing Zong, Fei Xia, Wenjie Li, and Roberto Navigli (Eds.). Association for Computational Linguistics, 2541–2555. https://doi.org/10.18653/v1/2021.acl-long.198</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/033731bffb3f0b934dc6b42e886462471f2b3a84e022d75f6044046101995f85.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>For Encoder-only PLMs, RATSQL [41] and LGESQL [2] leverage BERT [9] to encode the user question and database schema, and further adopt graph neural network to model the foreign keys and schema links.</blockquote>
+</details>
+<details><summary>Few-shot Text-to-SQL Translation using Structure and Content Prompt Learning <small>W4381326864</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>Graphix-T5: Mixing Pre-trained Transformers with Graph-Aware Layers for Text-to-SQL Parsing <small>W4382202695</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>A Heterogeneous Graph to Abstract Syntax Tree Framework for Text-to-SQL <small>W4385281245</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>Multi-hop Relational Graph Attention Network for Text-to-SQL Parsing <small>W4385484873</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>G3R: A Graph-Guided Generate-and-Rerank Framework for Complex and Cross-domain Text-to-: A Graph-Guided Generate-and-Rerank Framework for Complex and Cross-domain Text-to-SQL Generation <small>W4385569961</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用、资源复用</p>
+<small><a href="sources/ac5f521db6e74fac937546385a990f700319ad3e99b12a244bc7cee0f9e208f8.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>We leverage LGESQL (Cao et al., 2021) (Please refer to the Appendix A.1 for further details) encoder to embed the question and database schema items into joint representations W = [w1,..., wn], T = [ t1,..., t|T |], C = [ c1,..., c|C|] for each question token wi ∈ Q, table ti ∈ T , and column ci∈C respectively.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用、背景提及、正面评价</p>
+<small><a href="sources/ac5f521db6e74fac937546385a990f700319ad3e99b12a244bc7cee0f9e208f8.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>We leverage LGESQL (Cao et al., 2021) (Please refer to the Appendix A.1 for further details) encoder to embed the question and database schema items into joint representations W = [w1,..., wn], T = [ t1,..., t|T |], C = [ c1,..., c|C|] for each question token wi ∈ Q, table ti ∈ T , and column ci∈C respectively.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用、资源复用</p>
+<small><a href="sources/ac5f521db6e74fac937546385a990f700319ad3e99b12a244bc7cee0f9e208f8.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>We leverage LGESQL (Cao et al., 2021) (Please refer to the Appendix A.1 for further details) encoder to embed the question and database schema items into joint representations W = [w1,..., wn], T = [t1,..., t|T |], C = [c1,..., c|C|] for each question token wi ∈ Q, table ti ∈ T , and column ci ∈C respectively.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用、资源复用</p>
+<small><a href="sources/ac5f521db6e74fac937546385a990f700319ad3e99b12a244bc7cee0f9e208f8.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>We leverage LGESQL (Cao et al., 2021) (Please refer to the Appendix A.1 for further details) encoder to embed the question and database schema items into joint representations W = [w1,..., wn], T = [t1,..., t|T |], C = [c1,..., c|C|] for each question token wi ∈ Q, table ti ∈ T , and column ci ∈ C respectively.</blockquote>
+</details>
+<details><summary>RASAT: Integrating Relational Structures into Pretrained Seq2Seq Model for Text-to-SQL <small>W4385573058</small></summary>
+<p><b>单轮阅读</b> · 已核查　原作扩展</p>
+<small><a href="sources/724a28f1d394d2a56afb2e5ec89f80ecf1572cf9792088bfcffaa25e98cfd130.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>LGESQL (Cao et al., 2021) further distinguishes local and non-local relations by exploiting a line graph enhanced hidden module</blockquote>
+<p><b>核对定位</b> · 已核查　原作扩展</p>
+<small><a href="sources/724a28f1d394d2a56afb2e5ec89f80ecf1572cf9792088bfcffaa25e98cfd130.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>For example, Global-GNN (Bogin et al., 2019a) represents the complex database schema as a graph, RAT-SQL (Wang et al., 2020a) introduces schema encoding and linking and assigns every two input items a relation, LGESQL (Cao et al., 2021) further distinguishes local and non-local relations by exploiting a line graph enhanced hidden module, SADGA (Cai et al., 2021) uses contextual structure and dependency structure to encode</blockquote>
+<p><b>核对并扩读</b> · 已核查　原作扩展</p>
+<small><a href="sources/724a28f1d394d2a56afb2e5ec89f80ecf1572cf9792088bfcffaa25e98cfd130.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>For example, Global-GNN (Bogin et al., 2019a) represents the complex database schema as a graph, RAT-SQL (Wang et al., 2020a) introduces schema encoding and linking and assigns every two input items a relation, LGESQL (Cao et al., 2021) further distinguishes local and non-local relations by exploiting a line graph enhanced hidden module, SADGA (Cai et al., 2021) uses contextual structure and dependency structure to encode</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　原作扩展</p>
+<small><a href="sources/724a28f1d394d2a56afb2e5ec89f80ecf1572cf9792088bfcffaa25e98cfd130.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>For example, Global-GNN (Bogin et al., 2019a) represents the complex database schema as a graph, RAT-SQL (Wang et al., 2020a) introduces schema encoding and linking and assigns every two input items a relation, LGESQL (Cao et al., 2021) further distinguishes local and non-local relations by exploiting a line graph enhanced hidden module, SADGA (Cai et al., 2021) uses contextual structure and dependency structure to encode</blockquote>
+</details>
+<details><summary>CQR-SQL: Conversational Question Reformulation Enhanced Context-Dependent Text-to-SQL Parsers <small>W4385573339</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/046ef54ee19451a6c2bad5f5b7d7096bfb834f7d4b7d1d82bd22fddaf2ffca45.pdf#page=5">短引已匹配 PDF 第 5 页</a> · 覆盖正文标记</small><blockquote>Following (Cao et al., 2021), we employ RAT-SQL (Wang et al., 2020) architecture and pre-trained ELECTRA (Clark et al., 2020) for all text-to-SQL experiments in this paper.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/046ef54ee19451a6c2bad5f5b7d7096bfb834f7d4b7d1d82bd22fddaf2ffca45.pdf#page=5">短引已匹配 PDF 第 5 页</a> · 覆盖正文标记</small><blockquote>Following (Cao et al., 2021), we employ RAT-SQL (Wang et al., 2020) architecture and pre-trained ELECTRA (Clark et al., 2020) for all text-to-SQL experiments in this paper.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/046ef54ee19451a6c2bad5f5b7d7096bfb834f7d4b7d1d82bd22fddaf2ffca45.pdf#page=5">短引已匹配 PDF 第 5 页</a> · 覆盖正文标记</small><blockquote>Following (Cao et al., 2021), we employ RAT-SQL (Wang et al., 2020) architecture and pre-trained ELECTRA (Clark et al., 2020) for all text-to-SQL experiments in this paper.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/046ef54ee19451a6c2bad5f5b7d7096bfb834f7d4b7d1d82bd22fddaf2ffca45.pdf#page=5">短引已匹配 PDF 第 5 页</a> · 覆盖正文标记</small><blockquote>Following (Cao et al., 2021), we employ RAT-SQL (Wang et al., 2020) architecture and pre-trained ELECTRA (Clark et al., 2020) for all text-to-SQL experiments in this paper.</blockquote>
+</details>
+<details><summary>Text-to-ESQ: A Two-Stage Controllable Approach for Efficient Retrieval of Vaccine Adverse Events from NoSQL Database <small>W4387346450</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>ASTormer: An AST Structure-aware Transformer Decoder for Text-to-SQL <small>W4388092728</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/f187828f5b67eca5438c5f7c2af9816876b609a26e360d75ffc9547244646241.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 覆盖正文标记</small><blockquote>categories: tokenbased sequence-to-sequence parsers (Lin et al., 2020; Scholak et al., 2021b; Xie et al., 2022) and grammar-based structured parsers (Guo et al., 2019; Wang et al., 2020a; Cao et al., 2021).</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/f187828f5b67eca5438c5f7c2af9816876b609a26e360d75ffc9547244646241.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/f187828f5b67eca5438c5f7c2af9816876b609a26e360d75ffc9547244646241.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/f187828f5b67eca5438c5f7c2af9816876b609a26e360d75ffc9547244646241.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 未通过正文标记核验</small><blockquote>The mainstream of text-to-SQL parsers can be classified into two categories: token-based sequence-to-sequence parsers (Lin et al., 2020; Scholak et al., 2021b; Xie et al., 2022) and grammar-based structured parsers (Guo et al., 2019; Wang et al., 2020a; Cao et al., 2021).</blockquote>
+</details>
+<details><summary>SE-HCL: Schema Enhanced Hybrid Curriculum Learning for Multi-Turn Text-to-SQL <small>W4391791521</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>Structure Guided Large Language Model for SQL Generation <small>W4392081538</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 已核查　背景提及</p>
+<small><a href="sources/a9d74e4e5337e968b41bcc4b02e52dcca2d06e4baeb12f1333620d81ad854b75.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>5. Conclusion Recent advancements in large language models (LLMs) have shown promise in improving the accuracy of text-to-SQL generation. However, existing models typically input queries and database schemas into LLMs to perform semantic-structure matching and generate structured SQL, while often overlook the structural information inherent in user queries and databases, which could significantly enhance the generation of accurate SQL queries. This oversight can result in the production of inaccurate or unexecutable SQL queries. To fully exploit the structure, we propose the structure-to-SQL</blockquote>
+<p><b>核对并扩读</b> · 已核查　背景提及</p>
+<small><a href="sources/a9d74e4e5337e968b41bcc4b02e52dcca2d06e4baeb12f1333620d81ad854b75.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>5. Conclusion Recent advancements in large language models (LLMs) have shown promise in improving the accuracy of text-to-SQL generation. However, existing models typically input queries and database schemas into LLMs to perform semantic-structure matching and generate structured SQL, while often overlook the structural information inherent in user queries and databases, which could significantly enhance the generation of accurate SQL queries. This oversight can result in the production of inaccurate or unexecutable SQL queries. To fully exploit the structure, we propose the structure-to-SQL</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　原作扩展</p>
+<small><a href="sources/a9d74e4e5337e968b41bcc4b02e52dcca2d06e4baeb12f1333620d81ad854b75.pdf#page=9">第 9 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>We build upon LGESQL [5], which introduces mixed local and non-local relation modeling for line graph understanding, to further enhance the structural guidance in SQL generation.</blockquote>
+</details>
+<details><summary>Ar-Spider: Text-to-SQL in Arabic <small>W4392182010</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/63cbb99277c75f3838722582eeda3ad10c9ec59eb26b9ddc578c9573d11523ca.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 覆盖正文标记</small><blockquote>In order to handle these issues and conduct the experiments, we adopt two baseline models LGESQL [4] and S2SQL [12], both of which are tested with two cross-lingual models to alleviate the effects of schema linguistic and SQL structure linking challenges.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/63cbb99277c75f3838722582eeda3ad10c9ec59eb26b9ddc578c9573d11523ca.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 覆盖正文标记</small><blockquote>In order to handle these issues and conduct the experiments, we adopt two baseline models LGESQL [4] and S2SQL [12], both of which are tested with two cross-lingual models to alleviate the effects of schema linguistic and SQL structure linking challenges.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/63cbb99277c75f3838722582eeda3ad10c9ec59eb26b9ddc578c9573d11523ca.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 覆盖正文标记</small><blockquote>In order to handle these issues and conduct the experiments, we adopt two baseline models LGESQL [4] and S2SQL [12], both of which are tested with two cross-lingual models to alleviate the effects of schema linguistic and SQL structure linking challenges.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/63cbb99277c75f3838722582eeda3ad10c9ec59eb26b9ddc578c9573d11523ca.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 覆盖正文标记</small><blockquote>In order to handle these issues and conduct the experiments, we adopt two baseline models LGESQL [4] and S2SQL [12], both of which are tested with two cross-lingual models to alleviate the effects of schema linguistic and SQL structure linking challenges.</blockquote>
+</details>
+<details><summary>ChatBI: Towards Natural Language to Complex Business Intelligence SQL <small>W4396625496</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/6c0effc5b4ab4cbec133d7a5c1360cb43e7303bd9c6455a7c1d4bb9292d5f9e2.pdf#page=2">第 2 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>The first category is pre-trained and Supervised Fine-Tuning (SFT) methods [9–11, 15, 17–19, 27, 29, 31, 32], which fine-tune an &quot;encoder-decoder&quot; model and use a sequence-to-sequence pattern to convert Natural Language into SQL.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/6c0effc5b4ab4cbec133d7a5c1360cb43e7303bd9c6455a7c1d4bb9292d5f9e2.pdf#page=12">短引已匹配 PDF 第 12 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: line graph enhanced text-to-SQL model with mixed local and non-local relations. arXiv preprint arXiv:2106.01093 (2021).</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/6c0effc5b4ab4cbec133d7a5c1360cb43e7303bd9c6455a7c1d4bb9292d5f9e2.pdf#page=12">短引已匹配 PDF 第 12 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: line graph enhanced text-to-SQL model with mixed local and non-local relations. arXiv preprint arXiv:2106.01093 (2021).</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/6c0effc5b4ab4cbec133d7a5c1360cb43e7303bd9c6455a7c1d4bb9292d5f9e2.pdf#page=12">第 12 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Existing methods can be divided into three categories. The first category is pre-trained and Supervised Fine-Tuning (SFT) methods [9–11, 15, 17–19, 27, 29, 31, 32], which fine-tune an &quot;encoder-decoder&quot; model and use a sequence-to-sequence pattern to convert Natural Language into SQL. This was the mainstream approach before the advent of LLMs.</blockquote>
+</details>
+<details><summary>CHESS: Contextual Harnessing for Efficient SQL Synthesis <small>W4399115971</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/6013e706475b22826b1793e5471fcd5af4c33097f2e885f5e1db38d0300a1a79.pdf#page=11">第 11 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>18. Bradley Brown, Jordan Juravsky, Ryan Ehrlich, Ronald Clark, Quoc V Le, Christopher R ́e, and Azalia Mirhoseini. Large language monkeys: Scaling inference compute with repeated sampling. arXiv preprint arXiv:2407.21787, 2024. Ruichu Cai, Jinjie Yuan, Boyan Xu, and Zhifeng Hao. Sadga: Structure-aware dual graph aggregation network for text-to-SQL. Advances in Neural Information Processing Systems, 34:7664–7676, 2021. Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. Lgesql: line graph enhanced text-to-SQL model with mixed local and non-local relations. arXiv preprint arXiv:21</blockquote>
+<p><b>核对并扩读</b> · 已核查　原作扩展</p>
+<small><a href="sources/6013e706475b22826b1793e5471fcd5af4c33097f2e885f5e1db38d0300a1a79.pdf#page=11">短引已匹配 PDF 第 11 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. Lgesql: line graph enhanced text-to-sql model with mixed local and non-local relations. arXiv preprint arXiv:21</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/6013e706475b22826b1793e5471fcd5af4c33097f2e885f5e1db38d0300a1a79.pdf#page=11">第 11 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>SADGA (Cai et al., 2021) and LGESQL (Cao et al., 2021) employed graph neural networks for schema-query relationships.</blockquote>
+</details>
+<details><summary>Metasql: A Generate-Then-Rank Framework for Natural Language to SQL Translation <small>W4400909496</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/ee99bf8bb51816f90598918907d8ebe297419b2599711592c490c72a7d738965.pdf#page=10">第 10 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Consider the example in Fig. 1 that shows an NL query with the corresponding translation results of the translation model L GESQL [11]. While L GESQL model using beam search maintains a list of top-K best candidates, these outputs are near-duplicates with minor variations, resulting in ...</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/ee99bf8bb51816f90598918907d8ebe297419b2599711592c490c72a7d738965.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, &quot;LGESQL: line graph enhanced text-to-SQL model with mixed local and non-local relations,&quot; in ACL/IJCNLP, 2021, 2541–2555.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/ee99bf8bb51816f90598918907d8ebe297419b2599711592c490c72a7d738965.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Finally, METASQL ranks the candidates to identify the best matching one for the given NL query. Extensive experiments are performed to study METASQL on two public NLIDB benchmarks. The results show that the performance of the translation models can be effectively improved using METASQL. In particular, applying METASQL to the published LGESQL model obtains a translation accuracy of 77.4% on the validation set and 72.3% on the test set of the SPIDER benchmark, outperforming the baseline by 2.3% and 0.3%, respectively.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用、正面评价</p>
+<small><a href="sources/ee99bf8bb51816f90598918907d8ebe297419b2599711592c490c72a7d738965.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Finally, METASQL ranks the candidates to identify the best matching one for the given NL query. Extensive experiments are performed to study METASQL on two public NLIDB benchmarks. The results show that the performance of the translation models can be effectively improved using METASQL. In particular, applying METASQL to the published LGESQL model obtains a translation accuracy of 77.4% on the validation set and 72.3% on the test set of the SPIDER benchmark, outperforming the baseline by 2.3% and 0.3%, respectively.</blockquote>
+</details>
+<details><summary>Combining Small Language Models and Large Language Models for Zero-Shot NL2SQL <small>W4402043038</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>CHASE-SQL: Multi-Path Reasoning and Preference Optimized Candidate Selection in Text-to-SQL <small>W4403854021</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>SNAILS: Schema Naming Assessments for Improved LLM-Based SQL Inference <small>W4407355756</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>MageSQL: Enhancing In-context Learning for Text-to-SQL Applications with Large Language Models <small>W4409601911</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/695b0a2e8b4c2a254adaa92819752c5c666fdd3b9b751a427ee4e9b9b0f2740a.pdf#page=8">短引已匹配 PDF 第 8 页</a> · 覆盖正文标记</small><blockquote>Besides, we also include the results of earlier representative works, such as PICARD [5], RASAT [7], RY ANSQL [9], LGESQL [40], SmBoP [41] and RESDSQL [8] in the comparison.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/695b0a2e8b4c2a254adaa92819752c5c666fdd3b9b751a427ee4e9b9b0f2740a.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, &quot;LGESQL: line graph enhanced text-to-sql model with mixed local and non-local relations,&quot; in ACL/IJCNLP, 2021, pp. 2541–2555.</blockquote>
+<p><b>核对并扩读</b> · 已核查　背景提及、方法采用</p>
+<small><a href="sources/695b0a2e8b4c2a254adaa92819752c5c666fdd3b9b751a427ee4e9b9b0f2740a.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, &quot;LGESQL: line graph enhanced text-to-sql model with mixed local and non-local relations,&quot; in ACL/IJCNLP, 2021, pp. 2541–2555.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及、方法采用</p>
+<small><a href="sources/695b0a2e8b4c2a254adaa92819752c5c666fdd3b9b751a427ee4e9b9b0f2740a.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Besides, we also include the results of earlier representative works, such as PICARD [5], RASAT [7], RYANSQL [9], LGESQL [40], SmBoP [41] and RESDSQL [8] in the comparison.</blockquote>
+</details>
+<details><summary>R3: “This is My SQL, Are You With Me?” A Consensus-Based Multi-Agent System for Text-to-SQL Tasks <small>W4412944059</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/068a70fa48c586f89064a6fa870ca4bd9a35cf917918a2bb1419910e1a6a5a0c.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Before the advent of LLMs, systems like RATSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021) adapt BERT (Devlin et al., 2018) architecture to acquire better representations, and carefully design their techniques to link schema in the database system.</blockquote>
+<p><b>核对定位</b> · 已核查　背景提及</p>
+<small><a href="sources/068a70fa48c586f89064a6fa870ca4bd9a35cf917918a2bb1419910e1a6a5a0c.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Before the advent of LLMs, systems like RATSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021) adapt BERT (Devlin et al., 2018) architecture to acquire better representations, and carefully design their techniques to link schema in the database system.</blockquote>
+<p><b>核对并扩读</b> · 已核查　背景提及</p>
+<small><a href="sources/068a70fa48c586f89064a6fa870ca4bd9a35cf917918a2bb1419910e1a6a5a0c.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Before the advent of LLMs, systems like RATSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021) adapt BERT (Devlin et al., 2018) architecture to acquire better representations, and carefully design their techniques to link schema in the database system.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/068a70fa48c586f89064a6fa870ca4bd9a35cf917918a2bb1419910e1a6a5a0c.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Before the advent of LLMs, systems like RATSQL (Wang et al., 2019) and LGESQL (Cao et al., 2021) adapt BERT (Devlin et al., 2018) architecture to acquire better representations, and carefully design their techniques to link schema in the database system.</blockquote>
+</details>
+<details><summary>Grounding Natural Language to SQL Translation with Data-Based Self-Explanations <small>W4413360856</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/67e6899d84d8ae34b3e6c19ff9cf13fe6c3aaa8575a63e85bb26ca5edece4adc.pdf#page=12">短引已匹配 PDF 第 12 页</a> · 覆盖正文标记</small><blockquote>Many machine learning-based approaches treat the NL2SQL problem as a Seq2seq translation task and leverage the encoder-decoder architecture to do the translation [6], [7], [11]–[15], [17], [67], [73]–[77].</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/67e6899d84d8ae34b3e6c19ff9cf13fe6c3aaa8575a63e85bb26ca5edece4adc.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>[15] R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, &quot;LGESQL: line graph enhanced text-to-sql model with mixed local and non-local relations,&quot; in ACL/IJCNLP, 2021, pp. 2541–2555.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/67e6899d84d8ae34b3e6c19ff9cf13fe6c3aaa8575a63e85bb26ca5edece4adc.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>[15] R. Cao, L. Chen, Z. Chen, Y. Zhao, S. Zhu, and K. Yu, &quot;LGESQL: line graph enhanced text-to-sql model with mixed local and non-local relations,&quot; in ACL/IJCNLP, 2021, pp. 2541–2555.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/67e6899d84d8ae34b3e6c19ff9cf13fe6c3aaa8575a63e85bb26ca5edece4adc.pdf#page=13">第 13 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Many machine learning-based approaches treat the NL2SQL problem as a Seq2seq translation task and leverage the encoder-decoder architecture to do the translation [6], [7], [11]–[15], [17], [67], [73]–[77].</blockquote>
+</details>
+<details><summary>Evaluating NL2SQL via SQL2NL <small>W4416034261</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/d643e836c63fadc13349b20ede0910e3a827aee0d17d49dda84e7625f567a088.pdf#page=1">短引已匹配 PDF 第 1 页</a> · 覆盖正文标记</small><blockquote>Schema linking is widely recognized as pivotal to NL2SQL performance (Guo et al., 2019; Bogin et al., 2019; Wang et al., 2020; Chen et al., 2021; Cao et al., 2021), with improvements directly enhancing parsing accuracy (Lei et al., 2020).</blockquote>
+<p><b>核对定位</b> · 已核查　背景提及</p>
+<small><a href="sources/d643e836c63fadc13349b20ede0910e3a827aee0d17d49dda84e7625f567a088.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　背景提及</p>
+<small><a href="sources/d643e836c63fadc13349b20ede0910e3a827aee0d17d49dda84e7625f567a088.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/d643e836c63fadc13349b20ede0910e3a827aee0d17d49dda84e7625f567a088.pdf#page=9">第 9 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Schema linking is widely recognized as pivotal to NL2SQL performance (Guo et al., 2019; Bogin et al., 2019; Wang et al., 2020; Chen et al., 2021; Cao et al., 2021), with improvements directly enhancing parsing accuracy (Lei et al., 2020).</blockquote>
+</details>
+<details><summary>LinkAlign: Scalable Schema Linking for Real-World Large-Scale Multi-Database Text-to-SQL <small>W4416037402</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>SDE-SQL: Enhancing Text-to-SQL Generation in Large Language Models via Self-Driven Exploration with SQL Probes <small>W4417128654</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/bc3532fb134e85562c8b2520f580aa6753d243e1da14d057c392f7f5504b479c.pdf#page=3">短引已匹配 PDF 第 3 页</a> · 覆盖正文标记</small><blockquote>After that, Cai et al. (2021) and Cao et al. (2021) utilized graph neural networks to encode the relationships between the schema and the query.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/bc3532fb134e85562c8b2520f580aa6753d243e1da14d057c392f7f5504b479c.pdf#page=10">短引已匹配 PDF 第 10 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/bc3532fb134e85562c8b2520f580aa6753d243e1da14d057c392f7f5504b479c.pdf#page=3">短引已匹配 PDF 第 3 页</a> · 覆盖正文标记</small><blockquote>After that, Cai et al. (2021) and Cao et al. (2021) utilized graph neural networks to encode the relationships between the schema and the query.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/bc3532fb134e85562c8b2520f580aa6753d243e1da14d057c392f7f5504b479c.pdf#page=3">短引已匹配 PDF 第 3 页</a> · 覆盖正文标记</small><blockquote>After that, Cai et al. (2021) and Cao et al. (2021) utilized graph neural networks to encode the relationships between the schema and the query.</blockquote>
+</details>
+<details><summary>Adaptive Contextual-Relational Network for Fine-Grained Gastrointestinal Disease Classification <small>W4417179507</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>Reasoning-SQL: Reinforcement Learning with SQL Tailored Partial Rewards for Reasoning-Enhanced Text-to-SQL <small>W4417222331</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>SchemaGraphSQL: Efficient Schema Linking with Pathfinding Graph Algorithms for Text-to-SQL on Large-Scale Databases <small>W7140105060</small></summary>
+<p><b>单轮阅读</b> · 已核查　方法采用</p>
+<small><a href="sources/a7fb0fae95b305b1340447050b6d359fcda0a84fc42015b619758212d398c035.pdf#page=8">短引已匹配 PDF 第 8 页</a> · 覆盖正文标记</small><blockquote>RAT-SQL (Wang et al., 2020) introduced relation-aware attention over a joint question–schema graph, inspiring successors such as LGESQL (Cao et al., 2021) and ShadowGNN (Chen et al., 2021).</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/a7fb0fae95b305b1340447050b6d359fcda0a84fc42015b619758212d398c035.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/a7fb0fae95b305b1340447050b6d359fcda0a84fc42015b619758212d398c035.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. LGESQL: Line graph enhanced text-to-SQL model with mixed local and non-local relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/a7fb0fae95b305b1340447050b6d359fcda0a84fc42015b619758212d398c035.pdf#page=9">第 9 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>RAT-SQL (Wang et al., 2020) introduced relation-aware attention over a joint question–schema graph, inspiring successors such as LGESQL (Cao et al., 2021) and ShadowGNN (Chen et al., 2021).</blockquote>
+</details>
+<details><summary>PRISM: Navigating Cost–Accuracy Trade-offs for NL2SQL <small>W7151321456</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>MA-SToR-SQL: Memory-Augmented Self-Taught Reasoning for High-Accuracy Text-to-SQL Translation on the Spider Benchmark <small>W7160428135</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>What Predicts Correctness in Text-to-SQL? A Selective-Prediction Study <small>W7167794249</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>CHS-SQL: A Text-to-SQL approach based on Confidence-Guided Heuristic Search Schema Linking process <small>W7171499625</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/5272a88751eedf13d3d209dea0199f81e38ff2dd6610de073ccf73d2948c57e3.pdf#page=4">短引已匹配 PDF 第 4 页</a> · 覆盖正文标记</small><blockquote>Similar works include LGESQL[2] and SADGA[1] .</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/5272a88751eedf13d3d209dea0199f81e38ff2dd6610de073ccf73d2948c57e3.pdf#page=22">短引已匹配 PDF 第 22 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers), pages 2541–2555, 2021.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/5272a88751eedf13d3d209dea0199f81e38ff2dd6610de073ccf73d2948c57e3.pdf#page=22">短引已匹配 PDF 第 22 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers), pages 2541–2555, 2021.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/5272a88751eedf13d3d209dea0199f81e38ff2dd6610de073ccf73d2948c57e3.pdf#page=22">第 22 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Similar works include LGESQL[2] and SADGA[1].</blockquote>
+</details>
+<details><summary>DRL: A Deterministic Relational Middleware Layer for Transaction-Safe Enterprise NL2SQL Under Schema-Graph Scaling <small>W7204590602</small></summary>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>SCORE-SQL: Semantic Alignment and Continuous Relational Reasoning for Text-to-SQL <small>W7223680680</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details>
+<details><summary>Schema-Free Text-to-SQL: Learning Enterprise Database Structure from Query Logs <small>W7223986537</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/05a8c1279aa1029f7b406e357f1a1329433beef2d81e6462c814b9051e92b711.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Graph-based methods model structure through relational encodings (Wang et al., 2021; Cao et al., 2021), and Graph RAG (Edge et al., 2025) organizes knowledge into structured graphs, though none leverage query logs.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/05a8c1279aa1029f7b406e357f1a1329433beef2d81e6462c814b9051e92b711.pdf#page=7">短引已匹配 PDF 第 7 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/05a8c1279aa1029f7b406e357f1a1329433beef2d81e6462c814b9051e92b711.pdf#page=7">短引已匹配 PDF 第 7 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: Line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　背景提及</p>
+<small><a href="sources/05a8c1279aa1029f7b406e357f1a1329433beef2d81e6462c814b9051e92b711.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Graph-based methods model structure through relational encodings (Wang et al., 2021; Cao et al., 2021), and Graph RAG (Edge et al., 2025) organizes knowledge into structured graphs, though none leverage query logs.</blockquote>
+</details>
+<details><summary>DSR-SQL: Dual-Schema Reasoning for Text-to-SQL and PI-MCE Optimized Schema Linking <small>W7224535444</small></summary>
+<p><b>单轮阅读</b> · 已核查　背景提及</p>
+<small><a href="sources/142c9fa5e98da40f517a06bd858c2e53c09e3376d401262f0db601ec2cc0acf7.pdf#page=2">短引已匹配 PDF 第 2 页</a> · 覆盖正文标记</small><blockquote>Graph-based and relation-aware methods, such as SADGA (Cai et al., 2021), LGESQL (Cao et al., 2021), RAT-SQL (Wang et al., 2020), and RASAT (Qi et al., 2022), explicitly model schema structures, foreign-key relations, and questionschema links to improve SQL generation.</blockquote>
+<p><b>核对定位</b> · 已核查　方法采用</p>
+<small><a href="sources/142c9fa5e98da40f517a06bd858c2e53c09e3376d401262f0db601ec2cc0acf7.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>核对并扩读</b> · 已核查　方法采用</p>
+<small><a href="sources/142c9fa5e98da40f517a06bd858c2e53c09e3376d401262f0db601ec2cc0acf7.pdf#page=9">短引已匹配 PDF 第 9 页</a> · 未通过正文标记核验 · 短引出现在工具返回的文末条目中</small><blockquote>Ruisheng Cao, Lu Chen, Zhi Chen, Yanbin Zhao, Su Zhu, and Kai Yu. 2021. Lgesql: line graph enhanced text-to-sql model with mixed local and nonlocal relations.</blockquote>
+<p><b>扩读并隐藏文末原文¹</b> · 已核查　方法采用</p>
+<small><a href="sources/142c9fa5e98da40f517a06bd858c2e53c09e3376d401262f0db601ec2cc0acf7.pdf#page=9">第 9 页未匹配到短引</a> · 未通过正文标记核验</small><blockquote>Graph-based and relation-aware methods, such as SADGA (Cai et al., 2021), LGESQL (Cao et al., 2021), RAT-SQL (Wang et al., 2020), and RASAT (Qi et al., 2022), explicitly model schema structures, foreign-key relations, and question-schema links to improve SQL generation.</blockquote>
+</details>
+<details><summary>Graph-Link: Bridging the Semantic-Structural Gap in Text-to-SQL via Constrained Subgraph Induction <small>W7238553233</small></summary>
+<strong>本次未取得全文</strong>
+<p><b>单轮阅读</b> · 参考文献未匹配　</p>
+<p><b>核对定位</b> · 参考文献未匹配　</p>
+<p><b>核对并扩读</b> · 参考文献未匹配　</p>
+<p><b>扩读并隐藏文末原文¹</b> · 参考文献未匹配　</p>
+</details></body></html>

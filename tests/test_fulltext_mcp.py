@@ -14,7 +14,8 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from mcp.client.stdio import stdio_client
 
-from handoff.module3.mcp_review import dispatch
+from handoff.module3.mcp_review import Review, dispatch
+from handoff.module3.preflight import replay_snapshot
 from integrations.fulltext_mcp import REVIEW_TOOLS, create_server, register
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,11 +91,64 @@ class TestReview(unittest.TestCase):
         self.assertEqual(result["unprocessed_pairs"], 1)
         self.assertEqual(Path(result["evidence_path"]).read_bytes(), b"")
 
+    def test_adaptive_resume_keeps_unjudged_passages_and_excludes_group_only(self):
+        self.context()
+        page = self.call("tasks", offset=0, limit=30, adaptive=True)
+        self.assertEqual([task["task_id"] for task in page["tasks"]], [TASK])
+        self.call("record", **answer(self.context()), group_labels=["background_mention"])
+        page = self.call("tasks", offset=0, limit=30, adaptive=True)
+        self.assertEqual(page["progress"][0]["supported_pairs"], 0)
+        self.assertEqual(page["tasks"], [{"task_id": TASK, "located": True, "submitted": 1}])
+
+    def test_adaptive_batches_stop_per_work_and_keep_full_queue(self):
+        review = Review(self.run_dir, False)
+        review.tools._pairs = {str(i): {"target_work_id": "W1"} for i in range(101)}
+
+        def page():
+            return review.tasks(0, 30, adaptive=True)
+
+        empty = {"located": True, "submitted": {}, "row": {"occurrences": []}}
+        hit = {"classification": {"status": "accepted"}}
+        supported = {"located": True, "submitted": {"a": {}, "b": {}}, "row": {"occurrences": [hit, hit]}}
+        self.assertEqual(len(page()["tasks"]), 30)
+        review.items.update({str(i): empty for i in range(30)})
+        self.assertEqual(len(page()["tasks"]), 15)
+        review.items.update({str(i): empty for i in range(30, 45)})
+        self.assertEqual(page()["progress"][0]["status"], "low_yield")
+        self.assertEqual(page()["tasks"], [])
+        review.items.update({str(i): supported for i in range(30)})
+        self.assertEqual(page()["progress"][0]["status"], "evidence_target")
+        self.assertEqual(page()["progress"][0]["supported_pairs"], 30)
+        review.items.update({str(i): supported if i % 5 == 0 else empty for i in range(100)})
+        self.assertEqual(page()["progress"][0]["status"], "budget_exhausted")
+        review.tools._pairs["next"] = {"target_work_id": "W2"}
+        self.assertEqual([task["task_id"] for task in page()["tasks"]], ["next"])
+        self.assertEqual(page()["total"], 102)
+
     def test_missing_pdf(self):
         (self.run_dir / "pdf/W2946824041.pdf").unlink()
         result = self.call("locate", task_id=TASK)
         self.assertEqual(result["fulltext"]["status"], "unavailable")
         self.assertEqual(self.call("finish", reason="无全文")["pairs_without_hits"], 1)
+
+    def test_compact_locate_and_review_preserve_export(self):
+        located = self.call("locate", task_id=TASK, compact=True)
+        self.assertEqual(located["fulltext"]["status"], "parsed")
+        reviewed = self.call("review", task_id=TASK, reason="复核合引", max_versions=0, compact=True)
+        self.assertNotIn("decision_trace", reviewed)
+        self.assertEqual(located["occurrences"], reviewed["occurrences"])
+        self.assertEqual(reviewed["occurrences"][0]["evidence_key"], "E01")
+        with self.assertRaisesRegex(ValueError, "证据编号"):
+            self.call("read", task_id=TASK, evidence_key="E99", radius=280)
+        context = self.call("read", task_id=TASK, evidence_key="E01", radius=280)
+        self.assertEqual(context["evidence_key"], "E01")
+        self.call("record", **answer(context))
+        export = self.call("finish", reason="保留合引")
+        row = json.loads(Path(export["evidence_path"]).read_text(encoding="utf-8"))
+        self.assertTrue(row["occurrences"][0]["evidence_key"].startswith(TASK + "-"))
+        self.assertEqual(row["occurrences"][0]["classification"]["status"], "needs_review")
+        self.assertTrue(row["decision_trace"])
+        self.assertTrue(row["fulltext"]["sha256"])
 
     def test_read_first(self):
         located = self.call("locate", task_id=TASK)
@@ -126,8 +180,7 @@ class TestReview(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "禁止换版"):
             self.call("review", task_id=TASK, reason="切换版本", max_versions=1)
 
-    def test_single_citation_can_be_accepted(self):
-        # 独立的合成 PDF，覆盖可单独归因的场景。测试结果不会进入真实项目。
+    def write_pdf(self, body, title):
         writer = PdfWriter()
         page = writer.add_blank_page(width=612, height=792)
         font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
@@ -136,11 +189,42 @@ class TestReview(unittest.TestCase):
         page[NameObject("/Resources")] = DictionaryObject({
             NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
         stream = DecodedStreamObject()
-        stream.set_data(b"BT /F1 10 Tf 40 700 Td (We use the method in [1].) Tj 0 -20 Td "
-                        b"(References) Tj 0 -20 Td ([1] Structured Dialogue Policy with Graph Neural Networks.) Tj ET")
+        stream.set_data(f"BT /F1 10 Tf 40 700 Td ({body}) Tj 0 -20 Td "
+                        f"(References) Tj 0 -20 Td ([1] {title}.) Tj ET".encode("ascii"))
         page[NameObject("/Contents")] = stream
         with (self.run_dir / "pdf/W2946824041.pdf").open("wb") as dest:
             writer.write(dest)
+
+    def test_named_followup_needs_its_own_quote_and_survives_replay(self):
+        title = "LGESQL: A test model"
+        path = self.run_dir / "result/05_citing_candidates.json"
+        groups = json.loads(path.read_text(encoding="utf-8"))
+        groups[0]["target_title"] = title
+        put(path, groups)
+        statement = "We adopt LGESQL as our base model."
+        self.write_pdf("Several methods [1, 2] perform well. " + statement, title)
+        initial = self.call("locate", task_id=TASK, compact=True)
+        self.assertEqual(len(initial["occurrences"]), 1)
+        updated = self.call("review", task_id=TASK, reason="核对共同引用", max_versions=0, compact=True)
+        self.assertEqual(updated["followup"]["stop_code"], "named_review")
+        self.assertEqual(len(updated["occurrences"]), 2)
+        ctx = self.call("read", task_id=TASK, evidence_key="E02", radius=280)
+        self.assertTrue(ctx["named_mention"])
+        self.assertEqual(ctx["excerpt"], statement)
+        args = answer(ctx)
+        args.update(labels=["method_adoption"], attribution="supported", reason="采用为基础模型", needs_followup=False)
+        with self.assertRaisesRegex(ValueError, "完整候选句"):
+            self.call("record", **{**args, "quote": "We adopt LGESQL"})
+        self.assertEqual(self.call("record", **args)["status"], "accepted")
+        source = Path(self.call("finish", reason="保留合引待查")["evidence_path"])
+        row = json.loads(source.read_text(encoding="utf-8"))
+        replayed, = replay_snapshot(groups, [row], source.parent, RID)
+        original, named = replayed["occurrences"]
+        self.assertEqual(original["labels"], [])
+        self.assertEqual(named["classification"]["quote"], statement)
+
+    def test_single_citation_can_be_accepted(self):
+        self.write_pdf("We use the method in [1].", "Structured Dialogue Policy with Graph Neural Networks")
         args = answer(self.context())
         args.update(labels=["method_adoption"], attribution="supported",
                     reason="句中明确写明采用对应方法", needs_followup=False)
@@ -166,6 +250,25 @@ class TestReview(unittest.TestCase):
             self.call("record", **args)
         with self.assertRaisesRegex(ValueError, "已执行"):
             self.call("review", task_id=TASK, reason="再次补查", max_versions=0)
+
+    def test_replay_uses_only_identical_passages_from_the_pinned_version(self):
+        self.call("record", **answer(self.context()))
+        source = Path(self.call("finish", reason="核对历史判读")["evidence_path"])
+        row = json.loads(source.read_text(encoding="utf-8"))
+        groups = json.loads((self.run_dir / "result/05_citing_candidates.json").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(ValueError, "快照与 DSH"):
+            replay_snapshot(groups, [row], source.parent, "other")
+        first, second = row["occurrences"]
+        second["excerpt"] = "obsolete"
+        second["classification"] = first["classification"]
+        replayed, = replay_snapshot(groups, [row], source.parent, RID)
+        recovered, changed = replayed["occurrences"]
+        self.assertEqual(recovered["classification"], first["classification"])
+        self.assertNotIn("classification", changed)
+        self.assertNotEqual(changed["excerpt"], "obsolete")
+        row["fulltext"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "指纹"):
+            replay_snapshot(groups, [row], source.parent, RID)
 
 
 class TestProtocol(unittest.IsolatedAsyncioTestCase):
@@ -205,6 +308,8 @@ class TestProtocol(unittest.IsolatedAsyncioTestCase):
 
                 page = await invoke("list_fulltext_tasks")
                 self.assertEqual(page["tasks"][0]["task_id"], TASK)
+                batch = await invoke("list_fulltext_tasks", adaptive=True, limit=30)
+                self.assertEqual(batch["tasks"][0]["task_id"], TASK)
                 fetch = await invoke("fetch_fulltext", task_id=TASK)
                 self.assertEqual(fetch["fulltext"]["page_count"], 14)
                 original = await invoke("locate_citation", task_id=TASK)
@@ -216,15 +321,22 @@ class TestProtocol(unittest.IsolatedAsyncioTestCase):
                                        evidence_key=hit["evidence_key"], radius=800)
                     self.assertTrue(ctx["grouped"])
                     self.assertIn(ctx["page"], [2, 3])
-                    saved = await invoke("record_citation_evidence", **answer(ctx))
+                    saved = await invoke("record_citation_evidence", **answer(ctx), group_labels=["background_mention"])
                     self.assertEqual(saved["status"], "needs_review")
+                batch = await invoke("list_fulltext_tasks", adaptive=True, limit=30)
+                self.assertEqual(batch["tasks"], [])
+                self.assertEqual(batch["progress"][0]["status"], "queue_exhausted")
+                self.assertEqual(batch["progress"][0]["supported_pairs"], 0)
                 export = await invoke("finish_fulltext_review", reason="两处合引均保留人工核验")
                 self.assertEqual((export["status"], export["needs_review"]), ("review_needed", 2))
                 folder = Path(export["export_dir"])
                 calls = (folder / "tool_calls.jsonl").read_text(encoding="utf-8").splitlines()
-                self.assertEqual(len(calls), 9)
+                self.assertEqual(len(calls), 11)
                 row = json.loads((folder / "citation_evidence.jsonl").read_text(encoding="utf-8"))
                 self.assertEqual(row["run_id"], RID)
+                for hit in row["occurrences"]:
+                    self.assertEqual(hit["classification"]["group_labels"], ["background_mention"])
+                    self.assertEqual(hit["labels"], [])
                 self.assertTrue((folder / row["fulltext"]["local_file"]).is_file())
                 self.assertTrue(any(s["policy"] == "mcp_request" for s in row["decision_trace"]))
                 self.assertEqual(len((folder / "followup_contexts.jsonl").read_text(encoding="utf-8").splitlines()), 2)
