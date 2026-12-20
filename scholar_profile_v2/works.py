@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any, Iterable
 
 from .models import ScholarIdentity, WorkRecord
+from .openalex_limits import OpenAlexPause
 from .providers import DblpProvider, OpenAlexProvider
 from .utils import (
     normalize_doi,
@@ -234,6 +235,8 @@ class WorkCatalogBuilder:
         if identity.openalex_id:
             try:
                 records.extend(self.openalex.iter_works(identity.openalex_id, max_works=max_works))
+            except OpenAlexPause:
+                raise
             except Exception as error:
                 diagnostics.append(
                     {"provider": "openalex", "error": f"{type(error).__name__}: {error}"[:500]}

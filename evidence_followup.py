@@ -572,6 +572,36 @@ EVIDENCE_TERMS = re.compile(
 )
 
 
+# Navigation hints only. Following a link still requires a normal, budgeted source read.
+LANGUAGE_LABEL = re.compile(
+    r"(?:English(?:\s+(?:version|site))?|EN|中文(?:版)?|简体中文|繁體中文|日本語|한국어|"
+    r"Deutsch|Français|Español|Italiano|Português)", re.I
+)
+
+
+def language_links(page, base, domain):
+    links = []
+    for node in page.select("link[rel~=alternate][hreflang][href],a[href]"):
+        label = node.get_text(" ", strip=True).strip("[]()【】 ")
+        if not (node.get("hreflang") or LANGUAGE_LABEL.fullmatch(label)):
+            continue
+        try:
+            url = urljoin(base, node["href"].strip()).split("#", 1)[0]
+        except ValueError:
+            continue
+        if (url.startswith("https://") and under_domain(official_host(url), domain)
+                and url != base.split("#", 1)[0] and url not in links):
+            links.append(url)
+    return links[:6]
+
+
+def contact_emails(text):
+    # Only explicit addresses or bracketed obfuscation. Do not infer a mailbox from a name.
+    text = re.sub(r"\s*(?:\[at\]|\(at\))\s*", "@", text.casefold())
+    text = re.sub(r"\s*(?:\[dot\]|\(dot\))\s*", ".", text)
+    return set(re.findall(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b", text))
+
+
 def preview_honor_source(ctx, author, url, *, profiles=(), awarding_organization="",
                          publishing_organization="", official_linking_url=""):
     audit = {"reason": "publisher_unconfirmed", "official": False, "readable": False, "blocks": []}
@@ -594,6 +624,7 @@ def preview_honor_source(ctx, author, url, *, profiles=(), awarding_organization
                         matches.append(("pdf_line", {"page_number": page_number, "line": number}, text))
         else:
             page = BeautifulSoup(response.text, "html.parser")
+            audit["language_links"] = language_links(page, response.url, audit["publisher_domain"])
             audit["source_orcids"] = sorted({identifier(a["href"]) for a in page.select("a[href]")
                                              if official_host(a["href"]) == "orcid.org"
                                              and ORCID.fullmatch(identifier(a["href"]))})
@@ -634,6 +665,19 @@ def preview_honor_source(ctx, author, url, *, profiles=(), awarding_organization
         # Show nearby section titles (often only a cohort year) and PDF affiliations.
         # They are selectable evidence, never an assertion of who received an award.
         selected = [entry[2] for entry in sorted(ranked)[:12]]
+        if audit["format"] == "html":
+            # A publication list can fill the preview with coauthors. Keep the original
+            # block numbers, but make space for the profile and its own award statement.
+            focus = {}
+            for i, (kind, loc, text) in enumerate(matches[:24]):
+                slot = ("heading" if kind == "h1" else
+                        "contact" if contact_emails(text) or ORCID.search(text) else
+                        "honor" if EVIDENCE_TERMS.search(text) else None)
+                if slot and slot not in focus:
+                    focus[slot] = {"id": f"b{i+1}", "kind": kind, **loc, "text": text[:1800]}
+            priority = list(focus.values())
+            ids = {b["id"] for b in priority}
+            selected = priority + [b for b in selected if b["id"] not in ids]
         selected_ids = {b["id"] for b in selected}
         for pos, (kind, locator, text) in enumerate(matches):
             if not any(has_phrase(text, term) for term in terms):

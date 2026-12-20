@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import requests
 
 from .config import HostPolicy, PipelineConfig
+from .openalex_limits import check_openalex
 from .store import StateStore
 from .utils import stable_hash
 
@@ -140,14 +141,20 @@ class CachedHttpClient:
         max_bytes: int = 30 * 1024 * 1024,
     ) -> CachedResponse:
         params = {key: value for key, value in (params or {}).items() if value is not None}
-        encoded = urlencode(sorted((str(key), str(value)) for key, value in params.items()))
+        host = urlsplit(url).hostname or "default"
+        # OpenAlex public records are identical across keys. Keep pre-key cache hits
+        # while preserving every query parameter that affects the result.
+        public_data = host == "api.openalex.org" and urlsplit(url).path.lstrip("/").partition("/")[0] in {
+            "authors", "works", "institutions"
+        }
+        encoded = urlencode(sorted((str(key), str(value)) for key, value in params.items()
+                                   if not (public_data and key == "api_key")))
         cache_key = stable_hash({"method": "GET", "url": url, "query": encoded})
         cached = self.store.get_http(cache_key)
         if cached:
             return CachedResponse(from_cache=True, **cached)
 
         stale = self.store.get_http(cache_key, allow_stale=True)
-        host = urlsplit(url).hostname or "default"
         ttl = self.config.cache_ttl_seconds if ttl_seconds is None else ttl_seconds
         last_error: Exception | None = None
 
@@ -161,12 +168,22 @@ class CachedHttpClient:
                     lease_seconds=max(180, self.config.request_timeout_seconds * 3),
                 ):
                     response = self._session().get(url, params=params, headers=headers, timeout=self.config.request_timeout_seconds, stream=True)
+                    if host == "api.openalex.org" and response.status_code in {401, 429}:
+                        try:
+                            payload = response.json()
+                        except ValueError:
+                            payload = None
+                        finally:
+                            response.close()
+                        check_openalex(response.status_code, response.headers, payload,
+                                       last_attempt=attempt == self.config.request_retries)
                     if response.status_code in {429, 500, 502, 503, 504}:
                         if attempt < self.config.request_retries:
                             delay = self._retry_after(dict(response.headers), attempt)
                             response.close()
                             raise _RetryRequest(delay)
                     if response.status_code >= 400:
+                        response.close()
                         raise HttpError(
                             f"HTTP {response.status_code} for {self._redact_url(response.url)}",
                             status=response.status_code,
@@ -213,7 +230,9 @@ class CachedHttpClient:
             return CachedResponse(from_cache=True, **stale)
         if isinstance(last_error, HttpError):
             raise last_error
-        raise HttpError(f"Request failed for {url}: {last_error}", url=url)
+        # requests exceptions may embed the complete query (including api_key).
+        safe_url = self._redact_url(url)
+        raise HttpError(f"Request failed for {safe_url}: {type(last_error).__name__}", url=safe_url) from None
 
     def get_json(self, url: str, **kwargs: Any) -> Any:
         response = self.get(url, **kwargs)

@@ -11,6 +11,7 @@ from .models import (
     IdentityStatus,
     ScholarIdentity,
 )
+from .openalex_limits import OpenAlexPause
 from .providers import DblpProvider, OpenAlexProvider
 from .utils import (
     normalize_openalex_id,
@@ -96,6 +97,8 @@ class IdentityResolver:
             provider_errors.append(f"DBLP unavailable: {type(error).__name__}: {error}"[:500])
         try:
             openalex_candidates = self._openalex_candidates(query_name, hints, limit)
+        except OpenAlexPause:
+            raise
         except Exception as error:
             openalex_candidates = []
             provider_errors.append(f"OpenAlex unavailable: {type(error).__name__}: {error}"[:500])
@@ -377,6 +380,8 @@ class IdentityResolver:
                 candidate = openalex_candidates[index]
                 try:
                     samples = sample_method(candidate.provider_id, 60)
+                except OpenAlexPause:
+                    raise
                 except Exception:
                     continue
                 enriched_openalex[index] = replace(

@@ -2,7 +2,8 @@
 
 import asyncio
 from dataclasses import asdict, is_dataclass
-from datetime import date
+from datetime import date, datetime, timezone
+from hashlib import sha256
 from enum import Enum
 import json
 import os
@@ -12,13 +13,15 @@ import sys
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from dotenv import dotenv_values
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from integrations.configure_openalex import load_mcp_key
+from run_guard import busy_result, try_claim
+from scholar_profile_v2.openalex_limits import OpenAlexPause
 from staged_retrieval import StagedRun, author_screening_coverage, dynamic_honor_coverage, honor_source_coverage
 RUNS = ROOT / "runs" / "dsh"
 MCP = FastMCP("nlp-lab")
@@ -46,8 +49,10 @@ def run_summary(run_id):
     return {
         "run_id": run_id,
         "status": state["status"],
+        **progress_fields(run_dir, state),
         "nonoverlap_coverage": {k: v for k, v in investigation.get("progress", {}).items()
-                                if k not in {"next_leads", "unsearched_options_by_target"}},
+                                if "nonoverlap" in k},
+        "pending_priority_reviews": investigation.get("progress", {}).get("priority_reviews", []),
         "stop_basis": investigation.get("stop_basis"),
         "identity_status": identity.get("status"),
         "scholar": (identity.get("identity") or {}).get("display_name"),
@@ -156,9 +161,20 @@ async def run_scholar_retrieval(
 
 
 @MCP.tool()
-def get_retrieval_summary(run_id: str) -> dict:
-    """Read the summary and artifact locations for an existing retrieval run."""
-    return run_summary(run_id)
+async def get_retrieval_summary(run_id: str, wait_seconds: Annotated[int, Field(ge=0, le=30)] = 0) -> dict:
+    """Read progress. On in_progress poll with wait_seconds=20. On paused check resumable."""
+    directory = staged_run(run_id).directory
+    if not directory.is_dir():
+        raise ValueError("run not found")
+    deadline = asyncio.get_running_loop().time() + wait_seconds
+    while True:
+        with try_claim(directory) as idle:
+            if idle:
+                break
+        if asyncio.get_running_loop().time() >= deadline:
+            return {**busy_result(directory), **progress_fields(directory)}
+        await asyncio.sleep(0.25)
+    return await asyncio.to_thread(run_summary, run_id)
 
 
 class RepresentativeChoice(BaseModel):
@@ -191,12 +207,72 @@ def staged_run(run_id):
     return StagedRun(directory, cache, write_run_json)
 
 
+def _auth_scope():
+    # Only used locally to invalidate a pause after a credential change.
+    key = os.environ.get("OPENALEX_API_KEY", "")
+    return sha256(key.encode()).hexdigest() if key else "anonymous"
+
+
+def progress_fields(directory, status=None):
+    progress = read_json(directory / "author_progress.json")
+    result = {"author_progress": progress} if progress else {}
+    if status and status.get("status") == "paused":
+        retry = status["retry_at"]
+        scope = _auth_scope()
+        ready = (scope != "anonymous" and scope != status["auth_scope"]) or (
+            bool(retry) and datetime.now(timezone.utc) >= datetime.fromisoformat(retry))
+        result.update(stage=status["stage"], reason=status["reason"], retry_at=retry,
+                      resume_tool=status["resume_tool"], resumable=ready,
+                      next_action=("Resume the saved stage with this run_id." if ready else
+                                   "Stop here. Report the run_id and pause reason. Do not retry or create a run."))
+    return result
+
+
 def run_stage(run_id, operation, *args):
     run = staged_run(run_id)
-    if not run.state_path.is_file():
+    if operation != "start" and not run.state_path.is_file():
         raise ValueError("use a run_id issued by resolve_identity")
-    with run.exclusive():
-        return getattr(run, operation)(*args)
+    if operation == "start":
+        run.directory.mkdir(parents=True, exist_ok=False)
+    path = run.directory / "status.json"
+    with try_claim(run.directory) as claimed:
+        if not claimed:
+            return {**busy_result(run.directory), **progress_fields(run.directory)}
+        status = read_json(path) or {}
+        if status.get("status") == "paused":
+            fields = progress_fields(run.directory, status)
+            if not fields["resumable"]:
+                return {"run_id": run_id, "status": "paused", **fields}
+            write_run_json(path, {"status": run.state()["stage"]})
+        try:
+            return getattr(run, operation)(*args)
+        except OpenAlexPause as error:
+            tool = {"start": "resolve_identity", "resolve": "resolve_identity",
+                    "search": "search_citing_works", "read_author_source": "read_citing_author_source",
+                    "plan_author_search": "plan_citing_author_search",
+                    "verify_author_evidence": "verify_citing_author_evidence",
+                    "verify_honor": "verify_citing_author"}.get(operation, operation)
+            status = {"status": "paused", "stage": run.state()["stage"], "reason": error.reason,
+                      "retry_at": error.retry_at, "auth_scope": _auth_scope(), "resume_tool": tool}
+            write_run_json(path, status)
+            return {"run_id": run_id, "status": "paused", **progress_fields(run.directory, status)}
+
+
+# Return control before DSH's 310 s deadline. The worker retains the OS claim
+# until it actually finishes, even if the caller cancels its asyncio task.
+LONG_STAGE_SECONDS = 270
+_PENDING = set()
+
+
+async def long_stage(run_id, operation, *args):
+    task = asyncio.create_task(asyncio.to_thread(run_stage, run_id, operation, *args))
+    _PENDING.add(task)
+    task.add_done_callback(_PENDING.discard)
+    done, _ = await asyncio.wait({task}, timeout=LONG_STAGE_SECONDS)
+    if done:
+        return task.result()
+    directory = RUNS / run_id
+    return {**busy_result(directory), **progress_fields(directory)}
 
 
 def decision_reason(reason):
@@ -215,8 +291,14 @@ async def resolve_identity(
     citation_limit: int | None = None,
     min_citation_candidates: int | None = None,
     research_focus: str = "",
+    run_id: str = "",
 ) -> dict:
-    """Start a staged investigation; return identity evidence, ambiguities and next actions."""
+    """Start an investigation. For identity_pending, pass only the existing run_id to resume."""
+    if run_id:
+        if any((input_config, scholar_name, affiliation, homepage, research_focus)) or any(
+                value is not None for value in (representative_limit, citation_limit, min_citation_candidates)):
+            raise ValueError("resume identity using run_id alone")
+        return await long_stage(run_id, "resolve")
     if input_config and any((scholar_name, affiliation, homepage)):
         raise ValueError("use either input_config or inline scholar information")
     if input_config:
@@ -245,8 +327,7 @@ async def resolve_identity(
         raise ValueError("min_citation_candidates must be between zero and citation_limit")
     if research_focus:
         config["research_focus"] = decision_reason(research_focus)
-    run = staged_run(uuid4().hex)
-    return await asyncio.to_thread(run.start, config, input_dir)
+    return await long_stage(uuid4().hex, "start", config, input_dir)
 
 
 @MCP.tool()
@@ -262,7 +343,7 @@ async def check_identity(run_id: str, strategy: Literal["homepage_publications",
 @MCP.tool()
 async def list_representative_candidates(run_id: str) -> dict:
     """Get a shortlist of attributed works, scores, years and abstracts for a confirmed scholar."""
-    return await asyncio.to_thread(run_stage, run_id, "list_representative_candidates")
+    return await long_stage(run_id, "list_representative_candidates")
 
 
 @MCP.tool()
@@ -274,8 +355,8 @@ async def select_representatives(run_id: str, choices: list[RepresentativeChoice
 
 @MCP.tool()
 async def search_citing_works(run_id: str) -> dict:
-    """Fetch and initially rank citing works; return optional author and source choices for follow-up."""
-    return await asyncio.to_thread(run_stage, run_id, "search")
+    """Rank citing works. Check priority_reviews first, including recurring original coauthors."""
+    return await long_stage(run_id, "search")
 
 
 @MCP.tool()
@@ -296,7 +377,9 @@ async def list_citing_authors(run_id: str, target_work_id: str,
 
 @MCP.tool()
 async def list_investigation_leads(run_id: str, offset: Annotated[int, Field(ge=0)] = 0) -> dict:
-    """At offset 0 review non-overlap evidence gaps and live next_leads. Page through the full pool and URL budget."""
+    """At offset 0 inspect priority_reviews, coverage across all works, next_leads and remaining budget.
+    Investigate key recurring authors regardless of shared authorship. Overlap affects scoring only.
+    """
     return await asyncio.to_thread(run_stage, run_id, "investigation_leads", offset)
 
 
@@ -317,7 +400,12 @@ async def read_citing_author_source(
     run_id: str, target_work_id: str, author_id: str, source_url: str, search_query: str,
     publishing_organization: str = "", awarding_organization: str = "", official_linking_url: str = "",
 ) -> dict:
-    """Read a URL found during this run and return original evidence blocks or a specific next action."""
+    """Return numbered evidence blocks and language_links from the current source.
+
+    For a name in another script, read the matching language version with this tool.
+    New URLs count toward the same budget. If reserved_for_priority_reviews is returned,
+    investigate those authors first. No page was fetched or charged for the blocked request.
+    """
     return await asyncio.to_thread(
         run_stage, run_id, "read_author_source", target_work_id, author_id, source_url,
         decision_reason(search_query), publishing_organization, awarding_organization, official_linking_url,
@@ -334,7 +422,7 @@ class HonorJudgment(BaseModel):
     identity_reason: str = Field(min_length=1, max_length=500, description="Explain the link to this citing author using the provided identity anchors, and any homonym risks.")
     year_reason: str = Field(min_length=1, max_length=500, description="Explain which text dates this award or why the year is unknown.")
     honor_category: Literal["distinction", "other_award"] = Field(description="Society Fellow, academy member or medal vs other academic award.")
-    identity_block_ids: list[str] = Field(default_factory=list, description="Only for an additional identity_source_ref, cite name and alias blocks on that official profile.")
+    identity_block_ids: list[str] = Field(default_factory=list, description="For identity_source_ref, select the bilingual name block or the alternate profile's name and matching institutional email.")
 
 
 @MCP.tool()
@@ -343,7 +431,13 @@ async def verify_citing_author_evidence(
     award_year: Annotated[int, Field(ge=1900, le=2100)] | None, reason: str,
     judgment: HonorJudgment, identity_source_ref: str = "", author_alias: str = "",
 ) -> dict:
-    """Submit your semantic judgment about one claim. Use verbatim quotes. Explain why the honor belongs to the recipient in reason. Include every supporting block (name, affiliation, title, year). A null year remains unknown. Unresolved verdicts never score."""
+    """Submit one claim with verbatim quotes. Explain why the recipient holds the honor.
+
+    Include every supporting block (name, affiliation, title, year). For a different name
+    use author_alias=recipient_quote. Cite paired names or both language versions' names
+    and matching personal email via identity_source_ref and judgment.identity_block_ids.
+    A null year remains unknown. Unresolved verdicts never score.
+    """
     return await asyncio.to_thread(
         run_stage, run_id, "verify_author_evidence", source_ref, block_ids, decision_reason(honor),
         award_year, decision_reason(reason), identity_source_ref, author_alias, judgment.model_dump(),
@@ -384,9 +478,10 @@ async def finish_scholar_retrieval(
     run_id: str, reason: str,
     stop_basis: Literal["auto", "diminishing_returns", "blocked", "user_scope"] = "auto",
 ) -> dict:
-    """Finish or review unused budget and non-overlap leads. review_needed means the run is still open.
-    Use user_scope only if the user explicitly limited or cancelled investigation. After review, continue
-    searching or explicitly justify diminishing_returns or blocked using the remaining opportunities.
+    """Finish or review remaining authors. review_needed means the run is still open.
+    Resolve priority_reviews by verifying claims or documenting an actual unsuccessful search.
+    A page view or search plan is insufficient. Use user_scope only for an explicit user limit.
+    For other leads, continue or justify diminishing_returns or blocked after reviewing them.
     """
     result = await asyncio.to_thread(run_stage, run_id, "finish", decision_reason(reason), stop_basis)
     return result if isinstance(result, dict) else run_summary(run_id)
@@ -394,6 +489,5 @@ async def finish_scholar_retrieval(
 
 if __name__ == "__main__":
     # DSH 启动的 stdio 服务可能没有继承终端的环境变量。
-    if key := dotenv_values(ROOT / ".env").get("OPENALEX_API_KEY"):
-        os.environ.setdefault("OPENALEX_API_KEY", key)
+    load_mcp_key()
     MCP.run(transport="stdio")

@@ -6,11 +6,13 @@ import json
 import os
 import re
 import sys
-from urllib.error import URLError
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from citation_screening import HONOR_WEIGHT, identifier, rank_candidates
+from scholar_profile_v2.openalex_limits import check_openalex
 
 
 OPENALEX_WORKS = "https://api.openalex.org/works"
@@ -75,8 +77,21 @@ def openalex_json(url, params=None):
     if api_key:
         params["api_key"] = api_key
     request_url = f"{url}?{urlencode(params)}" if params else url
-    with urlopen(request_url, timeout=20) as response:
-        return json.load(response), public_url
+    for attempt in range(4):
+        try:
+            with urlopen(request_url, timeout=20) as response:
+                return json.load(response), public_url
+        except HTTPError as error:
+            if error.code not in (401, 429):
+                raise
+            try:
+                payload = json.load(error)
+            except ValueError:
+                payload = None
+            finally:
+                error.close()
+            delay = check_openalex(error.code, error.headers, payload, last_attempt=attempt == 3)
+            time.sleep(delay if delay is not None else 2 ** attempt)
 
 
 def rank_candidate_pool(candidates, target_metadata, honors, limit, previous=(), *, honor_weight=HONOR_WEIGHT,

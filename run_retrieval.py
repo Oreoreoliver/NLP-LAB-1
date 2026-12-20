@@ -133,7 +133,8 @@ def collect_verified_catalog(args, ctx, decision):
                     lookup = {"provider": "openalex_work", "work_id": work_id}
                     diagnostics.append(lookup)
                     try:
-                        record = http.get_json(f"{openalex.BASE_URL}/works/{work_id}")
+                        auth = {"params": {"api_key": config.openalex_api_key}} if config.openalex_api_key else {}
+                        record = http.get_json(f"{openalex.BASE_URL}/works/{work_id}", **auth)
                     except ctx.http_error as lookup_error:
                         lookup["error"] = str(lookup_error)
                         continue

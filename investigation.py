@@ -56,49 +56,90 @@ def overlaps(row):
     return row["target_author_present"] or row["original_coauthor_present"]
 
 
+def priority_reviews(registry, events):
+    """Find recurring authors who lead on breadth, distinct papers, or both.
+
+    Compute the group before removing completed cases. Finishing one author must
+    not turn every other person in the pool into a mandatory check in turn.
+    """
+    read = {e["author_id"] for e in events if e.get("action") == "read_citing_author_source"}
+    decided = {e["author_id"] for e in events if e.get("action") in {
+        "verify_discovered_honor", "record_citing_author_search"}}
+    repeated = []
+    best_count = defaultdict(int)
+    for person in registry.get("authors", []):
+        targets = person.get("targets", {})
+        if len(targets) < 2 or person.get("identity_conflict"):
+            continue
+        papers = {p for link in targets.values() for p in link["citing_work_ids"]}
+        if len(papers) < 2:
+            continue
+        repeated.append((person, len(papers)))
+        best_count[len(targets)] = max(best_count[len(targets)], len(papers))
+    # A group survives only if no broader group has as many distinct papers.
+    frontier = set()
+    previous = 0
+    for breadth, count in sorted(best_count.items(), reverse=True):
+        if count > previous:
+            frontier.add((breadth, count))
+            previous = count
+    pending = []
+    for person, count in repeated:
+        links = person["targets"]
+        if (len(links), count) not in frontier or decided.intersection(person["identifiers"]):
+            continue
+        best = max(links, key=lambda t: links[t]["max_relevance"])
+        pending.append({
+            "author_id": links[best]["author_ids"][0], "name": person["name"],
+            "target_work_id": best, "target_count": len(links), "paper_count": count,
+            "status": "needs_judgment" if read.intersection(person["identifiers"]) else "needs_search",
+        })
+    return sorted(pending, key=lambda x: (-x["target_count"], -x["paper_count"], x["author_id"]))
+
+
 def investigation_progress(registry, relationships, queues, events):
-    """Recommend the best remaining options for each gap. Never infer success from a search."""
+    """Select authors from the whole pool. Compute authorship overlap only for the audit."""
     targets = {q["target_work_id"] for q in queues}
-    available = {(r["target_work_id"], r["citing_work_id"]) for r in relationships if not overlaps(r)}
-    verified = available.intersection(
-        (q["target_work_id"], p["citing_work_id"]) for q in queues for p in q.get("important_scholar_citations", []))
-    relevance = {(q["target_work_id"], p["citing_work_id"]): p["screening"]["relevance"]
-                 for q in queues for p in q.get("candidates", []) + q.get("outside_budget", [])}
-    missing = targets - {t for t, _ in verified}
-    searched = {e["author_id"] for e in events if e["action"] in {
+    important = {(q["target_work_id"], p["citing_work_id"])
+                 for q in queues for p in q.get("important_scholar_citations", [])}
+    missing = targets - {t for t, _ in important}
+    external = {(r["target_work_id"], r["citing_work_id"]) for r in relationships if not overlaps(r)}
+    verified_external = important & external
+    external_targets = {t for t, _ in verified_external}
+    searched = {e["author_id"] for e in events if e.get("action") in {
         "read_citing_author_source", "verify_discovered_honor", "record_citing_author_search"}
         and e["outcome"] != "search_unavailable"}
-    touched = set()
+    touched_external = set()
     options = defaultdict(list)
     for person in registry["authors"]:
         links = person["targets"]
-        papers = {t: [(t, w) for w in link["citing_work_ids"] if (t, w) in available]
-                  for t, link in links.items()}
-        eligible = {t for t, pairs in papers.items() if pairs}
         if searched.intersection(person["identifiers"]):
-            touched.update(eligible)
+            touched_external.update(t for t, link in links.items()
+                                    if any((t, p) in external for p in link["citing_work_ids"]))
             continue
-        if person["identity_conflict"] or not eligible:
+        if person["identity_conflict"]:
             continue
         h = max(((p.get("summary_stats") or {}).get("h_index") or 0 for p in person["profiles"]), default=0)
+        eligible = {t for t, link in links.items() if t in targets and link["citing_work_ids"]}
         for t in sorted(eligible):
             options[t].append({
                 "target_work_id": t, "author_id": links[t]["author_ids"][0], "name": person["name"],
-                "h_index": h, "relevance": max(relevance.get(pair, 0.) for pair in papers[t]),
-                "nonoverlap_papers": len(papers[t]), "open_targets": sorted(eligible & missing),
+                "h_index": h, "relevance": links[t]["max_relevance"],
+                "paper_count": len(set(links[t]["citing_work_ids"])), "open_targets": sorted(eligible & missing),
             })
-    # A single scholar may cover several gaps. Offer choices by record and relevance,
-    # leaving the full paginated pool available and the search decision to the model.
+    # Offer both lenses for every target, with uncovered works first.
     choices = {}
-    for target in sorted((missing & options.keys()) or options.keys()):
+    for target in sorted(options, key=lambda t: (t not in missing, t)):
         for primary, secondary in (("h_index", "relevance"), ("relevance", "h_index")):
             lead = min(options[target], key=lambda x: (
-                -x[primary], -len(x["open_targets"]), -x[secondary], -x["nonoverlap_papers"], x["author_id"]))
+                -x[primary], -len(x["open_targets"]), -x[secondary], -x["paper_count"], x["author_id"]))
             choices.setdefault(lead["author_id"], lead)
-    return {"without_nonoverlap_evidence": sorted(missing),
-            "without_nonoverlap_search": sorted(targets - touched),
-            "nonoverlap_verified_pairs": len(verified),
-            "nonoverlap_verified_targets": len(targets - missing),
+    return {"without_nonoverlap_evidence": sorted(targets - external_targets),
+            "without_nonoverlap_search": sorted(targets - touched_external),
+            "nonoverlap_verified_pairs": len(verified_external),
+            "nonoverlap_verified_targets": len(external_targets),
+            "without_verified_evidence": sorted(missing),
+            "priority_reviews": priority_reviews(registry, events),
             "unsearched_options_by_target": {t: len(options.get(t, [])) for t in sorted(targets)},
             "next_leads": list(choices.values())}
 
@@ -125,13 +166,13 @@ def build_leads(registry, relationships):
                 "identity_conflict": item["identity_conflict"]}
         all_rows.append(lead)
         for t, link in targets.items():
-            per_target[t].append((lead, link["max_relevance"], link["author_ids"][0], t))
+            per_target[t].append((lead, link["max_relevance"], link["author_ids"][0]))
 
     def round_robin(academic):
         def priority(pair):
-            l, rel, _, target = pair
+            l, rel, _ = pair
             key = (-l["h_index"], -rel) if academic else (-rel, -l["h_index"])
-            return (l["identity_conflict"], target not in l["nonoverlap_targets"], *key, l["author_id"])
+            return (l["identity_conflict"], *key, l["author_id"])
         columns = [sorted(entries, key=priority) for entries in per_target.values()]
         for group in zip_longest(*columns):
             for target, pair in zip(per_target, group):
@@ -140,8 +181,8 @@ def build_leads(registry, relationships):
 
     def global_order(repeated):
         def priority(l):
-            signal = (len(l["nonoverlap_targets"]), l["papers_without_detected_overlap"], l["h_index"])
-            return (l["identity_conflict"], not l["nonoverlap_targets"], *(-s for s in (signal if repeated else signal[::-1])), l["author_id"])
+            signal = (l["target_count"], l["paper_count"], l["h_index"])
+            return (l["identity_conflict"], *(-s for s in (signal if repeated else signal[::-1])), l["author_id"])
         for l in sorted(all_rows, key=priority):
             if not repeated or (l["target_count"] > 1 and l["paper_count"] > 1):
                 yield l, l["target_work_id"], l["author_id"]

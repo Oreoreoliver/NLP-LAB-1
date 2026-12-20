@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 import re
 import shutil
-import sqlite3
 from uuid import uuid4
+
+from run_guard import busy_result, try_claim
 
 from .classifier import check, validate_reply, verify_source
 from .fulltext_tools import FulltextTools
@@ -315,15 +316,13 @@ def dispatch(runs, run_id, operation, *, download=False, **kwargs):
     check(run.parent == root and run.name == run_id and (run / "status.json").is_file(), "检索运行不存在")
     for name in ("result", "pdf", "module3_mcp"):
         check((run / name).resolve().parent == run, "运行目录越界")
-    lock = sqlite3.connect(run / "stages.sqlite3", timeout=120)
-    try:
-        lock.execute("BEGIN IMMEDIATE")
+    with try_claim(run) as claimed:
+        if not claimed:
+            return busy_result(run)
         review = Review(run, download)
         review.state["calls"].append({"run_id": run_id, "at": now(), "operation": operation,
                                       "download": download, "arguments": kwargs})
         result = getattr(review, operation)(**kwargs)
         save(review.state_file, review.state)
         return {"run_id": run_id, **result}
-    finally:
-        lock.close()
 

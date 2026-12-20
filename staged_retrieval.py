@@ -1,16 +1,18 @@
 """Persisted stages for model-directed scholar retrieval."""
 
 from collections import Counter
-from contextlib import contextmanager
 from pathlib import Path
 import json
 import re
-import sqlite3
 from types import SimpleNamespace
 from urllib.error import URLError
 from uuid import uuid4
 
-from investigation import audit_claims, build_leads, investigation_progress, overlaps, relations, validate_handoff
+from scholar_profile_v2.utils import stable_hash
+from scholar_profile_v2.openalex_limits import OpenAlexPause
+from investigation import (
+    audit_claims, build_leads, investigation_progress, overlaps, priority_reviews, relations, validate_handoff,
+)
 from claim_scope import selected_proves
 from semantic_review import institutional_names, verify_model_judgment
 from citation_screening import HONOR_WEIGHT, identifier, load_citation_scoring, honor_category
@@ -24,6 +26,36 @@ from run_retrieval import collect_verified_catalog, load_screening_config, open_
 
 def read_json(path, default=None):
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+
+
+def identity_followup(reason, record, identity_record, pages_left):
+    """Report what the model can repair, without opening pages or assigning an honor."""
+    actions = {
+        "identity_unconfirmed": "Use read_citing_author_source on a linked language version or bilingual "
+            "official profile. Prefer the version with the publication name and honor together. Otherwise "
+            "submit author_alias, identity_source_ref and judgment.identity_block_ids with the name evidence.",
+        "identity_profile_unconfirmed": "Use a same-author institutional profile. Pass identity_source_ref and "
+            "select the profile's name and alias or matching ORCID in judgment.identity_block_ids. "
+            "If it shows only an unrelated spelling, look for a bilingual profile.",
+        "unbound_alias": "Set author_alias to the exact recipient_quote. Cite both names together on a "
+            "profile or select both linked language profiles' headings and matching personal email.",
+        "ambiguous_identity": "A namesake has the same affiliation. Select a matching ORCID for the recipient.",
+        "affiliation_not_in_selected_blocks": "Select the recipient's full institution or ORCID on the roster, "
+            "or look for the honor on the author's own institutional profile.",
+    }
+    if reason not in actions:
+        return None
+    result = {"source_ref": record["source_ref"], "next_action": actions[reason],
+              "remaining_source_pages": pages_left, "language_links": record.get("language_links", [])}
+    if identity_record:
+        result["identity_source_ref"] = identity_record["source_ref"]
+        result["identity_language_links"] = identity_record.get("language_links", [])
+        result["identity_heading_ids"] = [b["id"] for b in identity_record["blocks"]
+                                          if b["kind"] in {"h1", "h2", "h3"}]
+    if pages_left == 0:
+        result["next_action"] = ("No new URLs left. Use previously read blocks only or leave unresolved. "
+                                 "Check the name, affiliation and judgment.identity_block_ids.")
+    return result
 
 
 def dynamic_honor_coverage(checks):
@@ -46,6 +78,19 @@ def honor_source_coverage(checks):
     reasons = Counter(event["source_check"]["reason"] for event in checks if event.get("source_check"))
     return {"distinct_sources": len(by_url), "official_sources": sum(v["official"] for v in by_url.values()),
             "readable_sources": sum(v["readable"] for v in by_url.values()), "outcomes": dict(reasons)}
+
+
+PRIORITY_ACTION = (
+    "Resolve priority_reviews using verify_citing_author_evidence or document a real unsuccessful "
+    "search with record_citing_author_search. Opening a page alone is insufficient. Use existing "
+    "sources if no URL budget remains. Authorship overlap affects citation scoring only."
+)
+
+
+def author_view(progress):
+    """Keep post-verification overlap statistics out of the model's choice of people."""
+    return {key: progress[key] for key in ("priority_reviews", "next_leads",
+            "without_verified_evidence", "unsearched_options_by_target") if key in progress}
 
 
 def author_review_keys(author):
@@ -142,17 +187,6 @@ class StagedRun:
         self.state_path = directory / "staged.json"
         self.events_path = self.result / "06_decisions.json"
 
-    @contextmanager
-    def exclusive(self):
-        # A per-run SQLite lock serializes mutations even across MCP processes.
-        lock = sqlite3.connect(self.directory / "stages.sqlite3", timeout=120)
-        try:
-            lock.execute("BEGIN IMMEDIATE")
-            yield
-            lock.commit()
-        finally:
-            lock.close()
-
     def state(self):
         state = read_json(self.state_path)
         if state is None:
@@ -206,7 +240,13 @@ class StagedRun:
         self.result.mkdir(parents=True, exist_ok=False)
         self.write(self.result / "input.json", config)
         self.write(self.events_path, [])
+        self.transition(state, "identity_pending")
+        return self.resolve()
+
+    def resolve(self):
+        state = self.require("identity_pending")
         args = self.settings(state)
+        config = args.input_data
         ctx = open_context(args)
         decision = ctx.resolver.resolve(config["name"], ctx.hints_type(**config["hints"]),
                                         ctx.config.max_identity_candidates)
@@ -297,8 +337,10 @@ class StagedRun:
         if minimum:
             available = []
             for work in scored:
-                result = self.query(args, work.openalex_id, work.title, work.abstract,
-                                    identity.openalex_id or identity.orcid)
+                # Coverage can span many queries. Keep this run's completed pools on resume.
+                pool = read_json(self.result / f"pool_{work.openalex_id}.json")
+                result = pool["initial_ranking"] if pool else self.query(
+                    args, work.openalex_id, work.title, work.abstract, identity.openalex_id or identity.orcid)
                 count = result.get("returned_count")
                 meets_minimum = count is not None and count >= minimum
                 coverage.append({"work_id": work.openalex_id, "count": count, "eligible": meets_minimum})
@@ -408,20 +450,40 @@ class StagedRun:
                      if re.fullmatch(r"a[0-9]+", key))
         if ids:
             ctx = open_context(args)
+            batches = self.directory / "author_batches"
+            batches.mkdir(exist_ok=True)
+            fields = "id,display_name,orcid,works_count,cited_by_count,summary_stats,affiliations"
+            progress = {"total_ids": len(ids), "total_batches": (len(ids) + 99) // 100,
+                        "completed_batches": 0, "profiles_loaded": 0, "failed_batches": 0}
+            progress_file = self.directory / "author_progress.json"
+            self.write(progress_file, progress)
             for start in range(0, len(ids), 100):
                 batch = ids[start:start + 100]
                 try:
-                    payload = ctx.http.get_json(f"{ctx.openalex.BASE_URL}/authors", params=ctx.openalex._params({
-                        "filter": "ids.openalex:" + "|".join(batch), "per_page": len(batch),
-                        "select": "id,display_name,orcid,works_count,cited_by_count,summary_stats,affiliations",
-                    }))
-                    for profile in payload["results"]:
+                    query = {"filter": "ids.openalex:" + "|".join(batch),
+                             "per_page": len(batch), "select": fields}
+                    checkpoint = batches / (stable_hash(query) + ".json")
+                    rows = read_json(checkpoint)
+                    if rows is None:
+                        data = ctx.http.get_json(f"{ctx.openalex.BASE_URL}/authors",
+                                                 params=ctx.openalex._params(query))
+                        rows = data["results"]
+                        if not isinstance(rows, list) or any(identifier(p["id"]) not in batch for p in rows):
+                            raise ValueError("invalid author batch")
+                        self.write(checkpoint, rows)
+                    for profile in rows:
                         key = identifier(profile["id"])
                         profiles[key] = profile
                         if orcid := identifier(profile.get("orcid")):
                             by_id.setdefault(key, set()).add(orcid)
+                    progress["completed_batches"] += 1
+                    progress["profiles_loaded"] = len(profiles)
+                except OpenAlexPause:
+                    raise
                 except (ctx.http_error, URLError, ValueError, KeyError, TypeError) as error:
                     diagnostics.append({"start": start, "requested": len(batch), "error": type(error).__name__})
+                    progress["failed_batches"] += 1
+                self.write(progress_file, progress)
         for target, entry, author_id, orcid in associations:
             author = entry["author"]
             known = by_id.get(author_id, set())
@@ -494,12 +556,13 @@ class StagedRun:
         limit = state.get("honor_verification_limit")
         sources = honor_source_coverage(dynamic_checks)
         used_urls = self.used_sources(events)
+        registry = read_json(self.result / "07_author_screening.json", {})
         return {"run_id": self.run_id, "stage": "citation_review", "queues": queues,
+                "priority_reviews": priority_reviews(registry, events),
                 "remaining_discovered_checks": None if limit is None else max(0, limit - len(used_urls)),
                 "dynamic_honor_coverage": dynamic_honor_coverage(dynamic_checks),
                 "honor_sources": sources,
-                "author_screening": author_screening_coverage(
-                    read_json(self.result / "07_author_screening.json", {}), events),
+                "author_screening": author_screening_coverage(registry, events),
                 **({"remaining_source_budget": max(0, state["honor_page_limit"] - len(used)),
                     "remaining_check_budget": max(0, state["honor_page_limit"] * 2 - len(attempts))}
                    if state["honor_sources"] else {})}
@@ -654,7 +717,7 @@ class StagedRun:
         limit = state.get("honor_verification_limit")
         page = data["leads"][offset:offset + 24]
         registry = read_json(self.result / "07_author_screening.json")
-        searches = {e["author_id"] for e in events if e["action"] in {
+        searches = {e["author_id"] for e in events if e.get("action") in {
             "read_citing_author_source", "verify_discovered_honor", "record_citing_author_search"}
             and e["outcome"] != "search_unavailable"}
         covered = set()
@@ -664,14 +727,16 @@ class StagedRun:
                 covered.update(row["targets"])
                 reviewed.update(row["identifiers"])
         progress = {}
-        if state.get("overlap_aware") and offset == 0:
+        if offset == 0:
             progress = investigation_progress(registry, read_json(self.result / "11_citation_relations.json"),
                                               read_json(self.result / "05_citing_candidates.json"), events)
-        visible = [p["author_id"] for p in page + progress.get("next_leads", [])]
+        visible = [p["author_id"] for p in page + progress.get("next_leads", []) + progress.get("priority_reviews", [])]
         self.log(stage="author_screening", action="review_investigation_leads", outcome="viewed",
                  offset=offset, visible_author_ids=list(dict.fromkeys(visible)),
-                 nonoverlap_gaps=progress.get("without_nonoverlap_evidence"))
-        return {**progress, "leads": [dict(p, searched=p["author_id"] in reviewed) for p in page],
+                 evidence_gaps=progress.get("without_verified_evidence"))
+        leads = [{k: v for k, v in p.items() if k not in {"papers_without_detected_overlap", "nonoverlap_targets"}}
+                 for p in page]
+        return {**author_view(progress), "leads": [dict(p, searched=p["author_id"] in reviewed) for p in leads],
                 "next_offset": offset + len(page) if offset + len(page) < len(data["leads"]) else None,
                 "targets_without_search": sorted({t for row in registry["authors"] for t in row["targets"]} - covered),
                 "source_pages_left": None if limit is None else max(0, limit - len(self.used_sources(events))),
@@ -760,15 +825,29 @@ class StagedRun:
         reads = read_json(path, [])
         inputs = {"publishing_organization": publishing_organization, "awarding_organization": awarding_organization,
                   "official_linking_url": official_linking_url}
+        limit = state.get("honor_verification_limit")
+        events = read_json(self.events_path, [])
+        used = self.used_sources(events)
         for prior in reads:
             if (prior["target_work_id"], prior["author_id"], prior["source_url"], prior["inputs"]) == (target, author_id, url, inputs):
+                if state.get("semantic_review") and limit is not None:
+                    return {**prior, "remaining_source_pages": max(0, limit - len(used))}
                 return prior
-        limit = state.get("honor_verification_limit")
-        used = self.used_sources(read_json(self.events_path, []))
         if limit is not None and url.split("#")[0] not in used and len(used) >= limit:
             raise ValueError("configured honor_verification_limit exhausted")
         registry = read_json(self.result / "07_author_screening.json", {})
         profile = next((item for item in registry.get("authors", []) if author_id in item["identifiers"]), {})
+        if limit is not None and url.split("#")[0] not in used and registry:
+            # Reserve the last available first reads for recurrent authors. Re-reading a known
+            # URL, including a roster shared across several people, remains free.
+            pending = [p for p in priority_reviews(registry, events)
+                       if p["status"] == "needs_search"]
+            if len(pending) >= limit - len(used) and not any(
+                    p["author_id"] in profile.get("identifiers", []) for p in pending):
+                return {"run_id": self.run_id, "status": "review_needed", "reason": "reserved_for_priority_reviews",
+                        "readable": False, "blocks": [], "source_pages_left": limit - len(used),
+                        "priority_reviews": pending,
+                        "next_action": PRIORITY_ACTION}
         ctx = open_context(self.settings(state))
         audit = preview_honor_source(ctx, author, url, profiles=profile.get("profiles", []), **inputs)
         status = audit["reason"]
@@ -854,6 +933,7 @@ class StagedRun:
                and normalized(event["proposed_honor"]) == normalized(honor)
                and event["proposed_award_year"] == year
                and event.get("identity_source_url", "") == identity_source_url
+               and event.get("author_alias", "") == author_alias
                and event.get("source_ref", "") == source_ref
                and event.get("selected_block_ids", []) == list(selected_block_ids)
                and event.get("model_judgment") == judgment
@@ -901,11 +981,12 @@ class StagedRun:
                     item["honor_category"] = honor_category(item["honor"])
             changes = self.record_honors(args, results, evidence)
         elif judgment is not None:
-            fallback = {"next_action": {
+            pages_left = None if limit is None else max(0, limit - len(used))
+            fallback = identity_followup(inspection["reason"], record, identity_record, pages_left)
+            fallback = fallback or {"next_action": {
                 "recipient_quote_not_found": "Copy the person's exact name from one selected block.",
                 "honor_quote_not_found": "Copy a literal award phrase from a selected block. Keep the normalized title separate.",
                 "year_not_in_selected_blocks": "Select the dated block or send null when no award year is established.",
-                "affiliation_not_in_selected_blocks": "Select the author's institution or ORCID on the roster, or seek an official university source.",
                 "identity_conflict": "Do not assign this claim. Seek disambiguating evidence.",
                 "model_contradicted": "Do not score this claim.",
             }.get(inspection["reason"], "Find independent evidence or leave this author unresolved.")}
@@ -944,23 +1025,29 @@ class StagedRun:
             events = read_json(self.events_path, [])
             used = len(self.used_sources(events))
             data.update(stop_reason=reason, source_pages_used=used)
-            if status == "complete" and state.get("overlap_aware"):
+            if status == "complete":
                 progress = investigation_progress(read_json(self.result / "07_author_screening.json"),
                                                   read_json(self.result / "11_citation_relations.json"), queues, events)
                 limit = state.get("honor_verification_limit")
                 left = None if limit is None else max(0, limit - used)
-                # Do not silently equate a team citation, a plan or an unsuccessful search with coverage.
-                # A bounded search may still stop early after reviewing real alternatives.
-                reviewed = bool(events and events[-1]["action"] == "review_early_stop")
-                if (left and progress["next_leads"] and stop_basis != "user_scope" and
-                        (not reviewed or stop_basis == "auto")):
+                priority = progress["priority_reviews"]
+                # A read costs budget but does not settle a claim. Unread authors
+                # cannot require a new page once the user budget has been spent.
+                pending = any(left != 0 or p["status"] == "needs_judgment" for p in priority)
+                reviewed = bool(events and events[-1].get("action") == "review_early_stop")
+                review_other = left and progress["next_leads"] and (not reviewed or stop_basis == "auto")
+                if stop_basis != "user_scope" and (pending or review_other):
+                    visible = [p["author_id"] for p in priority + progress["next_leads"]]
                     self.log(stage="author_screening", action="review_early_stop", outcome="review_needed",
                              model_reason=reason, source_pages_left=left,
-                             visible_author_ids=[l["author_id"] for l in progress["next_leads"]],
-                             nonoverlap_gaps=progress["without_nonoverlap_evidence"])
+                             visible_author_ids=list(dict.fromkeys(visible)),
+                             pending_review_ids=[p["author_id"] for p in priority],
+                             evidence_gaps=progress["without_verified_evidence"])
+                    action = (PRIORITY_ACTION if pending else
+                              "Consider the remaining authors. Continue searching or finish again with an "
+                              "explicit stop_basis and a reason grounded in these alternatives.")
                     return {"run_id": self.run_id, "status": "review_needed", "source_pages_left": left,
-                            **progress, "next_action": "Consider fresh non-overlap leads. Continue searching or "
-                            "finish again with an explicit stop_basis and a reason grounded in these alternatives."}
+                            **author_view(progress), "next_action": action}
                 data.update(progress=progress, stop_basis=("budget_exhausted" if left == 0 else
                             "no_remaining_leads" if not progress["next_leads"] else stop_basis))
             if status == "complete":

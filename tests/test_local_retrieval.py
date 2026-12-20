@@ -63,7 +63,8 @@ class LocalRetrievalTest(IsolatedAsyncioTestCase):
                  "publication_year": 2022, "authorships": [{"author": {
                      "id": "https://openalex.org/A234", "display_name": "Another Author"}}]}
         with (patch.object(api, "ROOT", self.root), patch.object(api, "RUNS", self.root/"runs"),
-              patch.dict(os.environ, {"NLP_RETRIEVAL_CACHE": str(self.root/"cache")}),
+              # Avoid clearing native empty environment values on Windows between tests.
+              patch.object(os, "environ", {**os.environ, "NLP_RETRIEVAL_CACHE": str(self.root/"cache")}),
               patch.object(CachedHttpClient, "get_json", side_effect=self.provider_json),
               patch.object(CachedHttpClient, "get", side_effect=AssertionError("unexpected HTTP")),
               patch("fetch_citing_works.openalex_json", return_value=(

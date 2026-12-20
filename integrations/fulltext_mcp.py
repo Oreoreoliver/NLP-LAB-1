@@ -1,7 +1,6 @@
 """Stage 5.4：默认在已有 DSH 服务上注册模块三，也支持仅启动全文工具。"""
 import argparse
 import asyncio
-import os
 from pathlib import Path
 import sys
 from typing import Annotated, Literal
@@ -87,10 +86,8 @@ def create_server(*, standalone=False, runs=None):
         server = FastMCP("nlp-lab-fulltext")
         base = ROOT / "runs/dsh"
     else:
-        from dotenv import dotenv_values
         from integrations import dsh_mcp
-        if key := dotenv_values(ROOT / ".env").get("OPENALEX_API_KEY"):
-            os.environ.setdefault("OPENALEX_API_KEY", key)
+        dsh_mcp.load_mcp_key()
         server, base = dsh_mcp.MCP, dsh_mcp.RUNS
     return register(server, Path(runs) if runs is not None else base)
 

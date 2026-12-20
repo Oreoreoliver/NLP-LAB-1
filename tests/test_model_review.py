@@ -187,6 +187,206 @@ class ReviewTests(TestCase):
         self.ids = [b["id"] for b in self.page["blocks"] if b["kind"] == "h2"]
         self.assertEqual(self.submit(judgment())["source_check"]["reason"], "honor_quote_not_found")
 
+    def pair(self, original=None, alternate=None):
+        self.pages = {
+            "https://test.edu/person/local": original or (
+                '<h1>李明</h1><p>morgan.lee [AT] test [DOT] edu</p>'
+                '<a href="./bio">[English]</a><p>研究学会会士</p>'),
+            "https://test.edu/person/bio": alternate or (
+                '<h1>Morgan Lee</h1><p>morgan.lee@test.edu</p>'),
+        }
+        def get(url, **kwargs):
+            body = self.pages[url]
+            return SimpleNamespace(text=body, body=body.encode(), url=url, headers={})
+        self.ctx.http.get = get
+        self.url = next(iter(self.pages))
+        self.read()
+
+    def submit_translation(self, ids=None, alias="李明"):
+        alt = self.run.read_author_source(self.target, "a1", "https://test.edu/person/bio", "profile")
+        return self.submit(judgment(recipient_quote="李明", honor_quote="研究学会会士",
+                           identity_block_ids=[b["id"] for b in alt["blocks"]] if ids is None else ids),
+                           None, author_alias=alias, identity_source_ref=alt["source_ref"])
+
+    def test_language_hints_are_local_and_do_not_spend_budget(self):
+        self.html = ('<link rel="alternate" hreflang="fr" href="/fr">'
+                     '<a href="/en#bio">[English]</a><a href="/en">English</a>'
+                     '<a href="//other.edu/en">English</a><a href="javascript:void(0)">English</a>'
+                     '<a href="http://test.edu/unsafe">English</a><a href="#header">[中文]</a>'
+                     '<a href="/students">Students</a><h1>李明</h1><p>研究学会会士</p>'
+                     + '<li>Coauthors: Morgan Lee and others, 2020</li>' * 25)
+        self.read()
+        self.assertEqual(set(self.page["language_links"]), {"https://test.edu/en", "https://test.edu/fr"})
+        self.assertEqual(self.page["remaining_source_pages"], 3)
+        self.assertTrue(any("研究学会会士" in x["text"] for x in self.page["blocks"]))
+        self.assertLessEqual(len(self.page["blocks"]), 18)
+        result = self.submit(judgment(recipient_quote="李明", honor_quote="研究学会会士"), None)
+        self.assertEqual(result["source_check"]["reason"], "identity_unconfirmed")
+        self.assertEqual(result["fallback"]["language_links"], self.page["language_links"])
+        self.assertIn("read_citing_author_source", result["fallback"]["next_action"])
+        self.assertFalse(self.data("05_citing_candidates.json")[0]["important_scholar_citations"])
+
+    def test_same_author_language_switch_requires_link_and_shared_contact(self):
+        self.pair()
+        self.assertEqual(self.submit(judgment(recipient_quote="李明", honor_quote="研究学会会士"),
+                                     None)["outcome"], "no_verified_match")
+        result = self.submit_translation()
+        self.assertEqual(result["outcome"], "verified")
+        self.assertEqual(result["evidence"][0]["identity_basis"]["match"], "linked_language_profiles")
+        self.assertIsNone(result["evidence"][0]["award_year"])
+        audit = self.data("10_identity_evidence.json")[-1]
+        self.assertEqual(audit["source_check"]["identity_source_ref"],
+                         self.data("08_citing_source_reads.json")[-1]["source_ref"])
+        self.assertTrue(audit["source_check"]["identity_digest"])
+        self.assertEqual(len(self.run.used_sources(self.data("06_decisions.json"))), 2)
+        self.assertEqual(validate_handoff(self.data("04_selected_works.json")["works"],
+                                        self.data("05_citing_candidates.json")), 1)
+
+    def test_missing_identity_blocks_has_specific_guidance_and_can_be_corrected(self):
+        self.pair()
+        failure = self.submit_translation(ids=[])
+        self.assertFalse(failure["evidence"])
+        self.assertIn("identity_block_ids", failure["fallback"]["next_action"])
+        self.assertTrue(failure["fallback"]["identity_source_ref"])
+        self.assertEqual(self.submit_translation()["outcome"], "verified")
+
+    def test_unlinked_shared_contact_is_not_identity_evidence(self):
+        self.pair(original='<h1>李明</h1><p>morgan.lee@test.edu</p><p>研究学会会士</p>')
+        self.assertFalse(self.submit_translation()["evidence"])
+
+    def test_language_link_with_different_contact_is_not_identity_evidence(self):
+        self.pair(alternate='<h1>Morgan Lee</h1><p>other@test.edu</p>')
+        self.assertFalse(self.submit_translation()["evidence"])
+
+    def test_bilingual_heading_binds_alias_but_coauthor_list_does_not(self):
+        self.pair(original='<h1>李明</h1><p>研究学会会士</p>',
+                  alternate='<h1>李明</h1><li>Paper by Morgan Lee, Taylor Green</li>')
+        self.assertFalse(self.submit_translation()["evidence"])
+        self.pages["https://test.edu/person/bilingual"] = '<h1>Morgan Lee（李明）</h1>'
+        alt = self.run.read_author_source(self.target, "a1", "https://test.edu/person/bilingual", "alias")
+        result = self.submit(judgment(recipient_quote="李明", honor_quote="研究学会会士",
+                             identity_block_ids=["b1"]), None, author_alias="李明",
+                             identity_source_ref=alt["source_ref"])
+        self.assertEqual(result["outcome"], "verified")
+
+    def test_secondary_profile_conflict_beats_matching_contacts(self):
+        self.pair(alternate='<h1>Morgan Lee</h1><p>morgan.lee@test.edu</p>'
+                  '<a href="https://orcid.org/0000-0000-1234-1234">ORCID</a>')
+        self.assertEqual(self.submit_translation()["source_check"]["reason"], "identity_conflict")
+
+    def test_language_link_does_not_override_ambiguous_identity(self):
+        pool = self.data("pool_W10.json")
+        pool["initial_ranking"]["authors_needing_review"].append(
+            {"author": dict(self.author, id="A2", orcid=None)})
+        write(self.d / "pool_W10.json", pool)
+        self.pair()
+        self.assertEqual(self.submit_translation()["source_check"]["reason"], "ambiguous_identity")
+
+    def test_correcting_author_alias_is_a_new_submission(self):
+        self.pair()
+        self.assertFalse(self.submit_translation(alias="")["evidence"])
+        self.assertEqual(self.submit_translation()["outcome"], "verified")
+        with self.assertRaisesRegex(ValueError, "already checked"):
+            self.submit_translation()
+
+    def submit_roster(self, line, *, other=False, registry=None):
+        pool = self.data("pool_W10.json")
+        org = {"id": "I20", "ror": "https://ror.org/012345678", "display_name": "Test University"}
+        pool["initial_ranking"]["authors_needing_review"][0]["author"]["institutions"] = [org]
+        if other:
+            pool["initial_ranking"]["authors_needing_review"].append(
+                {"author": dict(self.author, id="A2", orcid=None, institutions=[org])})
+        write(self.d / "pool_W10.json", pool)
+        self.url = "https://society.org/awards"
+        self.html = f"<h1>Fellow of the Computing Society (2022)</h1><p>{line}</p>"
+        def get_json(url, **kwargs):
+            if url == "https://api.ror.org/v2/organizations/012345678":
+                if registry is not None:
+                    return registry
+                return {"id": org["ror"], "status": "active",
+                        "names": [{"value": "TU", "types": ["acronym"]},
+                                  {"value": "Université de Test", "types": ["label"]}]}
+            return {"homepage_url": "https://test.edu"}
+        self.ctx.http.get_json = get_json
+        with patch("evidence_followup.organization_domains", return_value=[("I55", "society.org")]):
+            self.page = self.run.read_author_source(self.target, "a1", self.url, "honor list",
+                                                   awarding_organization="Computing Society")
+            self.ids = [b["id"] for b in self.page["blocks"]]
+            return self.submit(judgment(recipient_quote="Morgan Lee"))
+
+    def test_roster_uses_full_registered_name_of_paper_institution(self):
+        result = self.submit_roster("Morgan Lee Université de Test (TU)")
+        self.assertEqual(result["outcome"], "verified")
+        match = result["source_check"]["registered_affiliation"]
+        self.assertEqual(match["ror"], "https://ror.org/012345678")
+        self.assertEqual(match["block_id"], "b2")
+
+    def test_roster_acronym_alone_does_not_prove_affiliation(self):
+        self.assertFalse(self.submit_roster("Morgan Lee, TU")["evidence"])
+
+    def test_roster_registration_for_another_institution_is_rejected(self):
+        result = self.submit_roster("Morgan Lee, Université de Test", registry={
+            "id": "https://ror.org/087654321", "status": "active",
+            "names": [{"value": "Université de Test", "types": ["label"]}]})
+        self.assertFalse(result["evidence"])
+
+    def test_registered_name_must_not_be_part_of_a_different_university(self):
+        self.assertFalse(self.submit_roster("Morgan Lee, Nouvelle Université de Test")["evidence"])
+
+    def test_registered_affiliation_cannot_resolve_homonyms(self):
+        result = self.submit_roster("Morgan Lee, Université de Test", other=True)
+        self.assertEqual(result["source_check"]["reason"], "ambiguous_identity")
+
+    def test_contact_and_link_without_a_personal_name_are_not_enough(self):
+        self.pair(alternate='<p>morgan.lee@test.edu</p><li>Morgan Lee and coauthors</li>')
+        self.assertFalse(self.submit_translation()["evidence"])
+
+    def test_same_page_bilingual_heading_and_no_extra_read(self):
+        self.html = "<h1>李明 (Morgan Lee)</h1><p>研究学会会士</p>"
+        self.read()
+        result = self.submit(judgment(recipient_quote="李明", honor_quote="研究学会会士"),
+                             None, author_alias="李明")
+        self.assertEqual(result["outcome"], "verified")
+        self.assertEqual(len(self.data("08_citing_source_reads.json")), 1)
+
+    def test_alternate_link_cannot_bypass_budget(self):
+        state = self.run.state()
+        state["honor_verification_limit"] = 1
+        self.run.transition(state, "citation_review")
+        self.pair()
+        result = self.submit(judgment(recipient_quote="李明", honor_quote="研究学会会士"), None)
+        self.assertIn("No new URLs", result["fallback"]["next_action"])
+        self.assertEqual(result["fallback"]["remaining_source_pages"], 0)
+        with self.assertRaisesRegex(ValueError, "limit exhausted"):
+            self.submit_translation()
+
+    def test_profile_link_must_be_in_snapshot_not_just_editable_preview(self):
+        self.pair(original='<h1>李明</h1><p>morgan.lee@test.edu</p><p>研究学会会士</p>')
+        records = self.data("08_citing_source_reads.json")
+        records[0]["language_links"] = ["https://test.edu/person/bio"]
+        write(self.d / "08_citing_source_reads.json", records)
+        self.assertFalse(self.submit_translation()["evidence"])
+
+    def test_contact_is_not_enough_with_a_changed_alternate_document(self):
+        self.pair()
+        alt = self.run.read_author_source(self.target, "a1", "https://test.edu/person/bio", "profile")
+        self.pages[alt["source_url"]] += "<p>changed</p>"
+        self.assertFalse(self.submit_translation()["evidence"])
+
+    def test_registration_is_not_a_prefix_match(self):
+        self.assertFalse(self.submit_roster("Morgan Lee, Université de Test West Campus")["evidence"])
+
+    def test_unavailable_registry_leaves_affiliation_unconfirmed(self):
+        self.assertFalse(self.submit_roster("Morgan Lee, Université de Test", registry={})["evidence"])
+
+    def test_literal_conflicting_orcid_is_not_ignored(self):
+        self.pair(alternate='<h1>Morgan Lee</h1><p>morgan.lee@test.edu ORCID: 0000-0000-1234-1234</p>')
+        self.assertEqual(self.submit_translation()["source_check"]["reason"], "identity_conflict")
+
+    def test_alternate_profile_can_bind_alias_to_published_orcid(self):
+        self.pair(alternate='<h1>李明 ORCID: 0000-0000-1234-5678</h1>')
+        self.assertEqual(self.submit_translation()["outcome"], "verified")
+
     def test_mcp_exposes_and_forwards_the_judgment(self):
         import asyncio
         from integrations import dsh_mcp as api

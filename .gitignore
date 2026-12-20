@@ -3,5 +3,11 @@ __pycache__/
 runs/
 .env
 .env.*
+!.env.example
 worklog/
 evaluation/ablations/*/sources/
+
+.ruff_cache/
+.pytest_cache/
+*.py[cod]
+/handoff/模块三开发包.zip
